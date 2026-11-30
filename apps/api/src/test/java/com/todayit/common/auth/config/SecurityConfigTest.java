@@ -5,6 +5,7 @@ import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.options;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
@@ -500,5 +501,19 @@ public class SecurityConfigTest {
                                     }
                                     """))
         .andExpect(status().isNoContent());
+  }
+
+  @Test
+  @DisplayName("회원 탈퇴 API는 Access Token 없이 호출하면 401을 반환한다")
+  void rejectsAnonymousMemberWithdrawal() throws Exception {
+    // When: 인증하지 않고 회원 탈퇴 API 호출
+    mockMvc
+        .perform(delete("/api/v1/members/me"))
+
+        // Then: Controller에 접근하기 전에 인증 거부
+        .andExpect(status().isUnauthorized())
+        .andExpect(jsonPath("$.success").value(false))
+        .andExpect(jsonPath("$.code").value("AUTHENTICATION_REQUIRED"))
+        .andExpect(jsonPath("$.message").value("인증이 필요합니다."));
   }
 }

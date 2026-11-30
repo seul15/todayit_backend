@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.doAnswer;
+import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.reset;
 
 import com.todayit.common.auth.jwt.JwtTokenProvider;
@@ -227,6 +228,25 @@ class MemberWithdrawalConcurrencyTest {
         continueLogin.countDown();
       }
     }
+  }
+
+  @Test
+  @DisplayName("Redis 전체 세션 삭제 실패 시 회원 탈퇴 DB 변경을 롤백한다")
+  void rollsBackWithdrawalWhenSessionDeletionFails() {
+    // Given: Redis 세션 삭제 중 오류 발생
+    doThrow(new IllegalStateException("테스트 Redis 오류"))
+        .when(refreshTokenService)
+        .deleteAll(memberId);
+
+    // When: 회원 탈퇴 요청
+    assertThrows(IllegalStateException.class, () -> memberProfileFacade.withdraw(memberId));
+
+    // Then: 실제 PostgreSQL에서 활성 상태가 유지되어야 합니다.
+    Boolean active =
+        jdbc.queryForObject(
+            "SELECT is_active FROM member WHERE member_id = ?", Boolean.class, memberId);
+
+    assertThat(active).isTrue();
   }
 
   private MemberLoginResult authenticatedMember() {

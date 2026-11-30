@@ -19,7 +19,7 @@ import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.data.redis.core.script.RedisScript;
 import org.springframework.stereotype.Service;
 
-/** 이메일 인증번호의 발급과 유효 상태를 관리합니다. */
+/** 이메일 인증번호와 목적별 인증 완료 토큰의 발급·검증·무효화를 관리합니다. */
 @Service
 public class EmailVerificationService {
   // 실제 인증번호를 저장하는 Redis Key prefix

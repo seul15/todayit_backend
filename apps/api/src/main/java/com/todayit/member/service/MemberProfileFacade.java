@@ -30,9 +30,9 @@ public class MemberProfileFacade {
   private final RefreshTokenService refreshTokenService;
 
   /**
-   * 프로필 이미지 등록에 필요한 서비스를 주입받습니다.
+   * 회원 프로필 관리와 탈퇴 처리에 필요한 서비스를 주입받습니다.
    *
-   * @param memberProfileService 회원 프로필 변경 서비스
+   * @param memberProfileService 회원 프로필 변경 및 탈퇴 처리 서비스
    * @param fileManagementService 공용 파일 관리 서비스
    * @param refreshTokenService 로그인 세션 관리 서비스
    */

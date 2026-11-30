@@ -149,7 +149,7 @@ public class RefreshTokenService {
   /**
    * 회원의 모든 로그인 세션을 삭제하는 Lua 스크립트입니다.
    *
-   * <p>비밀번호 변경이나 회원 탈퇴 등 모든 기기의 로그인을 종료해야 하는 상황에서 사용합니다.
+   * <p>회원 탈퇴처럼 모든 기기의 로그인을 종료해야 하는 상황에서 사용합니다. 비밀번호 재설정은 기존 세션 유지 정책에 따라 이 스크립트를 호출하지 않습니다.
    *
    * <p>KEYS[1]: 회원별 세션 목록 Key
    *
@@ -342,19 +342,25 @@ public class RefreshTokenService {
    *
    * <p>회원별 세션 목록을 조회한 뒤 해당 회원의 모든 Refresh Token과 로그인 세션 정보를 삭제합니다.
    *
-   * <p>비밀번호 변경이나 회원 탈퇴 등 모든 기기의 인증 상태를 무효화해야 하는 경우 사용할 수 있습니다.
+   * <p>회원 탈퇴 등 모든 기기의 인증 상태를 무효화해야 하는 경우 사용합니다. 비밀번호 재설정 시에는 호출하지 않아 기존 로그인 세션을 유지합니다.
    *
    * @param memberId 모든 로그인 세션을 종료할 회원 식별자
+   * @throws IllegalStateException 삭제한 세션이 없을 때
    */
   public void deleteAll(String memberId) {
+    // 세션이 없는 회원은 0을 반환할 수 있지만,
+    // Redis 실행 결과 자체를 확인할 수 없는 경우에는 탈퇴 성공으로 처리하지 않습니다.
+    Long deletedSessions =
+        redisTemplate.execute(
+            DELETE_ALL_SCRIPT,
+            List.of(MEMBER_KEY_PREFIX + memberId),
+            SESSION_KEY_PREFIX,
+            CURRENT_TOKEN_KEY_PREFIX,
+            TOKEN_KEY_PREFIX);
 
-    // 회원의 모든 세션 및 Refresh Token 데이터를 원자적으로 삭제
-    redisTemplate.execute(
-        DELETE_ALL_SCRIPT,
-        List.of(MEMBER_KEY_PREFIX + memberId),
-        SESSION_KEY_PREFIX,
-        CURRENT_TOKEN_KEY_PREFIX,
-        TOKEN_KEY_PREFIX);
+    if (deletedSessions == null) {
+      throw new IllegalStateException("로그인 세션 삭제 결과를 확인할 수 없습니다.");
+    }
   }
 
   /**

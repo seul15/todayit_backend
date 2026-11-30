@@ -640,7 +640,8 @@ public interface MemberApiDocs {
                     - 기존 Access Token도 Redis 세션 검증에 실패하므로 사용할 수 없습니다.
                     - 회원 정보와 기존 코스, 스크랩, 좋아요 데이터는 삭제하지 않습니다.
                     - 탈퇴한 회원은 다시 로그인할 수 없습니다.
-                    - 이미 탈퇴했거나 존재하지 않는 회원은 404 오류를 반환합니다.
+                    - 탈퇴 완료 후 기존 Access Token으로 재요청하면 로그인 세션이 없으므로 401 오류를 반환합니다.
+                    - 유효한 인증 상태에서 탈퇴 대상 회원이 없거나 비활성 상태라면 404 오류를 반환합니다.
                     """,
       security = @SecurityRequirement(name = OpenApiConfig.BEARER_AUTH))
   @ApiResponses({
@@ -664,7 +665,7 @@ public interface MemberApiDocs {
                                             """))),
     @ApiResponse(
         responseCode = "401",
-        description = "Access Token 인증 필요",
+        description = "Access Token 누락·무효 또는 로그인 세션 종료",
         content =
             @Content(
                 mediaType = MediaType.APPLICATION_JSON_VALUE,

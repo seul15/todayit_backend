@@ -316,15 +316,21 @@ class RefreshTokenServiceTest {
   @Test
   @DisplayName("회원의 모든 로그인 세션 삭제를 요청한다")
   void deletesAllLoginSessions() {
-
     // Given
     String memberId = "member-1";
+
+    when(redisTemplate.execute(
+            ArgumentMatchers.<RedisScript<Long>>any(),
+            eq(List.of("auth:refresh:member:" + memberId)),
+            eq("auth:refresh:"),
+            eq("auth:refresh:current:"),
+            eq("auth:refresh:token:")))
+        .thenReturn(0L);
 
     // When
     refreshTokenService.deleteAll(memberId);
 
     // Then
-    // 회원별 세션 목록을 기준으로 전체 세션을 삭제하는 스크립트 호출
     verify(redisTemplate)
         .execute(
             ArgumentMatchers.<RedisScript<Long>>any(),
@@ -332,6 +338,21 @@ class RefreshTokenServiceTest {
             eq("auth:refresh:"),
             eq("auth:refresh:current:"),
             eq("auth:refresh:token:"));
+  }
+
+  @Test
+  @DisplayName("전체 로그인 세션 삭제 결과가 없으면 실패 처리한다")
+  void rejectsMissingSessionDeletionResult() {
+    // Given
+    String memberId = "member-1";
+
+    // Redis 실행 결과가 null인 상황을 Mock 기본값으로 재현합니다.
+
+    // When & Then
+    IllegalStateException exception =
+        assertThrows(IllegalStateException.class, () -> refreshTokenService.deleteAll(memberId));
+
+    assertEquals("로그인 세션 삭제 결과를 확인할 수 없습니다.", exception.getMessage());
   }
 
   /**

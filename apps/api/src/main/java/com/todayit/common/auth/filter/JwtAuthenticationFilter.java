@@ -70,7 +70,8 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
     }
 
     // Redis에 로그인 세션이 아직 존재하는지 확인
-    // 로그아웃 / 비밀번호 변경 / 탈퇴로 삭제된 세션이면 인증하지 않음
+    // 로그아웃 또는 회원 탈퇴로 삭제된 세션이면 인증하지 않음
+    // 비밀번호 재설정은 현재 정책상 기존 로그인 세션을 유지함
     if (!refreshTokenService.isSessionActive(sessionId, memberId)) {
       filterChain.doFilter(request, response);
       return;

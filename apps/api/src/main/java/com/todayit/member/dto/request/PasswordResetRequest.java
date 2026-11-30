@@ -9,6 +9,7 @@ import io.swagger.v3.oas.annotations.media.Schema;
  * @param resetToken 이메일 인증 완료 후 발급된 재설정 토큰
  * @param newPassword 새 비밀번호
  */
+@Schema(description = "이메일 인증 완료 토큰을 이용한 비밀번호 재설정 요청")
 public record PasswordResetRequest(
     @Schema(
             description =

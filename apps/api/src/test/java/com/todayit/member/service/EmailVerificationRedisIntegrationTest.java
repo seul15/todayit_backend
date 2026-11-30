@@ -2,6 +2,7 @@ package com.todayit.member.service;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.Mockito.mock;
 
 import com.todayit.member.client.external.ResendEmailClient;
@@ -9,6 +10,12 @@ import com.todayit.member.entity.EmailVerificationPurpose;
 import com.todayit.member.exception.InvalidEmailVerificationTokenException;
 import java.time.Duration;
 import java.util.UUID;
+import java.util.concurrent.Callable;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -30,6 +37,7 @@ class EmailVerificationRedisIntegrationTest {
       new GenericContainer<>(DockerImageName.parse("redis:7-alpine")).withExposedPorts(6379);
 
   private LettuceConnectionFactory connectionFactory;
+  private StringRedisTemplate redisTemplate;
   private EmailVerificationService service;
 
   @BeforeEach
@@ -37,7 +45,7 @@ class EmailVerificationRedisIntegrationTest {
     connectionFactory = new LettuceConnectionFactory(REDIS.getHost(), REDIS.getMappedPort(6379));
     connectionFactory.afterPropertiesSet();
 
-    StringRedisTemplate redisTemplate = new StringRedisTemplate(connectionFactory);
+    redisTemplate = new StringRedisTemplate(connectionFactory);
     redisTemplate.afterPropertiesSet();
 
     service =
@@ -107,5 +115,126 @@ class EmailVerificationRedisIntegrationTest {
     assertThrows(
         InvalidEmailVerificationTokenException.class,
         () -> service.findPasswordResetEmail(signupToken));
+  }
+
+  @Test
+  @DisplayName("새 인증번호 발송만으로 기존 resetToken을 무효화하지 않는다")
+  void keepsResetTokenWhenOnlyNewCodeIsIssued() {
+    // Given: 첫 번째 인증 완료 토큰 발급
+    String email = UUID.randomUUID() + "@test.com";
+
+    String firstCode = service.issueCode(email, EmailVerificationPurpose.PASSWORD_RESET);
+
+    String firstToken =
+        service
+            .confirmCode(email, EmailVerificationPurpose.PASSWORD_RESET, firstCode)
+            .verificationToken();
+
+    // When: 새로운 인증번호만 발송하고 인증은 완료하지 않음
+    service.issueCode(email, EmailVerificationPurpose.PASSWORD_RESET);
+
+    // Then: 기존 resetToken은 여전히 유효
+    assertEquals(email, service.findPasswordResetEmail(firstToken));
+  }
+
+  @Test
+  @DisplayName("resetToken과 최신 토큰 정보는 30분 TTL로 저장된다")
+  void setsThirtyMinuteExpirationForResetToken() {
+    // Given
+    String email = UUID.randomUUID() + "@test.com";
+
+    String code = service.issueCode(email, EmailVerificationPurpose.PASSWORD_RESET);
+
+    String token =
+        service
+            .confirmCode(email, EmailVerificationPurpose.PASSWORD_RESET, code)
+            .verificationToken();
+
+    // When: Redis에 설정된 유효시간 확인
+    Long tokenTtl =
+        redisTemplate.getExpire("auth:email-verification:token:" + token, TimeUnit.SECONDS);
+
+    Long latestTokenTtl =
+        redisTemplate.getExpire("auth:email-verification:reset-token:" + email, TimeUnit.SECONDS);
+
+    // Then: 두 Key 모두 30분 이내에 만료되도록 설정돼야 합니다.
+    assertTrue(tokenTtl != null && tokenTtl > 0 && tokenTtl <= 1800);
+    assertTrue(latestTokenTtl != null && latestTokenTtl > 0 && latestTokenTtl <= 1800);
+
+    // 만료되어 토큰 정보가 사라진 상황을 재현합니다.
+    redisTemplate.delete("auth:email-verification:token:" + token);
+
+    assertThrows(
+        InvalidEmailVerificationTokenException.class, () -> service.findPasswordResetEmail(token));
+  }
+
+  @Test
+  @DisplayName("동일한 resetToken을 동시에 소비하면 하나의 요청만 성공한다")
+  void allowsOnlyOneConcurrentResetTokenConsumption() throws Exception {
+    // Given: 하나의 재설정 토큰 준비
+    String email = UUID.randomUUID() + "@test.com";
+
+    String code = service.issueCode(email, EmailVerificationPurpose.PASSWORD_RESET);
+
+    String token =
+        service
+            .confirmCode(email, EmailVerificationPurpose.PASSWORD_RESET, code)
+            .verificationToken();
+
+    CountDownLatch ready = new CountDownLatch(2);
+    CountDownLatch start = new CountDownLatch(1);
+
+    Callable<Boolean> consume =
+        () -> {
+          ready.countDown();
+
+          if (!start.await(5, TimeUnit.SECONDS)) {
+            throw new IllegalStateException("동시 실행 대기 시간 초과");
+          }
+
+          try {
+            service.consumePasswordResetToken(email, token);
+            return true;
+          } catch (InvalidEmailVerificationTokenException exception) {
+            return false;
+          }
+        };
+
+    try (ExecutorService executor = Executors.newFixedThreadPool(2)) {
+      Future<Boolean> first = executor.submit(consume);
+      Future<Boolean> second = executor.submit(consume);
+
+      // When: 두 요청을 동시에 Redis로 전달
+      boolean bothReady = ready.await(5, TimeUnit.SECONDS);
+      start.countDown();
+
+      assertTrue(bothReady);
+
+      // Then: 정확히 하나의 요청만 토큰을 소비해야 합니다.
+      int successCount =
+          (first.get(5, TimeUnit.SECONDS) ? 1 : 0) + (second.get(5, TimeUnit.SECONDS) ? 1 : 0);
+
+      assertEquals(1, successCount);
+    }
+  }
+
+  @Test
+  @DisplayName("비밀번호 재설정 토큰은 회원가입 인증에 사용할 수 없다")
+  void rejectsPasswordResetTokenForSignup() {
+    // Given
+    String email = UUID.randomUUID() + "@test.com";
+
+    String code = service.issueCode(email, EmailVerificationPurpose.PASSWORD_RESET);
+
+    String resetToken =
+        service
+            .confirmCode(email, EmailVerificationPurpose.PASSWORD_RESET, code)
+            .verificationToken();
+
+    // When & Then
+    assertThrows(
+        InvalidEmailVerificationTokenException.class,
+        () ->
+            service.validateVerificationToken(email, EmailVerificationPurpose.SIGNUP, resetToken));
   }
 }
