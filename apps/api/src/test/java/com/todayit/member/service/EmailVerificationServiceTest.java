@@ -9,6 +9,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.ArgumentMatchers.startsWith;
 import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
@@ -59,8 +60,7 @@ public class EmailVerificationServiceTest {
             eq("5"),
             eq("1800000"),
             eq("60000"),
-            eq(checkCooldown ? "1" : "0"),
-            anyString()))
+            eq(checkCooldown ? "1" : "0")))
         .thenReturn(result);
   }
 
@@ -73,16 +73,52 @@ public class EmailVerificationServiceTest {
                 List.of(
                     "auth:email-verification:code:" + keySuffix,
                     "auth:email-verification:attempt:" + keySuffix,
-                    "auth:email-verification:resend:" + keySuffix)),
+                    "auth:email-verification:pending:" + keySuffix)),
             anyString(),
             eq("1800000"),
             anyString()))
         .thenReturn(1L);
   }
 
+  /**
+   * 인증번호 검증 Lua 스크립트의 반환값을 설정합니다.
+   *
+   * @param email 인증 대상 이메일
+   * @param purpose 인증 목적
+   * @param submittedCode 제출한 인증번호
+   * @param result Lua 스크립트 결과
+   */
+  private void mockVerificationResult(
+      String email, EmailVerificationPurpose purpose, String submittedCode, long result) {
+
+    String suffix = purpose.name() + ":" + email;
+
+    when(redisTemplate.execute(
+            any(),
+            eq(
+                List.of(
+                    "auth:email-verification:code:" + suffix,
+                    "auth:email-verification:attempt:" + suffix,
+                    "auth:email-verification:resend:" + suffix,
+                    "auth:email-verification:pending:" + suffix)),
+            eq(submittedCode),
+            eq("3")))
+        .thenReturn(result);
+  }
+
   @BeforeEach
   void setUp() {
     lenient().when(redisTemplate.opsForValue()).thenReturn(valueOperations);
+
+    // 인증번호 발급 진행 상태 선점에 성공한 상황
+    lenient()
+        .when(
+            valueOperations.setIfAbsent(
+                startsWith("auth:email-verification:pending:"),
+                anyString(),
+                eq(Duration.ofMinutes(2))))
+        .thenReturn(true);
+
     emailVerificationService =
         new EmailVerificationService(
             redisTemplate,
@@ -121,7 +157,9 @@ public class EmailVerificationServiceTest {
     verify(redisTemplate)
         .execute(
             any(),
-            eq(List.of(codeKey, attemptKey, "auth:email-verification:resend:SIGNUP:test@test.com")),
+            eq(
+                List.of(
+                    codeKey, attemptKey, "auth:email-verification:pending:SIGNUP:test@test.com")),
             eq(verificationCode),
             eq("1800000"),
             anyString());
@@ -161,15 +199,16 @@ public class EmailVerificationServiceTest {
     EmailVerificationPurpose purpose = EmailVerificationPurpose.SIGNUP;
     String verificationCode = "123456";
 
-    String keySuffix = "SIGNUP:test@test.com";
+    String keySuffix = "SIGNUP:" + email;
     String codeKey = "auth:email-verification:code:" + keySuffix;
     String attemptKey = "auth:email-verification:attempt:" + keySuffix;
     String resendKey = "auth:email-verification:resend:" + keySuffix;
+    String pendingKey = "auth:email-verification:pending:" + keySuffix;
 
     when(valueOperations.get(codeKey)).thenReturn(verificationCode);
 
-    // Lua 스크립트가 인증번호 확인 및 삭제에 성공한 상황
-    when(redisTemplate.execute(any(), eq(List.of(codeKey)), eq(verificationCode))).thenReturn(1L);
+    // Lua에서 인증 성공(-1)을 반환
+    mockVerificationResult(email, purpose, verificationCode, -1L);
 
     // When
     EmailVerificationConfirmResult result =
@@ -181,12 +220,14 @@ public class EmailVerificationServiceTest {
 
     String tokenKey = "auth:email-verification:token:" + result.verificationToken();
 
-    verify(redisTemplate).execute(any(), eq(List.of(codeKey)), eq(verificationCode));
+    verify(redisTemplate)
+        .execute(
+            any(),
+            eq(List.of(codeKey, attemptKey, resendKey, pendingKey)),
+            eq(verificationCode),
+            eq("3"));
 
     verify(valueOperations).set(tokenKey, keySuffix, Duration.ofMinutes(30));
-
-    verify(redisTemplate).delete(attemptKey);
-    verify(redisTemplate).delete(resendKey);
   }
 
   @Test
@@ -196,9 +237,8 @@ public class EmailVerificationServiceTest {
     String email = "test@test.com";
     EmailVerificationPurpose purpose = EmailVerificationPurpose.SIGNUP;
 
-    String codeKey = "auth:email-verification:code:SIGNUP:test@test.com";
-
-    when(valueOperations.get(codeKey)).thenReturn(null);
+    // Lua에서 인증번호 없음(-2)을 반환
+    mockVerificationResult(email, purpose, "123456", -2L);
 
     // When
     EmailVerificationCodeExpiredException exception =
@@ -217,13 +257,12 @@ public class EmailVerificationServiceTest {
     String email = "test@test.com";
     EmailVerificationPurpose purpose = EmailVerificationPurpose.SIGNUP;
 
-    String codeKey = "auth:email-verification:code:SIGNUP:test@test.com";
-
-    String attemptKey = "auth:email-verification:attempt:SIGNUP:test@test.com";
+    String codeKey = "auth:email-verification:code:SIGNUP:" + email;
 
     when(valueOperations.get(codeKey)).thenReturn("123456");
 
-    when(valueOperations.increment(attemptKey)).thenReturn(1L);
+    // 첫 번째 인증 실패
+    mockVerificationResult(email, purpose, "999999", 1L);
 
     // When
     InvalidEmailVerificationCodeException exception =
@@ -233,12 +272,8 @@ public class EmailVerificationServiceTest {
 
     // Then
     assertEquals(MemberErrorCode.EMAIL_VERIFICATION_CODE_INVALID, exception.getErrorCode());
-
     assertEquals(1L, exception.getDetails().get("failureCount"));
-
     assertEquals(3L, exception.getDetails().get("maxFailureCount"));
-
-    verify(redisTemplate).expire(attemptKey, Duration.ofMinutes(30));
   }
 
   @Test
@@ -248,18 +283,20 @@ public class EmailVerificationServiceTest {
     String email = "test@test.com";
     EmailVerificationPurpose purpose = EmailVerificationPurpose.SIGNUP;
 
-    String keySuffix = "SIGNUP:test@test.com";
-
+    String keySuffix = "SIGNUP:" + email;
     String codeKey = "auth:email-verification:code:" + keySuffix;
-
     String attemptKey = "auth:email-verification:attempt:" + keySuffix;
+    String pendingKey = "auth:email-verification:pending:" + keySuffix;
 
     when(valueOperations.get(codeKey)).thenReturn("123456");
 
-    when(valueOperations.increment(attemptKey)).thenReturn(3L);
+    // 세 번째 인증 실패로 자동 재발급 필요
+    mockVerificationResult(email, purpose, "999999", -3L);
 
+    // 자동 재발급은 1분 재발송 대기시간 검사 생략
     mockSendLimitResult(email, purpose, false, 2L);
 
+    // 새 인증번호 활성화 성공
     mockCodeActivation(email, purpose);
 
     // When
@@ -270,13 +307,13 @@ public class EmailVerificationServiceTest {
     assertFalse(result.verified());
     assertNull(result.verificationToken());
 
-    // Redis에 저장된 새 인증번호 확인
+    // 활성화 스크립트에 전달된 새 인증번호 확인
     ArgumentCaptor<String> codeCaptor = ArgumentCaptor.forClass(String.class);
 
     verify(redisTemplate)
         .execute(
             any(),
-            eq(List.of(codeKey, attemptKey, "auth:email-verification:resend:" + keySuffix)),
+            eq(List.of(codeKey, attemptKey, pendingKey)),
             codeCaptor.capture(),
             eq("1800000"),
             anyString());
@@ -284,8 +321,7 @@ public class EmailVerificationServiceTest {
     String reissuedCode = codeCaptor.getValue();
 
     assertTrue(reissuedCode.matches("[0-9]{6}"));
-
-    verify(redisTemplate).delete(codeKey);
+    assertFalse("123456".equals(reissuedCode));
 
     verify(resendEmailClient).sendVerificationCode(email, reissuedCode);
   }
@@ -298,12 +334,13 @@ public class EmailVerificationServiceTest {
     EmailVerificationPurpose purpose = EmailVerificationPurpose.SIGNUP;
 
     String codeKey = "auth:email-verification:code:SIGNUP:" + email;
-    String attemptKey = "auth:email-verification:attempt:SIGNUP:" + email;
 
     when(valueOperations.get(codeKey)).thenReturn("123456");
-    when(valueOperations.increment(attemptKey)).thenReturn(3L);
 
-    // 30분 발송 차단 상태
+    // 세 번째 실패로 기존 인증번호 무효화
+    mockVerificationResult(email, purpose, "999999", -3L);
+
+    // 발송 횟수 제한에 걸린 상황
     mockSendLimitResult(email, purpose, false, -1L);
 
     // When
@@ -315,12 +352,7 @@ public class EmailVerificationServiceTest {
     // Then
     assertEquals(MemberErrorCode.EMAIL_VERIFICATION_SEND_LIMIT_EXCEEDED, exception.getErrorCode());
 
-    // 3회 실패한 기존 인증번호 삭제
-    verify(redisTemplate).delete(codeKey);
-
-    // 발송 차단 중에는 새 인증번호 저장 및 이메일 발송 금지
-    verify(valueOperations, never()).set(eq(codeKey), anyString(), eq(Duration.ofMinutes(30)));
-
+    // 발송 제한 상태에서는 새 이메일을 발송하지 않음
     verify(resendEmailClient, never()).sendVerificationCode(anyString(), anyString());
   }
 
@@ -399,12 +431,8 @@ public class EmailVerificationServiceTest {
     EmailVerificationPurpose purpose = EmailVerificationPurpose.SIGNUP;
     String verificationCode = "123456";
 
-    String codeKey = "auth:email-verification:code:SIGNUP:" + email;
-
-    when(valueOperations.get(codeKey)).thenReturn(verificationCode);
-
-    // 다른 요청이 인증번호를 먼저 사용해서 Lua 스크립트가 0을 반환
-    when(redisTemplate.execute(any(), eq(List.of(codeKey)), eq(verificationCode))).thenReturn(0L);
+    // 이미 소비된 인증번호이므로 Lua에서 -2 반환
+    mockVerificationResult(email, purpose, verificationCode, -2L);
 
     // When
     EmailVerificationCodeExpiredException exception =
@@ -440,6 +468,7 @@ public class EmailVerificationServiceTest {
   @Test
   @DisplayName("PASSWORD_RESET 인증 성공 시 최신 resetToken을 등록한다")
   void issuesPasswordResetToken() {
+    // Given
     String email = "test@test.com";
     String code = "123456";
     String suffix = "PASSWORD_RESET:" + email;
@@ -447,8 +476,10 @@ public class EmailVerificationServiceTest {
 
     when(valueOperations.get(codeKey)).thenReturn(code);
 
-    when(redisTemplate.execute(any(), eq(List.of(codeKey)), eq(code))).thenReturn(1L);
+    // 인증번호 검증 성공
+    mockVerificationResult(email, EmailVerificationPurpose.PASSWORD_RESET, code, -1L);
 
+    // 비밀번호 재설정 토큰 발급 성공
     when(redisTemplate.execute(
             any(),
             any(),
@@ -458,9 +489,11 @@ public class EmailVerificationServiceTest {
             anyString()))
         .thenReturn(1L);
 
+    // When
     EmailVerificationConfirmResult result =
         emailVerificationService.confirmCode(email, EmailVerificationPurpose.PASSWORD_RESET, code);
 
+    // Then
     assertTrue(result.verified());
     assertNotNull(result.verificationToken());
 

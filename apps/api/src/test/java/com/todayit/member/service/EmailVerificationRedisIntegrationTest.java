@@ -1,16 +1,22 @@
 package com.todayit.member.service;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
 
 import com.todayit.common.exception.BusinessException;
 import com.todayit.member.client.external.ResendEmailClient;
 import com.todayit.member.entity.EmailVerificationPurpose;
+import com.todayit.member.exception.EmailVerificationResendTooSoonException;
+import com.todayit.member.exception.InvalidEmailVerificationCodeException;
 import com.todayit.member.exception.InvalidEmailVerificationTokenException;
 import java.time.Duration;
 import java.util.UUID;
@@ -277,5 +283,163 @@ class EmailVerificationRedisIntegrationTest {
 
     // 기존 번호로 인증 가능
     assertTrue(service.confirmCode(email, purpose, originalCode).verified());
+  }
+
+  @Test
+  @DisplayName("정상 재발송 시 이전 인증번호를 무효화하고 새 번호만 유지한다")
+  void replacesCodeAfterSuccessfulResend() {
+    // Given
+    String email = UUID.randomUUID() + "@test.com";
+    EmailVerificationPurpose purpose = EmailVerificationPurpose.SIGNUP;
+
+    String suffix = "SIGNUP:" + email;
+    String codeKey = "auth:email-verification:code:" + suffix;
+    String resendKey = "auth:email-verification:resend:" + suffix;
+
+    String firstCode = service.issueCode(email, purpose);
+
+    // 1분 재발송 대기시간 경과 재현
+    redisTemplate.delete(resendKey);
+
+    // When
+    String secondCode = service.issueCode(email, purpose);
+
+    // Then
+    assertNotEquals(firstCode, secondCode);
+    assertEquals(secondCode, redisTemplate.opsForValue().get(codeKey));
+
+    // 이전 인증번호로는 인증할 수 없음
+    assertThrows(
+        InvalidEmailVerificationCodeException.class,
+        () -> service.confirmCode(email, purpose, firstCode));
+
+    // 최신 인증번호는 유효함
+    assertTrue(service.confirmCode(email, purpose, secondCode).verified());
+  }
+
+  @Test
+  @DisplayName("3회 오입력하면 기존 인증번호가 무효화되고 새 번호로 인증할 수 있다")
+  void reissuesAfterThreeInvalidAttempts() {
+    // Given
+    String email = UUID.randomUUID() + "@test.com";
+    EmailVerificationPurpose purpose = EmailVerificationPurpose.SIGNUP;
+
+    String codeKey = "auth:email-verification:code:SIGNUP:" + email;
+
+    String firstCode = service.issueCode(email, purpose);
+    String invalidCode = firstCode.equals("000000") ? "000001" : "000000";
+
+    // When: 처음 두 번은 입력 실패
+    assertThrows(
+        InvalidEmailVerificationCodeException.class,
+        () -> service.confirmCode(email, purpose, invalidCode));
+
+    assertThrows(
+        InvalidEmailVerificationCodeException.class,
+        () -> service.confirmCode(email, purpose, invalidCode));
+
+    // 세 번째 오류는 자동 재발급
+    var result = service.confirmCode(email, purpose, invalidCode);
+
+    // Then
+    assertFalse(result.verified());
+
+    String reissuedCode = redisTemplate.opsForValue().get(codeKey);
+
+    assertNotNull(reissuedCode);
+    assertNotEquals(firstCode, reissuedCode);
+
+    // 새 번호로 정상 인증 가능
+    assertTrue(service.confirmCode(email, purpose, reissuedCode).verified());
+  }
+
+  @Test
+  @DisplayName("발급 진행 중에는 재발송 제한이 없어도 중복 발급하지 않는다")
+  void rejectsIssuanceWhileAnotherRequestIsPending() {
+    // Given
+    String email = UUID.randomUUID() + "@test.com";
+    EmailVerificationPurpose purpose = EmailVerificationPurpose.SIGNUP;
+
+    String suffix = "SIGNUP:" + email;
+    String codeKey = "auth:email-verification:code:" + suffix;
+    String resendKey = "auth:email-verification:resend:" + suffix;
+    String pendingKey = "auth:email-verification:pending:" + suffix;
+    String sendCountKey = "auth:email-verification:send-count:" + email;
+
+    String originalCode = service.issueCode(email, purpose);
+
+    // 재발송 대기시간은 만료됐지만 다른 발급 요청이 진행 중인 상태
+    redisTemplate.delete(resendKey);
+    redisTemplate.opsForValue().set(pendingKey, "another-request", Duration.ofMinutes(2));
+
+    // When
+    assertThrows(
+        EmailVerificationResendTooSoonException.class, () -> service.issueCode(email, purpose));
+
+    // Then: 기존 번호와 발송 횟수는 변경되지 않음
+    assertEquals(originalCode, redisTemplate.opsForValue().get(codeKey));
+    assertEquals("1", redisTemplate.opsForValue().get(sendCountKey));
+  }
+
+  @Test
+  @DisplayName("기존 번호 인증 성공 후 늦게 완료된 재발송은 인증번호를 활성화하지 않는다")
+  void doesNotActivateCodeAfterVerificationCompletes() throws Exception {
+    // Given
+    String email = UUID.randomUUID() + "@test.com";
+    EmailVerificationPurpose purpose = EmailVerificationPurpose.SIGNUP;
+
+    String suffix = "SIGNUP:" + email;
+    String codeKey = "auth:email-verification:code:" + suffix;
+    String resendKey = "auth:email-verification:resend:" + suffix;
+
+    String originalCode = service.issueCode(email, purpose);
+
+    redisTemplate.delete(resendKey);
+
+    CountDownLatch sendStarted = new CountDownLatch(1);
+    CountDownLatch allowSendToFinish = new CountDownLatch(1);
+
+    // 이메일 전송 중 다른 인증 요청이 완료되는 상황 재현
+    doAnswer(
+            invocation -> {
+              sendStarted.countDown();
+
+              if (!allowSendToFinish.await(5, TimeUnit.SECONDS)) {
+                throw new IllegalStateException("메일 발송 대기시간 초과");
+              }
+
+              return null;
+            })
+        .when(resendEmailClient)
+        .sendVerificationCode(eq(email), anyString());
+
+    try (ExecutorService executor = Executors.newSingleThreadExecutor()) {
+
+      Future<String> resendResult =
+          executor.submit(
+              () -> {
+                try {
+                  service.issueCode(email, purpose);
+                  return "SUCCESS";
+                } catch (BusinessException exception) {
+                  return exception.getErrorCode().code();
+                }
+              });
+
+      try {
+        assertTrue(sendStarted.await(5, TimeUnit.SECONDS));
+
+        // 재발송 중 기존 번호로 인증 성공
+        assertTrue(service.confirmCode(email, purpose, originalCode).verified());
+      } finally {
+        allowSendToFinish.countDown();
+      }
+
+      // 기존 번호 인증으로 pending이 제거되어 재발송 활성화 실패
+      assertEquals("EMAIL_VERIFICATION_ACTIVATION_FAILED", resendResult.get(5, TimeUnit.SECONDS));
+
+      // 인증 성공 후 새 인증번호가 활성화되지 않음
+      assertEquals(null, redisTemplate.opsForValue().get(codeKey));
+    }
   }
 }
