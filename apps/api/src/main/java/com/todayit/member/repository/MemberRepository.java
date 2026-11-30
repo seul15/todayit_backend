@@ -215,4 +215,21 @@ public interface MemberRepository extends JpaRepository<Member, String> {
             AND m.active = true
           """)
   int deactivate(@Param("memberId") String memberId, @Param("updatedAt") LocalDateTime updatedAt);
+
+  /**
+   * 로그인 세션 발급 전 회원 행을 잠그고 활성 상태를 조회합니다.
+   *
+   * @param memberId 회원 식별자
+   * @return 회원 활성 상태, 존재하지 않으면 empty
+   */
+  @Query(
+      value =
+          """
+                  SELECT is_active
+                  FROM member
+                  WHERE member_id = :memberId
+                  FOR UPDATE
+                  """,
+      nativeQuery = true)
+  Optional<Boolean> findActiveStatusForUpdate(@Param("memberId") String memberId);
 }

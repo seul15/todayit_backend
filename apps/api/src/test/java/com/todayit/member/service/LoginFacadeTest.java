@@ -10,7 +10,6 @@ import com.todayit.common.auth.jwt.JwtTokenProvider;
 import com.todayit.common.auth.token.RefreshTokenResult;
 import com.todayit.common.auth.token.RefreshTokenService;
 import com.todayit.common.exception.BusinessException;
-import com.todayit.member.entity.Member;
 import com.todayit.member.repository.MemberRepository;
 import com.todayit.member.service.command.LoginCommand;
 import com.todayit.member.service.model.LoginResult;
@@ -33,8 +32,6 @@ class LoginFacadeTest {
 
   @Mock private RefreshTokenService refreshTokenService;
   @Mock private MemberRepository memberRepository;
-
-  @Mock private Member member;
 
   private LoginFacade loginFacade;
 
@@ -69,8 +66,7 @@ class LoginFacadeTest {
     when(refreshTokenService.create(memberId)).thenReturn(refreshTokenResult);
     when(jwtTokenProvider.createAccessToken(memberId, roles, sessionId)).thenReturn(accessToken);
     when(jwtTokenProvider.getAccessTokenExpirationSeconds()).thenReturn(expiresIn);
-    when(memberRepository.findByIdForUpdate(memberId)).thenReturn(Optional.of(member));
-    when(member.isActive()).thenReturn(true);
+    when(memberRepository.findActiveStatusForUpdate(memberId)).thenReturn(Optional.of(true));
 
     // When
     LoginResult result = loginFacade.login(command);
@@ -98,10 +94,24 @@ class LoginFacadeTest {
 
     MemberLoginResult result = new MemberLoginResult(memberId, "테스트", false, List.of("USER"));
 
-    when(memberRepository.findByIdForUpdate(memberId)).thenReturn(Optional.of(member));
+    when(memberRepository.findActiveStatusForUpdate(memberId)).thenReturn(Optional.of(false));
 
-    when(member.isActive()).thenReturn(false);
+    assertThrows(BusinessException.class, () -> loginFacade.issueTokens(result));
 
+    verifyNoInteractions(refreshTokenService, jwtTokenProvider);
+  }
+
+  @Test
+  @DisplayName("존재하지 않는 회원에게는 로그인 세션을 발급하지 않는다")
+  void rejectsTokenIssuanceForMissingMember() {
+    // Given
+    String memberId = "missing-member";
+
+    MemberLoginResult result = new MemberLoginResult(memberId, "테스트", false, List.of("USER"));
+
+    when(memberRepository.findActiveStatusForUpdate(memberId)).thenReturn(Optional.empty());
+
+    // When & Then
     assertThrows(BusinessException.class, () -> loginFacade.issueTokens(result));
 
     verifyNoInteractions(refreshTokenService, jwtTokenProvider);

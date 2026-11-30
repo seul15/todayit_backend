@@ -286,7 +286,7 @@ class MemberProfileFacadeTest {
   }
 
   @Test
-  @DisplayName("회원 탈퇴 시 모든 세션을 삭제한 후 회원을 비활성화한다")
+  @DisplayName("회원 탈퇴 시 회원을 비활성화한 후 모든 세션을 삭제한다")
   void withdrawsMember() {
     facade.withdraw(MEMBER_ID);
 

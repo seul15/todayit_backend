@@ -4,7 +4,6 @@ import com.todayit.common.auth.jwt.JwtTokenProvider;
 import com.todayit.common.auth.token.RefreshTokenResult;
 import com.todayit.common.auth.token.RefreshTokenService;
 import com.todayit.common.exception.BusinessException;
-import com.todayit.member.entity.Member;
 import com.todayit.member.exception.MemberErrorCode;
 import com.todayit.member.repository.MemberRepository;
 import com.todayit.member.service.command.LoginCommand;
@@ -62,17 +61,18 @@ public class LoginFacade {
    * @return 발급된 토큰과 회원 정보
    * @throws BusinessException 회원이 없거나 비활성화된 경우
    */
+  @Transactional
   public LoginResult issueTokens(MemberLoginResult member) {
-    // 세션 발급 전 회원 상태를 다시 검증하고 탈퇴 처리와 동일한 행을 잠급니다.
-    memberRepository
-        .findByIdForUpdate(member.memberId())
-        .filter(Member::isActive)
-        .orElseThrow(() -> new BusinessException(MemberErrorCode.MEMBER_NOT_FOUND));
+    // 탈퇴 처리와 동일한 회원 행을 잠그고 최신 활성 상태를 확인합니다.
+    boolean active = memberRepository.findActiveStatusForUpdate(member.memberId()).orElse(false);
 
-    // 기존 세션 발급 로직을 그대로 사용합니다.
+    if (!active) {
+      throw new BusinessException(MemberErrorCode.MEMBER_NOT_FOUND);
+    }
+
+    // 이하 기존 토큰 발급 로직 유지
     RefreshTokenResult refreshToken = refreshTokenService.create(member.memberId());
 
-    // Access Token 생성
     String accessToken =
         jwtTokenProvider.createAccessToken(
             member.memberId(), member.roles(), refreshToken.sessionId());
