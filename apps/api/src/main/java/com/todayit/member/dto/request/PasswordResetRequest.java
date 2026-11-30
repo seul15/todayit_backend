@@ -9,18 +9,31 @@ import io.swagger.v3.oas.annotations.media.Schema;
  * @param resetToken 이메일 인증 완료 후 발급된 재설정 토큰
  * @param newPassword 새 비밀번호
  */
-@Schema(description = "비밀번호 재설정 요청")
 public record PasswordResetRequest(
     @Schema(
-            description = "PASSWORD_RESET 이메일 인증 완료 토큰입니다.",
+            description =
+                "PASSWORD_RESET 이메일 인증 완료 후 발급되는 토큰입니다. " + "유효시간은 30분이며 한 번만 사용할 수 있습니다.",
+            example = "example-reset-token",
             requiredMode = Schema.RequiredMode.REQUIRED)
         String resetToken,
     @Schema(
-            description = "변경할 새 비밀번호입니다. 기존 비밀번호 정책을 적용합니다.",
+            description =
+                "새 비밀번호입니다. 10~72자, UTF-8 기준 72바이트 이하이며 "
+                    + "영문, 숫자, 특수문자를 각각 1개 이상 포함해야 합니다. "
+                    + "기존 비밀번호 및 금칙어와 동일한 값은 사용할 수 없습니다.",
+            example = "NewPassword123!",
+            minLength = 10,
+            maxLength = 72,
             requiredMode = Schema.RequiredMode.REQUIRED)
         String newPassword) {
 
-  /** 비밀번호 재설정 요청의 필수 입력값을 확인합니다. */
+  /**
+   * 비밀번호 재설정 요청의 필수 입력값을 검증합니다.
+   *
+   * <p>비밀번호 길이와 문자 조합은 Service에서 기존 PasswordValidator를 사용해 검증하므로 여기서는 중복 검사하지 않습니다.
+   *
+   * @throws InvalidRequestException 재설정 토큰 또는 새 비밀번호가 누락된 경우
+   */
   public void validate() {
     if (resetToken == null || resetToken.isBlank()) {
       throw new InvalidRequestException("비밀번호 재설정 토큰은 필수입니다.");

@@ -23,6 +23,7 @@ import com.todayit.member.dto.response.TokenRefreshResponse;
 import com.todayit.member.entity.EmailVerificationPurpose;
 import com.todayit.member.entity.Member;
 import com.todayit.member.exception.InvalidEmailVerificationCodeException;
+import com.todayit.member.exception.InvalidEmailVerificationTokenException;
 import com.todayit.member.service.EmailVerificationService;
 import com.todayit.member.service.GoogleLoginService;
 import com.todayit.member.service.KakaoLoginService;
@@ -299,10 +300,14 @@ public class AuthController implements AuthApiDocs {
   }
 
   /**
-   * 이메일 인증 완료 토큰으로 비밀번호를 재설정합니다.
+   * 로그인하지 않은 LOCAL 회원의 비밀번호 재설정을 처리합니다.
    *
-   * @param request 비밀번호 재설정 요청
+   * <p>PASSWORD_RESET 이메일 인증 완료 토큰으로 권한을 검증하며, 성공 시 응답 본문 없이 HTTP 204를 반환합니다.
+   *
+   * @param request 재설정 토큰과 새 비밀번호
    * @return 응답 본문 없음
+   * @throws InvalidRequestException 필수 요청값 또는 비밀번호 형식이 잘못된 경우
+   * @throws InvalidEmailVerificationTokenException 인증 토큰이 유효하지 않은 경우
    */
   @PatchMapping("/password")
   public ResponseEntity<Void> resetPassword(@RequestBody PasswordResetRequest request) {

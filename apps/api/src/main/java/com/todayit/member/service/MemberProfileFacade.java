@@ -1,6 +1,7 @@
 package com.todayit.member.service;
 
 import com.todayit.common.auth.token.RefreshTokenService;
+import com.todayit.common.exception.BusinessException;
 import com.todayit.common.exception.InvalidRequestException;
 import com.todayit.common.file.entity.FileRelatedType;
 import com.todayit.common.file.service.FileManagementService;
@@ -14,7 +15,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.multipart.MultipartFile;
 
-/** 회원 프로필 이미지 등록 과정을 연결하는 Facade입니다. */
+/** 회원 프로필 변경과 회원 탈퇴 후처리를 연결하는 Facade입니다. */
 @Service
 public class MemberProfileFacade {
   private static final int PROFILE_IMAGE_LOCK_COUNT = 64;
@@ -114,9 +115,14 @@ public class MemberProfileFacade {
   }
 
   /**
-   * 회원을 탈퇴 처리하고 모든 로그인 세션을 종료합니다.
+   * 회원을 비활성화하고 해당 회원의 모든 로그인 세션을 종료합니다.
+   *
+   * <p>회원 데이터를 물리적으로 삭제하지 않고 is_active를 false로 변경합니다. 이후 Redis의 모든 로그인 세션과 Refresh Token을 삭제합니다.
+   *
+   * <p>Redis 삭제에서 예외가 발생하면 DB 트랜잭션은 롤백됩니다. DB와 Redis는 별도 저장소이므로 두 작업의 완전한 원자성은 보장하지 않습니다.
    *
    * @param memberId 탈퇴할 회원 식별자
+   * @throws BusinessException 회원이 존재하지 않거나 이미 탈퇴한 경우
    */
   @Transactional
   public void withdraw(String memberId) {

@@ -671,14 +671,40 @@ public interface AuthApiDocs {
   @ApiResponses({
     @ApiResponse(
         responseCode = "200",
-        description = "인증번호 발송 성공",
+        description = "인증번호 발송 요청 성공",
         content =
             @Content(
                 mediaType = MediaType.APPLICATION_JSON_VALUE,
-                examples =
-                    @ExampleObject(
-                        value =
-                            "{\"success\":true,\"data\":{\"email\":\"user@example.com\",\"purpose\":\"SIGNUP\",\"expiresIn\":1800,\"resendAvailableIn\":60}}"))),
+                examples = {
+                  @ExampleObject(
+                      name = "회원가입 인증번호 발송",
+                      value =
+                          """
+                                                  {
+                                                    "success": true,
+                                                    "data": {
+                                                      "email": "user@example.com",
+                                                      "purpose": "SIGNUP",
+                                                      "expiresIn": 1800,
+                                                      "resendAvailableIn": 60
+                                                    }
+                                                  }
+                                                  """),
+                  @ExampleObject(
+                      name = "비밀번호 재설정 인증번호 발송 요청",
+                      value =
+                          """
+                                                  {
+                                                    "success": true,
+                                                    "data": {
+                                                      "email": "user@example.com",
+                                                      "purpose": "PASSWORD_RESET",
+                                                      "expiresIn": 1800,
+                                                      "resendAvailableIn": 60
+                                                    }
+                                                  }
+                                                  """)
+                })),
     @ApiResponse(
         responseCode = "400",
         description = "요청값 오류, 재발송 대기 또는 발송 횟수 제한",
@@ -834,12 +860,31 @@ public interface AuthApiDocs {
   @Operation(
       summary = "비밀번호 재설정",
       description =
-          "PASSWORD_RESET 이메일 인증 완료 토큰으로 LOCAL 회원의 비밀번호를 재설정합니다. "
-              + "토큰 유효시간은 30분이며 한 번만 사용할 수 있습니다. "
-              + "새 비밀번호는 기존 비밀번호 정책을 따르고, "
-              + "기존 비밀번호와 같은 값은 사용할 수 없습니다. "
-              + "성공하면 로그인 실패 횟수를 초기화합니다. "
-              + "기존 로그인 세션은 유지하며 자동 로그인하지 않습니다.")
+          """
+                  이메일 인증을 완료한 LOCAL 회원의 비밀번호를 재설정합니다.
+
+                  인증 및 권한
+                  - 로그인 없이 호출할 수 있습니다.
+                  - PASSWORD_RESET 목적으로 발급한 resetToken이 필요합니다.
+                  - resetToken은 30분 동안 유효하며 한 번만 사용할 수 있습니다.
+                  - 새 토큰이 발급되면 기존 resetToken은 사용할 수 없습니다.
+                  - 회원가입용 verificationToken은 사용할 수 없습니다.
+                  - 탈퇴했거나 비활성 상태인 회원은 재설정할 수 없습니다.
+
+                  새 비밀번호 규칙
+                  - 10자 이상 72자 이하입니다.
+                  - UTF-8 기준 최대 72바이트입니다.
+                  - 영문, 숫자, 특수문자를 각각 1개 이상 포함해야 합니다.
+                  - 금칙 비밀번호는 사용할 수 없습니다.
+                  - 기존 비밀번호와 동일한 값은 사용할 수 없습니다.
+
+                  재설정 완료
+                  - 기존 BCrypt 방식으로 비밀번호를 저장합니다.
+                  - 로그인 실패 횟수를 초기화해 로그인 잠금을 해제합니다.
+                  - 기존 로그인 세션은 유지합니다.
+                  - 자동 로그인하거나 새로운 Access Token을 발급하지 않습니다.
+                  - 성공하면 HTTP 204를 반환합니다.
+                  """)
   @ApiResponses({
     @ApiResponse(responseCode = "204", description = "비밀번호 재설정 성공"),
     @ApiResponse(
@@ -860,6 +905,46 @@ public interface AuthApiDocs {
                                                       "message": "비밀번호 재설정 토큰은 필수입니다."
                                                     }
                                                     """),
+                  @ExampleObject(
+                      name = "새 비밀번호 누락",
+                      value =
+                          """
+                                        {
+                                          "success": false,
+                                          "code": "INVALID_REQUEST",
+                                          "message": "새 비밀번호는 필수입니다."
+                                        }
+                                        """),
+                  @ExampleObject(
+                      name = "비밀번호 길이 오류",
+                      value =
+                          """
+                                        {
+                                          "success": false,
+                                          "code": "INVALID_REQUEST",
+                                          "message": "비밀번호는 10자 이상 72자 이하로 입력해 주세요."
+                                        }
+                                        """),
+                  @ExampleObject(
+                      name = "비밀번호 UTF-8 바이트 초과",
+                      value =
+                          """
+                                        {
+                                          "success": false,
+                                          "code": "INVALID_REQUEST",
+                                          "message": "비밀번호는 UTF-8 기준 72바이트 이하로 입력해 주세요."
+                                        }
+                                        """),
+                  @ExampleObject(
+                      name = "비밀번호 문자 조합 오류",
+                      value =
+                          """
+                                        {
+                                          "success": false,
+                                          "code": "INVALID_REQUEST",
+                                          "message": "비밀번호는 영문, 숫자, 특수문자를 각각 1개 이상 포함해야 합니다."
+                                        }
+                                        """),
                   @ExampleObject(
                       name = "재설정 토큰 만료 또는 무효",
                       value =
@@ -892,6 +977,24 @@ public interface AuthApiDocs {
                                                     """)
                 }))
   })
+  @RequestBody(
+      required = true,
+      description =
+          "이메일 인증 완료 후 받은 resetToken과 새 비밀번호를 전달합니다. " + "이메일은 요청하지 않으며 토큰에 연결된 이메일을 서버에서 확인합니다.",
+      content =
+          @Content(
+              mediaType = MediaType.APPLICATION_JSON_VALUE,
+              schema = @Schema(implementation = PasswordResetRequest.class),
+              examples =
+                  @ExampleObject(
+                      name = "비밀번호 재설정 요청",
+                      value =
+                          """
+                                  {
+                                    "resetToken": "example-reset-token",
+                                    "newPassword": "NewPassword123!"
+                                  }
+                                  """)))
   ResponseEntity<Void> resetPassword(PasswordResetRequest request);
 
   /**

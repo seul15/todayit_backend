@@ -334,13 +334,17 @@ public class EmailVerificationService {
   }
 
   /**
-   * 이메일 인증 완료 토큰을 생성하고 저장합니다.
+   * 인증 목적에 맞는 이메일 인증 완료 토큰을 발급합니다.
    *
-   * <p>재설정 토큰은 이메일별 최신 토큰 하나만 유지합니다.
+   * <p>SIGNUP은 기존 Redis 저장 방식을 그대로 사용합니다. PASSWORD_RESET은 Lua 스크립트로 이전 재설정 토큰을 무효화하고 이메일별 최신 토큰 하나만
+   * 유지합니다.
    *
-   * @param email 인증한 이메일
-   * @param purpose 인증 목적
-   * @return 인증 완료 토큰
+   * <p>새 인증번호 발송만으로 기존 resetToken을 무효화하지 않으며, 새로운 인증번호 확인이 완료됐을 때 기존 토큰을 교체합니다.
+   *
+   * @param email 인증이 완료된 이메일
+   * @param purpose 이메일 인증 목적
+   * @return 30분 동안 유효한 인증 완료 토큰
+   * @throws IllegalStateException 재설정 토큰 발급 결과를 확인하지 못한 경우
    */
   private String completeVerification(String email, EmailVerificationPurpose purpose) {
 
@@ -481,11 +485,13 @@ public class EmailVerificationService {
   }
 
   /**
-   * 재설정 대상이 아닌 이메일의 요청도 동일한 발송 제한으로 집계합니다.
+   * 비밀번호 재설정 대상이 아닌 이메일의 발송 요청을 집계합니다.
    *
-   * <p>인증번호를 저장하거나 이메일을 발송하지 않습니다.
+   * <p>등록된 회원과 동일한 Redis 발송 횟수·재발송 제한을 적용합니다. 다만 인증번호는 생성하지 않으며 이메일도 발송하지 않습니다.
    *
-   * @param email 요청한 이메일
+   * @param email 재설정 인증번호를 요청한 이메일
+   * @throws EmailVerificationResendTooSoonException 1분 재발송 제한에 해당하는 경우
+   * @throws BusinessException 10분 발송 횟수 한도를 초과한 경우
    */
   public void recordSkippedPasswordResetRequest(String email) {
     String normalizedEmail = EmailNormalizer.normalize(email);
@@ -522,11 +528,15 @@ public class EmailVerificationService {
   }
 
   /**
-   * 최신 재설정 토큰을 원자적으로 검증하고 소비합니다.
+   * 비밀번호 재설정 토큰을 원자적으로 검증하고 소비합니다.
    *
-   * @param email 인증된 이메일
-   * @param resetToken 제출한 재설정 토큰
-   * @throws InvalidEmailVerificationTokenException 토큰이 무효하거나 이미 사용된 경우
+   * <p>Redis Lua 스크립트에서 제출한 토큰이 해당 이메일의 최신 토큰인지, 저장된 인증 목적이 PASSWORD_RESET인지 확인합니다.
+   *
+   * <p>검증에 성공하면 이메일별 최신 토큰 키와 토큰 정보 키를 함께 삭제합니다. 다른 요청에서 이미 소비했거나 새 토큰으로 교체된 경우에는 실패합니다.
+   *
+   * @param email 토큰으로 인증한 이메일
+   * @param resetToken 소비할 재설정 토큰
+   * @throws InvalidEmailVerificationTokenException 토큰이 만료·교체·사용되었거나 목적이 다른 경우
    */
   public void consumePasswordResetToken(String email, String resetToken) {
 

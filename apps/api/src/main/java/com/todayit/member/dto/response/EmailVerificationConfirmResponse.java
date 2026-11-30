@@ -14,9 +14,17 @@ import io.swagger.v3.oas.annotations.media.Schema;
 @JsonInclude(JsonInclude.Include.NON_NULL)
 @Schema(description = "이메일 인증번호 확인 성공 응답 데이터")
 public record EmailVerificationConfirmResponse(
-    @Schema(description = "SIGNUP 인증 완료 토큰입니다.") String verificationToken,
-    @Schema(description = "PASSWORD_RESET 인증 완료 토큰입니다.") String resetToken,
-    @Schema(description = "인증 완료 토큰 유효 시간(초)입니다.", example = "1800") long expiresIn) {
+    @Schema(
+            description = "SIGNUP 인증에 성공한 경우에만 반환하는 회원가입 인증 완료 토큰입니다. " + "유효시간은 30분입니다.",
+            example = "example-verification-token")
+        String verificationToken,
+    @Schema(
+            description =
+                "PASSWORD_RESET 인증에 성공한 경우에만 반환하는 비밀번호 재설정 토큰입니다. "
+                    + "유효시간은 30분이며 한 번만 사용할 수 있습니다.",
+            example = "example-reset-token")
+        String resetToken,
+    @Schema(description = "인증 완료 토큰의 유효시간(초)입니다.", example = "1800") long expiresIn) {
 
   /**
    * 인증 목적에 맞는 응답을 생성합니다.
