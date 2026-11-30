@@ -1,5 +1,6 @@
 package com.todayit.member.service;
 
+import com.todayit.common.auth.token.RefreshTokenService;
 import com.todayit.common.exception.InvalidRequestException;
 import com.todayit.common.file.entity.FileRelatedType;
 import com.todayit.common.file.service.FileManagementService;
@@ -10,6 +11,7 @@ import java.util.concurrent.atomic.AtomicReference;
 import java.util.concurrent.locks.ReentrantLock;
 import java.util.stream.IntStream;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.multipart.MultipartFile;
 
 /** 회원 프로필 이미지 등록 과정을 연결하는 Facade입니다. */
@@ -24,17 +26,22 @@ public class MemberProfileFacade {
 
   private final MemberProfileService memberProfileService;
   private final FileManagementService fileManagementService;
+  private final RefreshTokenService refreshTokenService;
 
   /**
    * 프로필 이미지 등록에 필요한 서비스를 주입받습니다.
    *
    * @param memberProfileService 회원 프로필 변경 서비스
    * @param fileManagementService 공용 파일 관리 서비스
+   * @param refreshTokenService 로그인 세션 관리 서비스
    */
   public MemberProfileFacade(
-      MemberProfileService memberProfileService, FileManagementService fileManagementService) {
+      MemberProfileService memberProfileService,
+      FileManagementService fileManagementService,
+      RefreshTokenService refreshTokenService) {
     this.memberProfileService = memberProfileService;
     this.fileManagementService = fileManagementService;
+    this.refreshTokenService = refreshTokenService;
   }
 
   /**
@@ -104,6 +111,17 @@ public class MemberProfileFacade {
     } finally {
       lock.unlock();
     }
+  }
+
+  /**
+   * 회원을 탈퇴 처리하고 모든 로그인 세션을 종료합니다.
+   *
+   * @param memberId 탈퇴할 회원 식별자
+   */
+  @Transactional
+  public void withdraw(String memberId) {
+    memberProfileService.withdraw(memberId);
+    refreshTokenService.deleteAll(memberId);
   }
 
   private ReentrantLock getProfileImageLock(String memberId) {

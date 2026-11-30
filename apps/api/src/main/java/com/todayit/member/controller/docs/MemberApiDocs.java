@@ -11,6 +11,7 @@ import com.todayit.member.dto.request.MemberProfileRequest;
 import com.todayit.member.dto.response.MemberProfileDetailResponse;
 import com.todayit.member.dto.response.MemberProfileImageResponse;
 import com.todayit.member.dto.response.MemberProfileResponse;
+import com.todayit.member.dto.response.MemberWithdrawalResponse;
 import com.todayit.member.dto.response.NicknameAvailabilityResponse;
 import com.todayit.place.dto.response.PlaceResponse;
 import com.todayit.place.service.model.PlaceScrapSort;
@@ -619,4 +620,82 @@ public interface MemberApiDocs {
   })
   ResponseEntity<CommonResponse<PageResponse<MyCourseCardResponse>>> findMyCourses(
       CourseStatus status, int page, MyCourseSort sort, Authentication authentication);
+
+  /**
+   * 로그인한 회원을 탈퇴 처리합니다.
+   *
+   * @param authentication 인증된 회원 정보
+   * @return 회원 탈퇴 완료 정보
+   */
+  @Operation(
+      summary = "회원 탈퇴",
+      description =
+          """
+                    로그인한 회원의 계정을 탈퇴 처리합니다.
+
+                    - Authorization 헤더에 유효한 Access Token을 전달해야 합니다.
+                    - 별도의 요청 본문은 필요하지 않습니다.
+                    - 회원의 is_active를 false로 변경합니다.
+                    - 해당 회원의 모든 Redis 로그인 세션과 Refresh Token을 삭제합니다.
+                    - 기존 Access Token도 Redis 세션 검증에 실패하므로 사용할 수 없습니다.
+                    - 회원 정보와 기존 코스, 스크랩, 좋아요 데이터는 삭제하지 않습니다.
+                    - 탈퇴한 회원은 다시 로그인할 수 없습니다.
+                    - 이미 탈퇴했거나 존재하지 않는 회원은 404 오류를 반환합니다.
+                    """,
+      security = @SecurityRequirement(name = OpenApiConfig.BEARER_AUTH))
+  @ApiResponses({
+    @ApiResponse(
+        responseCode = "200",
+        description = "회원 탈퇴 성공",
+        content =
+            @Content(
+                mediaType = MediaType.APPLICATION_JSON_VALUE,
+                examples =
+                    @ExampleObject(
+                        value =
+                            """
+                                            {
+                                              "success": true,
+                                              "data": {
+                                                "memberId": "123e4567-e89b-12d3-a456-426614174000",
+                                                "withdrawn": true
+                                              }
+                                            }
+                                            """))),
+    @ApiResponse(
+        responseCode = "401",
+        description = "Access Token 인증 필요",
+        content =
+            @Content(
+                mediaType = MediaType.APPLICATION_JSON_VALUE,
+                schema = @Schema(implementation = ErrorResponse.class),
+                examples =
+                    @ExampleObject(
+                        value =
+                            """
+                                            {
+                                              "success": false,
+                                              "code": "AUTHENTICATION_REQUIRED",
+                                              "message": "인증이 필요합니다."
+                                            }
+                                            """))),
+    @ApiResponse(
+        responseCode = "404",
+        description = "회원이 존재하지 않거나 비활성화된 경우",
+        content =
+            @Content(
+                mediaType = MediaType.APPLICATION_JSON_VALUE,
+                schema = @Schema(implementation = ErrorResponse.class),
+                examples =
+                    @ExampleObject(
+                        value =
+                            """
+                                            {
+                                              "success": false,
+                                              "code": "MEMBER_NOT_FOUND",
+                                              "message": "회원을 찾을 수 없습니다."
+                                            }
+                                            """)))
+  })
+  ResponseEntity<CommonResponse<MemberWithdrawalResponse>> withdraw(Authentication authentication);
 }

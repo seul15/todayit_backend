@@ -462,4 +462,21 @@ class MemberControllerTest {
     verify(memberCourseQueryService)
         .findMyCourses("member-1", CourseStatus.ACTIVE, 0, 20, MyCourseSort.LATEST);
   }
+
+  @Test
+  @DisplayName("회원 탈퇴 성공 시 공통 응답 형식으로 200을 반환한다")
+  void withdrawsMemberSuccessfully() throws Exception {
+    String memberId = "member-1";
+
+    mockMvc
+        .perform(
+            delete("/api/v1/members/me")
+                .principal(new UsernamePasswordAuthenticationToken(memberId, null)))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.success").value(true))
+        .andExpect(jsonPath("$.data.memberId").value(memberId))
+        .andExpect(jsonPath("$.data.withdrawn").value(true));
+
+    verify(memberProfileFacade).withdraw(memberId);
+  }
 }

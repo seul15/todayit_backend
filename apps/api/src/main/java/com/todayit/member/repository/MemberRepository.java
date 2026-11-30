@@ -197,4 +197,22 @@ public interface MemberRepository extends JpaRepository<Member, String> {
       @Param("memberId") String memberId,
       @Param("themeCodes") String themeCodes,
       @Param("updatedAt") LocalDateTime updatedAt);
+
+  /**
+   * 활성 회원을 탈퇴 상태로 변경합니다.
+   *
+   * @param memberId 탈퇴할 회원 식별자
+   * @param updatedAt 탈퇴 처리 시각
+   * @return 변경된 회원 수
+   */
+  @Modifying(flushAutomatically = true)
+  @Query(
+      """
+          UPDATE Member m
+          SET m.active = false,
+              m.updatedAt = :updatedAt
+          WHERE m.id = :memberId
+            AND m.active = true
+          """)
+  int deactivate(@Param("memberId") String memberId, @Param("updatedAt") LocalDateTime updatedAt);
 }

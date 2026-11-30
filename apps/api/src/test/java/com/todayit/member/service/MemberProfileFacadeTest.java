@@ -12,6 +12,7 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
+import com.todayit.common.auth.token.RefreshTokenService;
 import com.todayit.common.exception.BusinessException;
 import com.todayit.common.exception.InvalidRequestException;
 import com.todayit.common.file.entity.FileRelatedType;
@@ -44,11 +45,14 @@ class MemberProfileFacadeTest {
 
   @Mock private FileManagementService fileManagementService;
 
+  @Mock private RefreshTokenService refreshTokenService;
+
   private MemberProfileFacade facade;
 
   @BeforeEach
   void setUp() {
-    facade = new MemberProfileFacade(memberProfileService, fileManagementService);
+    facade =
+        new MemberProfileFacade(memberProfileService, fileManagementService, refreshTokenService);
   }
 
   @Test
@@ -279,5 +283,34 @@ class MemberProfileFacadeTest {
 
     verify(fileManagementService, never())
         .delete(eq(FileRelatedType.MEMBER_PROFILE), eq(MEMBER_ID), any());
+  }
+
+  @Test
+  @DisplayName("회원 탈퇴 시 모든 세션을 삭제한 후 회원을 비활성화한다")
+  void withdrawsMember() {
+    facade.withdraw(MEMBER_ID);
+
+    InOrder order = inOrder(memberProfileService, refreshTokenService);
+
+    order.verify(memberProfileService).withdraw(MEMBER_ID);
+    order.verify(refreshTokenService).deleteAll(MEMBER_ID);
+  }
+
+  @Test
+  @DisplayName("Redis 세션 삭제에 실패하면 회원 탈퇴 처리를 실패로 종료한다")
+  void rejectsWithdrawalWhenSessionDeletionFails() {
+    // Given
+    doThrow(new IllegalStateException("Redis 연결 실패"))
+        .when(refreshTokenService)
+        .deleteAll(MEMBER_ID);
+
+    // When & Then
+    assertThatThrownBy(() -> facade.withdraw(MEMBER_ID)).isInstanceOf(IllegalStateException.class);
+
+    // 회원 비활성화 호출 이후 Redis 삭제를 시도합니다.
+    InOrder order = inOrder(memberProfileService, refreshTokenService);
+
+    order.verify(memberProfileService).withdraw(MEMBER_ID);
+    order.verify(refreshTokenService).deleteAll(MEMBER_ID);
   }
 }

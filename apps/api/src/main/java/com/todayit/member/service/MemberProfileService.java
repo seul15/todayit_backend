@@ -369,4 +369,19 @@ public class MemberProfileService {
 
     return new MemberProfileResult(member.getId(), null, updatedAt);
   }
+
+  /**
+   * 회원을 탈퇴 상태로 변경합니다.
+   *
+   * @param memberId 탈퇴할 회원 식별자
+   * @throws BusinessException 회원이 없거나 이미 탈퇴한 경우
+   */
+  @Transactional
+  public void withdraw(String memberId) {
+    int updated = memberRepository.deactivate(memberId, LocalDateTime.now());
+
+    if (updated != 1) {
+      throw new BusinessException(MemberErrorCode.MEMBER_NOT_FOUND);
+    }
+  }
 }

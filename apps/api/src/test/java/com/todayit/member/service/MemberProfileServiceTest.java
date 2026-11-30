@@ -397,4 +397,30 @@ class MemberProfileServiceTest {
                 assertThat(exception.getErrorCode())
                     .isEqualTo(MemberErrorCode.NICKNAME_ALREADY_EXISTS));
   }
+
+  @Test
+  @DisplayName("활성 회원을 탈퇴 상태로 변경한다")
+  void withdrawsActiveMember() {
+    String memberId = "member-1";
+
+    when(memberRepository.deactivate(eq(memberId), any(LocalDateTime.class))).thenReturn(1);
+
+    assertThatCode(() -> service.withdraw(memberId)).doesNotThrowAnyException();
+
+    verify(memberRepository).deactivate(eq(memberId), any(LocalDateTime.class));
+  }
+
+  @Test
+  @DisplayName("이미 탈퇴한 회원은 탈퇴할 수 없다")
+  void rejectsAlreadyWithdrawnMember() {
+    String memberId = "member-1";
+
+    when(memberRepository.deactivate(eq(memberId), any(LocalDateTime.class))).thenReturn(0);
+
+    assertThatThrownBy(() -> service.withdraw(memberId))
+        .isInstanceOfSatisfying(
+            BusinessException.class,
+            exception ->
+                assertThat(exception.getErrorCode()).isEqualTo(MemberErrorCode.MEMBER_NOT_FOUND));
+  }
 }

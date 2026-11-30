@@ -1,16 +1,22 @@
 package com.todayit.member.service;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 import com.todayit.common.auth.jwt.JwtTokenProvider;
 import com.todayit.common.auth.token.RefreshTokenResult;
 import com.todayit.common.auth.token.RefreshTokenService;
+import com.todayit.common.exception.BusinessException;
+import com.todayit.member.entity.Member;
+import com.todayit.member.repository.MemberRepository;
 import com.todayit.member.service.command.LoginCommand;
 import com.todayit.member.service.model.LoginResult;
 import com.todayit.member.service.model.MemberLoginResult;
 import java.util.List;
+import java.util.Optional;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -26,12 +32,17 @@ class LoginFacadeTest {
   @Mock private JwtTokenProvider jwtTokenProvider;
 
   @Mock private RefreshTokenService refreshTokenService;
+  @Mock private MemberRepository memberRepository;
+
+  @Mock private Member member;
 
   private LoginFacade loginFacade;
 
   @BeforeEach
   void setUp() {
-    loginFacade = new LoginFacade(memberLoginService, jwtTokenProvider, refreshTokenService);
+    loginFacade =
+        new LoginFacade(
+            memberLoginService, jwtTokenProvider, refreshTokenService, memberRepository);
   }
 
   @Test
@@ -58,6 +69,8 @@ class LoginFacadeTest {
     when(refreshTokenService.create(memberId)).thenReturn(refreshTokenResult);
     when(jwtTokenProvider.createAccessToken(memberId, roles, sessionId)).thenReturn(accessToken);
     when(jwtTokenProvider.getAccessTokenExpirationSeconds()).thenReturn(expiresIn);
+    when(memberRepository.findByIdForUpdate(memberId)).thenReturn(Optional.of(member));
+    when(member.isActive()).thenReturn(true);
 
     // When
     LoginResult result = loginFacade.login(command);
@@ -76,5 +89,21 @@ class LoginFacadeTest {
     verify(refreshTokenService).create(memberId);
     verify(jwtTokenProvider).createAccessToken(memberId, roles, sessionId);
     verify(jwtTokenProvider).getAccessTokenExpirationSeconds();
+  }
+
+  @Test
+  @DisplayName("탈퇴한 회원에게는 새로운 로그인 세션을 발급하지 않는다")
+  void rejectsTokenIssuanceForInactiveMember() {
+    String memberId = "member-1";
+
+    MemberLoginResult result = new MemberLoginResult(memberId, "테스트", false, List.of("USER"));
+
+    when(memberRepository.findByIdForUpdate(memberId)).thenReturn(Optional.of(member));
+
+    when(member.isActive()).thenReturn(false);
+
+    assertThrows(BusinessException.class, () -> loginFacade.issueTokens(result));
+
+    verifyNoInteractions(refreshTokenService, jwtTokenProvider);
   }
 }
