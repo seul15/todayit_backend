@@ -1,15 +1,38 @@
 package com.todayit.member.dto.response;
 
+import com.fasterxml.jackson.annotation.JsonInclude;
+import com.todayit.member.entity.EmailVerificationPurpose;
 import io.swagger.v3.oas.annotations.media.Schema;
 
 /**
  * 이메일 인증번호 확인 성공 응답입니다.
  *
- * @param verificationToken 이메일 인증 완료 토큰
+ * @param verificationToken 회원가입 인증 완료 토큰
+ * @param resetToken 비밀번호 재설정 인증 완료 토큰
  * @param expiresIn 인증 완료 토큰 유효 시간(초)
  */
+@JsonInclude(JsonInclude.Include.NON_NULL)
 @Schema(description = "이메일 인증번호 확인 성공 응답 데이터")
 public record EmailVerificationConfirmResponse(
-    @Schema(description = "회원가입 시 제출할 이메일 인증 완료 토큰입니다.", example = "example-verification-token")
-        String verificationToken,
-    @Schema(description = "인증 완료 토큰의 유효 시간(초)입니다.", example = "1800") long expiresIn) {}
+    @Schema(description = "SIGNUP 인증 완료 토큰입니다.") String verificationToken,
+    @Schema(description = "PASSWORD_RESET 인증 완료 토큰입니다.") String resetToken,
+    @Schema(description = "인증 완료 토큰 유효 시간(초)입니다.", example = "1800") long expiresIn) {
+
+  /**
+   * 인증 목적에 맞는 응답을 생성합니다.
+   *
+   * @param token 인증 완료 토큰
+   * @param purpose 이메일 인증 목적
+   * @param expiresIn 토큰 유효 시간(초)
+   * @return 인증 목적에 맞는 응답
+   */
+  public static EmailVerificationConfirmResponse from(
+      String token, EmailVerificationPurpose purpose, long expiresIn) {
+
+    if (purpose == EmailVerificationPurpose.PASSWORD_RESET) {
+      return new EmailVerificationConfirmResponse(null, token, expiresIn);
+    }
+
+    return new EmailVerificationConfirmResponse(token, null, expiresIn);
+  }
+}

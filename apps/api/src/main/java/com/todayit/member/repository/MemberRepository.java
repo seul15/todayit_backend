@@ -232,4 +232,53 @@ public interface MemberRepository extends JpaRepository<Member, String> {
                   """,
       nativeQuery = true)
   Optional<Boolean> findActiveStatusForUpdate(@Param("memberId") String memberId);
+
+  /**
+   * 활성 LOCAL 회원이 존재하는지 확인합니다.
+   *
+   * @param email 회원 이메일
+   * @param provider 로그인 제공자
+   * @return 활성 회원이 존재하면 true
+   */
+  boolean existsByEmailAndProviderAndActiveTrue(String email, MemberProvider provider);
+
+  /**
+   * 비밀번호 변경을 위해 회원 행을 잠그고 조회합니다.
+   *
+   * @param email 회원 이메일
+   * @param provider 로그인 제공자
+   * @return 잠금을 획득한 회원 정보
+   */
+  @Lock(LockModeType.PESSIMISTIC_WRITE)
+  @Query(
+      """
+    SELECT m FROM Member m
+    WHERE m.email = :email
+      AND m.provider = :provider
+    """)
+  Optional<Member> findByEmailAndProviderForUpdate(
+      @Param("email") String email, @Param("provider") MemberProvider provider);
+
+  /**
+   * 활성 LOCAL 회원의 비밀번호를 변경합니다.
+   *
+   * @param memberId 회원 식별자
+   * @param encodedPassword BCrypt로 암호화한 비밀번호
+   * @param updatedAt 수정 시각
+   * @return 변경된 행 수
+   */
+  @Modifying(flushAutomatically = true)
+  @Query(
+      """
+    UPDATE Member m
+    SET m.password = :encodedPassword,
+        m.updatedAt = :updatedAt
+    WHERE m.id = :memberId
+      AND m.active = true
+      AND m.provider = com.todayit.member.entity.MemberProvider.LOCAL
+    """)
+  int updatePassword(
+      @Param("memberId") String memberId,
+      @Param("encodedPassword") String encodedPassword,
+      @Param("updatedAt") LocalDateTime updatedAt);
 }

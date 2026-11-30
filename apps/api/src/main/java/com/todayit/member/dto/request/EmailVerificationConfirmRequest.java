@@ -24,7 +24,7 @@ public record EmailVerificationConfirmRequest(
             requiredMode = Schema.RequiredMode.REQUIRED)
         String verificationCode,
     @Schema(
-            description = "이메일 인증 목적입니다. 현재 SIGNUP만 지원합니다.",
+            description = "이메일 인증 목적입니다. SIGNUP 또는 PASSWORD_RESET을 사용합니다.",
             example = "SIGNUP",
             requiredMode = Schema.RequiredMode.REQUIRED)
         EmailVerificationPurpose purpose) {

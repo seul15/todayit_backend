@@ -9,6 +9,7 @@ import com.todayit.member.dto.request.GoogleLoginRequest;
 import com.todayit.member.dto.request.KakaoLoginRequest;
 import com.todayit.member.dto.request.LoginRequest;
 import com.todayit.member.dto.request.LogoutRequest;
+import com.todayit.member.dto.request.PasswordResetRequest;
 import com.todayit.member.dto.request.SignupRequest;
 import com.todayit.member.dto.request.TokenRefreshRequest;
 import com.todayit.member.dto.response.EmailAvailabilityResponse;
@@ -19,6 +20,7 @@ import com.todayit.member.dto.response.KakaoLoginResponse;
 import com.todayit.member.dto.response.LoginResponse;
 import com.todayit.member.dto.response.SignupResponse;
 import com.todayit.member.dto.response.TokenRefreshResponse;
+import com.todayit.member.entity.EmailVerificationPurpose;
 import com.todayit.member.entity.Member;
 import com.todayit.member.exception.InvalidEmailVerificationCodeException;
 import com.todayit.member.service.EmailVerificationService;
@@ -26,6 +28,7 @@ import com.todayit.member.service.GoogleLoginService;
 import com.todayit.member.service.KakaoLoginService;
 import com.todayit.member.service.LoginFacade;
 import com.todayit.member.service.LogoutService;
+import com.todayit.member.service.PasswordResetService;
 import com.todayit.member.service.SignupFacade;
 import com.todayit.member.service.SignupService;
 import com.todayit.member.service.TokenRefreshService;
@@ -40,6 +43,7 @@ import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.Authentication;
 import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PatchMapping;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
@@ -58,6 +62,7 @@ public class AuthController implements AuthApiDocs {
   private final GoogleLoginService googleLoginService;
   private final KakaoLoginService kakaoLoginService;
   private final SignupFacade signupFacade;
+  private final PasswordResetService passwordResetService;
 
   /**
    * 인증과 회원가입 처리에 필요한 서비스를 받습니다.
@@ -70,6 +75,7 @@ public class AuthController implements AuthApiDocs {
    * @param googleLoginService Google 로그인 처리 Service
    * @param kakaoLoginService Kakao 로그인 처리 Service
    * @param signupFacade LOCAL·GOOGLE·KAKAO 통합 회원가입 Facade
+   * @param passwordResetService 비밀번호 재설정 Service
    */
   public AuthController(
       LoginFacade loginFacade,
@@ -79,7 +85,9 @@ public class AuthController implements AuthApiDocs {
       TokenRefreshService tokenRefreshService,
       GoogleLoginService googleLoginService,
       KakaoLoginService kakaoLoginService,
-      SignupFacade signupFacade) {
+      SignupFacade signupFacade,
+      PasswordResetService passwordResetService) {
+
     this.loginFacade = loginFacade;
     this.logoutService = logoutService;
     this.signupService = signupService;
@@ -88,6 +96,7 @@ public class AuthController implements AuthApiDocs {
     this.googleLoginService = googleLoginService;
     this.kakaoLoginService = kakaoLoginService;
     this.signupFacade = signupFacade;
+    this.passwordResetService = passwordResetService;
   }
 
   /**
@@ -238,7 +247,13 @@ public class AuthController implements AuthApiDocs {
 
     String normalizedEmail = EmailNormalizer.normalize(request.email());
 
-    emailVerificationService.issueCode(normalizedEmail, request.purpose());
+    if (request.purpose() == EmailVerificationPurpose.PASSWORD_RESET) {
+      // 대상 회원 확인 후 기존 인증번호 발송 기능 사용
+      passwordResetService.requestVerificationCode(normalizedEmail);
+    } else {
+      // 회원가입은 기존 발송 로직 유지
+      emailVerificationService.issueCode(normalizedEmail, request.purpose());
+    }
 
     EmailVerificationResponse response =
         new EmailVerificationResponse(
@@ -275,11 +290,28 @@ public class AuthController implements AuthApiDocs {
     }
 
     EmailVerificationConfirmResponse response =
-        new EmailVerificationConfirmResponse(
+        EmailVerificationConfirmResponse.from(
             result.verificationToken(),
+            request.purpose(),
             emailVerificationService.getVerificationTokenExpirationSeconds());
 
     return ResponseEntity.ok(CommonResponse.success(response));
+  }
+
+  /**
+   * 이메일 인증 완료 토큰으로 비밀번호를 재설정합니다.
+   *
+   * @param request 비밀번호 재설정 요청
+   * @return 응답 본문 없음
+   */
+  @PatchMapping("/password")
+  public ResponseEntity<Void> resetPassword(@RequestBody PasswordResetRequest request) {
+
+    request.validate();
+
+    passwordResetService.resetPassword(request.resetToken(), request.newPassword());
+
+    return ResponseEntity.noContent().build();
   }
 
   /**

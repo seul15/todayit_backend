@@ -7,6 +7,7 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.options;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
@@ -24,6 +25,7 @@ import com.todayit.course.service.CoursePlaceQueryService;
 import com.todayit.member.service.GoogleLoginService;
 import com.todayit.member.service.KakaoLoginService;
 import com.todayit.member.service.LoginFacade;
+import com.todayit.member.service.PasswordResetService;
 import com.todayit.member.service.model.GoogleLoginResult;
 import com.todayit.member.service.model.KakaoLoginResult;
 import com.todayit.member.service.model.LoginResult;
@@ -88,6 +90,7 @@ public class SecurityConfigTest {
 
   @MockitoBean private KakaoLoginService kakaoLoginService;
   @MockitoBean private CourseFacade courseFacade;
+  @MockitoBean private PasswordResetService passwordResetService;
 
   @Autowired
   SecurityConfigTest(MockMvc mockMvc) {
@@ -480,5 +483,22 @@ public class SecurityConfigTest {
         .andExpect(jsonPath("$.success").value(true))
         .andExpect(jsonPath("$.data.isNewMember").value(true))
         .andExpect(jsonPath("$.data.signupToken").value("signup-token"));
+  }
+
+  @Test
+  @DisplayName("비밀번호 재설정 API는 로그인 없이 접근할 수 있다")
+  void allowsAnonymousPasswordReset() throws Exception {
+    mockMvc
+        .perform(
+            patch("/api/v1/auth/password")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(
+                    """
+                                    {
+                                      "resetToken": "reset-token",
+                                      "newPassword": "NewPassword123!"
+                                    }
+                                    """))
+        .andExpect(status().isNoContent());
   }
 }

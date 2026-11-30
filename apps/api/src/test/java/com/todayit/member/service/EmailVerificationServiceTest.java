@@ -407,4 +407,76 @@ public class EmailVerificationServiceTest {
 
     verify(resendEmailClient, never()).sendVerificationCode(anyString(), anyString());
   }
+
+  @Test
+  @DisplayName("PASSWORD_RESET 인증 성공 시 최신 resetToken을 등록한다")
+  void issuesPasswordResetToken() {
+    String email = "test@test.com";
+    String code = "123456";
+    String suffix = "PASSWORD_RESET:" + email;
+    String codeKey = "auth:email-verification:code:" + suffix;
+
+    when(valueOperations.get(codeKey)).thenReturn(code);
+
+    when(redisTemplate.execute(any(), eq(List.of(codeKey)), eq(code))).thenReturn(1L);
+
+    when(redisTemplate.execute(
+            any(),
+            any(),
+            eq("auth:email-verification:token:"),
+            eq(suffix),
+            eq("1800000"),
+            anyString()))
+        .thenReturn(1L);
+
+    EmailVerificationConfirmResult result =
+        emailVerificationService.confirmCode(email, EmailVerificationPurpose.PASSWORD_RESET, code);
+
+    assertTrue(result.verified());
+    assertNotNull(result.verificationToken());
+
+    verify(redisTemplate)
+        .execute(
+            any(),
+            eq(
+                List.of(
+                    "auth:email-verification:reset-token:" + email,
+                    "auth:email-verification:token:" + result.verificationToken())),
+            eq("auth:email-verification:token:"),
+            eq(suffix),
+            eq("1800000"),
+            eq(result.verificationToken()));
+  }
+
+  @Test
+  @DisplayName("SIGNUP 토큰은 비밀번호 재설정에 사용할 수 없다")
+  void rejectsSignupTokenForPasswordReset() {
+    when(valueOperations.get("auth:email-verification:token:signup-token"))
+        .thenReturn("SIGNUP:test@test.com");
+
+    assertThrows(
+        InvalidEmailVerificationTokenException.class,
+        () -> emailVerificationService.findPasswordResetEmail("signup-token"));
+  }
+
+  @Test
+  @DisplayName("사용한 resetToken은 재사용할 수 없다")
+  void rejectsAlreadyConsumedResetToken() {
+    String email = "test@test.com";
+    String token = "reset-token";
+
+    List<String> keys =
+        List.of(
+            "auth:email-verification:reset-token:" + email,
+            "auth:email-verification:token:" + token);
+
+    when(redisTemplate.execute(any(), eq(keys), eq(token), eq("PASSWORD_RESET:" + email)))
+        .thenReturn(1L, 0L);
+
+    emailVerificationService.consumePasswordResetToken(email, token);
+
+    assertThrows(
+        InvalidEmailVerificationTokenException.class,
+        () -> emailVerificationService.consumePasswordResetToken(email, token));
+  }
 }

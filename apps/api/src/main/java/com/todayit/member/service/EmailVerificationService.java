@@ -32,6 +32,8 @@ public class EmailVerificationService {
   private static final String TOKEN_KEY_PREFIX = "auth:email-verification:token:";
   private static final String SEND_COUNT_KEY_PREFIX = "auth:email-verification:send-count:";
   private static final String SEND_BLOCK_KEY_PREFIX = "auth:email-verification:send-block:";
+  // 이메일별 최신 비밀번호 재설정 토큰을 가리키는 Redis Key prefix
+  private static final String RESET_TOKEN_KEY_PREFIX = "auth:email-verification:reset-token:";
 
   /**
    * 인증번호 조회와 삭제를 원자적으로 처리하는 Redis Lua 스크립트 동시에 여러 인증 요청이 들어와도 동일한 인증번호가 중복 사용되지 않도록 함 KEYS[1]은 인증번호
@@ -88,6 +90,49 @@ public class EmailVerificationService {
                   redis.call('SET', KEYS[3], '1', 'PX', tonumber(ARGV[4]))
 
                   return count
+                  """,
+          Long.class);
+
+  /**
+   * 새 재설정 토큰을 발급하면서 이전 토큰을 무효화합니다.
+   *
+   * <p>KEYS[1]: 이메일별 최신 토큰 키 KEYS[2]: 새 토큰 정보 키 ARGV[1]: 토큰 정보 키 접두사 ARGV[2]: 인증 목적과 이메일 ARGV[3]:
+   * 유효시간(ms) ARGV[4]: 새 토큰
+   */
+  private static final RedisScript<Long> REPLACE_RESET_TOKEN_SCRIPT =
+      RedisScript.of(
+          """
+                  local previous = redis.call('GET', KEYS[1])
+
+                  if previous then
+                    redis.call('DEL', ARGV[1] .. previous)
+                  end
+
+                  redis.call('SET', KEYS[2], ARGV[2], 'PX', ARGV[3])
+                  redis.call('SET', KEYS[1], ARGV[4], 'PX', ARGV[3])
+
+                  return 1
+                  """,
+          Long.class);
+
+  /**
+   * 인증 목적과 최신 토큰을 검증한 후 한 번만 소비합니다.
+   *
+   * <p>KEYS[1]: 이메일별 최신 토큰 키 KEYS[2]: 토큰 정보 키 ARGV[1]: 사용자가 제출한 토큰 ARGV[2]: 인증 목적과 이메일
+   */
+  private static final RedisScript<Long> CONSUME_RESET_TOKEN_SCRIPT =
+      RedisScript.of(
+          """
+                  if redis.call('GET', KEYS[1]) ~= ARGV[1] then
+                    return 0
+                  end
+
+                  if redis.call('GET', KEYS[2]) ~= ARGV[2] then
+                    return 0
+                  end
+
+                  redis.call('DEL', KEYS[1], KEYS[2])
+                  return 1
                   """,
           Long.class);
 
@@ -289,25 +334,41 @@ public class EmailVerificationService {
   }
 
   /**
-   * 이메일 인증 완료 상태를 저장하고 인증 토큰을 발급합니다.
+   * 이메일 인증 완료 토큰을 생성하고 저장합니다.
+   *
+   * <p>재설정 토큰은 이메일별 최신 토큰 하나만 유지합니다.
    *
    * @param email 인증한 이메일
    * @param purpose 인증 목적
-   * @return 회원가입에 사용할 이메일 인증 완료 토큰
+   * @return 인증 완료 토큰
    */
   private String completeVerification(String email, EmailVerificationPurpose purpose) {
 
     String keySuffix = createKeySuffix(email, purpose);
-
     String verificationToken = generateVerificationToken();
-
     String tokenKey = TOKEN_KEY_PREFIX + verificationToken;
 
-    redisTemplate.opsForValue().set(tokenKey, keySuffix, verificationTokenTtl);
+    if (purpose == EmailVerificationPurpose.PASSWORD_RESET) {
+      String resetTokenKey = RESET_TOKEN_KEY_PREFIX + EmailNormalizer.normalize(email);
 
-    // 인증이 완료됐으므로 해당 인증번호와 관련 상태 제거
+      Long result =
+          redisTemplate.execute(
+              REPLACE_RESET_TOKEN_SCRIPT,
+              List.of(resetTokenKey, tokenKey),
+              TOKEN_KEY_PREFIX,
+              keySuffix,
+              String.valueOf(verificationTokenTtl.toMillis()),
+              verificationToken);
+
+      if (!Long.valueOf(1L).equals(result)) {
+        throw new IllegalStateException("비밀번호 재설정 토큰을 발급할 수 없습니다.");
+      }
+    } else {
+      // 회원가입 인증 토큰은 기존 저장 방식 유지
+      redisTemplate.opsForValue().set(tokenKey, keySuffix, verificationTokenTtl);
+    }
+
     redisTemplate.delete(ATTEMPT_KEY_PREFIX + keySuffix);
-
     redisTemplate.delete(RESEND_KEY_PREFIX + keySuffix);
 
     return verificationToken;
@@ -416,6 +477,77 @@ public class EmailVerificationService {
 
     if (result == -2L) {
       throw new EmailVerificationResendTooSoonException();
+    }
+  }
+
+  /**
+   * 재설정 대상이 아닌 이메일의 요청도 동일한 발송 제한으로 집계합니다.
+   *
+   * <p>인증번호를 저장하거나 이메일을 발송하지 않습니다.
+   *
+   * @param email 요청한 이메일
+   */
+  public void recordSkippedPasswordResetRequest(String email) {
+    String normalizedEmail = EmailNormalizer.normalize(email);
+    String keySuffix = createKeySuffix(normalizedEmail, EmailVerificationPurpose.PASSWORD_RESET);
+
+    recordEmailSendAttempt(normalizedEmail, keySuffix, true);
+  }
+
+  /**
+   * 재설정 토큰에 연결된 이메일을 조회합니다.
+   *
+   * <p>SIGNUP 토큰은 사용할 수 없습니다.
+   *
+   * @param resetToken 비밀번호 재설정 토큰
+   * @return 인증된 이메일
+   * @throws InvalidEmailVerificationTokenException 토큰이 유효하지 않은 경우
+   */
+  public String findPasswordResetEmail(String resetToken) {
+    if (resetToken == null || resetToken.isBlank()) {
+      throw new InvalidEmailVerificationTokenException();
+    }
+
+    String storedVerification = redisTemplate.opsForValue().get(TOKEN_KEY_PREFIX + resetToken);
+
+    String purposePrefix = EmailVerificationPurpose.PASSWORD_RESET.name() + ":";
+
+    if (storedVerification == null
+        || !storedVerification.startsWith(purposePrefix)
+        || storedVerification.length() <= purposePrefix.length()) {
+      throw new InvalidEmailVerificationTokenException();
+    }
+
+    return storedVerification.substring(purposePrefix.length());
+  }
+
+  /**
+   * 최신 재설정 토큰을 원자적으로 검증하고 소비합니다.
+   *
+   * @param email 인증된 이메일
+   * @param resetToken 제출한 재설정 토큰
+   * @throws InvalidEmailVerificationTokenException 토큰이 무효하거나 이미 사용된 경우
+   */
+  public void consumePasswordResetToken(String email, String resetToken) {
+
+    String normalizedEmail = EmailNormalizer.normalize(email);
+
+    String resetTokenKey = RESET_TOKEN_KEY_PREFIX + normalizedEmail;
+
+    String tokenKey = TOKEN_KEY_PREFIX + resetToken;
+
+    String expectedVerification =
+        createKeySuffix(normalizedEmail, EmailVerificationPurpose.PASSWORD_RESET);
+
+    Long consumed =
+        redisTemplate.execute(
+            CONSUME_RESET_TOKEN_SCRIPT,
+            List.of(resetTokenKey, tokenKey),
+            resetToken,
+            expectedVerification);
+
+    if (!Long.valueOf(1L).equals(consumed)) {
+      throw new InvalidEmailVerificationTokenException();
     }
   }
 }

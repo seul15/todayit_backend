@@ -9,6 +9,7 @@ import com.todayit.member.dto.request.GoogleLoginRequest;
 import com.todayit.member.dto.request.KakaoLoginRequest;
 import com.todayit.member.dto.request.LoginRequest;
 import com.todayit.member.dto.request.LogoutRequest;
+import com.todayit.member.dto.request.PasswordResetRequest;
 import com.todayit.member.dto.request.SignupRequest;
 import com.todayit.member.dto.request.TokenRefreshRequest;
 import com.todayit.member.dto.response.EmailAvailabilityResponse;
@@ -662,7 +663,11 @@ public interface AuthApiDocs {
    */
   @Operation(
       summary = "이메일 인증번호 발송",
-      description = "SIGNUP 목적으로 6자리 인증번호를 발송합니다. 인증번호는 30분 동안 유효하며 재발송은 1분 후 가능합니다.")
+      description =
+          "SIGNUP 또는 PASSWORD_RESET 목적으로 6자리 인증번호를 발송합니다. "
+              + "인증번호는 30분 동안 유효하며 재발송은 1분 후 가능합니다. "
+              + "비밀번호 재설정은 활성 LOCAL 회원에게만 메일을 발송하며, "
+              + "대상 회원이 아닌 경우에도 동일한 성공 응답을 반환합니다.")
   @ApiResponses({
     @ApiResponse(
         responseCode = "200",
@@ -726,18 +731,44 @@ public interface AuthApiDocs {
    */
   @Operation(
       summary = "이메일 인증번호 확인",
-      description = "인증번호 확인 성공 시 회원가입에 사용할 일회성 인증 완료 토큰을 발급합니다. 3회 실패 시 새 인증번호가 이메일로 재발급됩니다.")
+      description =
+          "인증번호 확인 성공 시 SIGNUP은 verificationToken, "
+              + "PASSWORD_RESET은 resetToken을 발급합니다. "
+              + "토큰은 30분 동안 유효하며 목적이 다른 API에 사용할 수 없습니다. "
+              + "인증번호를 3회 잘못 입력하면 새 인증번호가 재발급됩니다.")
   @ApiResponses({
     @ApiResponse(
         responseCode = "200",
-        description = "인증 성공",
+        description = "이메일 인증 성공",
         content =
             @Content(
                 mediaType = MediaType.APPLICATION_JSON_VALUE,
-                examples =
-                    @ExampleObject(
-                        value =
-                            "{\"success\":true,\"data\":{\"verificationToken\":\"example-verification-token\",\"expiresIn\":1800}}"))),
+                examples = {
+                  @ExampleObject(
+                      name = "회원가입 이메일 인증 성공",
+                      value =
+                          """
+                                                  {
+                                                    "success": true,
+                                                    "data": {
+                                                      "verificationToken": "example-verification-token",
+                                                      "expiresIn": 1800
+                                                    }
+                                                  }
+                                                  """),
+                  @ExampleObject(
+                      name = "비밀번호 재설정 이메일 인증 성공",
+                      value =
+                          """
+                                                  {
+                                                    "success": true,
+                                                    "data": {
+                                                      "resetToken": "example-reset-token",
+                                                      "expiresIn": 1800
+                                                    }
+                                                  }
+                                                  """)
+                })),
     @ApiResponse(
         responseCode = "400",
         description = "요청값 오류, 인증번호 오류·만료 또는 재발급 제한",
@@ -793,6 +824,75 @@ public interface AuthApiDocs {
   })
   ResponseEntity<CommonResponse<EmailVerificationConfirmResponse>> confirmEmailVerification(
       EmailVerificationConfirmRequest request);
+
+  /**
+   * 이메일 인증 완료 토큰으로 비밀번호를 재설정합니다.
+   *
+   * @param request 비밀번호 재설정 요청
+   * @return 응답 본문 없음
+   */
+  @Operation(
+      summary = "비밀번호 재설정",
+      description =
+          "PASSWORD_RESET 이메일 인증 완료 토큰으로 LOCAL 회원의 비밀번호를 재설정합니다. "
+              + "토큰 유효시간은 30분이며 한 번만 사용할 수 있습니다. "
+              + "새 비밀번호는 기존 비밀번호 정책을 따르고, "
+              + "기존 비밀번호와 같은 값은 사용할 수 없습니다. "
+              + "성공하면 로그인 실패 횟수를 초기화합니다. "
+              + "기존 로그인 세션은 유지하며 자동 로그인하지 않습니다.")
+  @ApiResponses({
+    @ApiResponse(responseCode = "204", description = "비밀번호 재설정 성공"),
+    @ApiResponse(
+        responseCode = "400",
+        description = "요청값, 비밀번호 정책 또는 재설정 토큰 오류",
+        content =
+            @Content(
+                mediaType = MediaType.APPLICATION_JSON_VALUE,
+                schema = @Schema(implementation = ErrorResponse.class),
+                examples = {
+                  @ExampleObject(
+                      name = "재설정 토큰 누락",
+                      value =
+                          """
+                                                    {
+                                                      "success": false,
+                                                      "code": "INVALID_REQUEST",
+                                                      "message": "비밀번호 재설정 토큰은 필수입니다."
+                                                    }
+                                                    """),
+                  @ExampleObject(
+                      name = "재설정 토큰 만료 또는 무효",
+                      value =
+                          """
+                                                    {
+                                                      "success": false,
+                                                      "code": "EMAIL_VERIFICATION_TOKEN_INVALID",
+                                                      "message": "이메일 인증 정보가 유효하지 않습니다."
+                                                    }
+                                                    """),
+                  @ExampleObject(
+                      name = "기존 비밀번호와 동일",
+                      value =
+                          """
+                                                    {
+                                                      "success": false,
+                                                      "code": "INVALID_REQUEST",
+                                                      "message": "기존 비밀번호와 다른 비밀번호를 입력해 주세요."
+                                                    }
+                                                    """),
+                  @ExampleObject(
+                      name = "비밀번호 금칙어",
+                      value =
+                          """
+                                                    {
+                                                      "success": false,
+                                                      "code": "INVALID_REQUEST",
+                                                      "message": "쉽게 추측되거나 유출된 비밀번호입니다. 다른 비밀번호를 입력해 주세요."
+                                                    }
+                                                    """)
+                }))
+  })
+  ResponseEntity<Void> resetPassword(PasswordResetRequest request);
 
   /**
    * Refresh Token을 검증하고 새로운 인증 토큰을 발급합니다.

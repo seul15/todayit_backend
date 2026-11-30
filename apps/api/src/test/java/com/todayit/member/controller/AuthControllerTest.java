@@ -5,6 +5,7 @@ import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
@@ -14,6 +15,7 @@ import com.todayit.common.exception.GlobalExceptionHandler;
 import com.todayit.member.dto.request.EmailVerificationConfirmRequest;
 import com.todayit.member.dto.request.EmailVerificationRequest;
 import com.todayit.member.dto.request.LoginRequest;
+import com.todayit.member.dto.request.PasswordResetRequest;
 import com.todayit.member.dto.request.SignupRequest;
 import com.todayit.member.entity.EmailVerificationPurpose;
 import com.todayit.member.entity.Member;
@@ -26,6 +28,7 @@ import com.todayit.member.service.GoogleLoginService;
 import com.todayit.member.service.KakaoLoginService;
 import com.todayit.member.service.LoginFacade;
 import com.todayit.member.service.LogoutService;
+import com.todayit.member.service.PasswordResetService;
 import com.todayit.member.service.SignupFacade;
 import com.todayit.member.service.SignupService;
 import com.todayit.member.service.TokenRefreshService;
@@ -69,6 +72,8 @@ class AuthControllerTest {
 
   @Mock private SignupFacade signupFacade;
 
+  @Mock private PasswordResetService passwordResetService;
+
   private MockMvc mockMvc;
   private ObjectMapper objectMapper;
 
@@ -83,7 +88,8 @@ class AuthControllerTest {
             tokenRefreshService,
             googleLoginService,
             kakaoLoginService,
-            signupFacade);
+            signupFacade,
+            passwordResetService);
 
     mockMvc =
         MockMvcBuilders.standaloneSetup(authController)
@@ -927,5 +933,60 @@ class AuthControllerTest {
         .andExpect(status().isInternalServerError())
         .andExpect(jsonPath("$.success").value(false))
         .andExpect(jsonPath("$.code").value("KAKAO_AUTH_SERVER_ERROR"));
+  }
+
+  @Test
+  @DisplayName("비밀번호 재설정에 성공하면 204를 반환한다")
+  void resetsPasswordSuccessfully() throws Exception {
+    PasswordResetRequest request = new PasswordResetRequest("reset-token", "NewPassword123!");
+
+    mockMvc
+        .perform(
+            patch("/api/v1/auth/password")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(objectMapper.writeValueAsString(request)))
+        .andExpect(status().isNoContent());
+
+    verify(passwordResetService).resetPassword("reset-token", "NewPassword123!");
+  }
+
+  @Test
+  @DisplayName("재설정 토큰이 없으면 400을 반환한다")
+  void rejectsMissingResetToken() throws Exception {
+    PasswordResetRequest request = new PasswordResetRequest(null, "NewPassword123!");
+
+    mockMvc
+        .perform(
+            patch("/api/v1/auth/password")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(objectMapper.writeValueAsString(request)))
+        .andExpect(status().isBadRequest())
+        .andExpect(jsonPath("$.code").value("INVALID_REQUEST"));
+
+    verify(passwordResetService, never()).resetPassword(any(), any());
+  }
+
+  @Test
+  @DisplayName("PASSWORD_RESET 인증 성공 시 resetToken을 반환한다")
+  void returnsResetTokenAfterVerification() throws Exception {
+    EmailVerificationConfirmRequest request =
+        new EmailVerificationConfirmRequest(
+            "test@test.com", "123456", EmailVerificationPurpose.PASSWORD_RESET);
+
+    when(emailVerificationService.confirmCode(
+            "test@test.com", EmailVerificationPurpose.PASSWORD_RESET, "123456"))
+        .thenReturn(EmailVerificationConfirmResult.verified("reset-token"));
+
+    when(emailVerificationService.getVerificationTokenExpirationSeconds()).thenReturn(1800L);
+
+    mockMvc
+        .perform(
+            post("/api/v1/auth/email-verifications/confirm")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(objectMapper.writeValueAsString(request)))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.data.resetToken").value("reset-token"))
+        .andExpect(jsonPath("$.data.verificationToken").doesNotExist())
+        .andExpect(jsonPath("$.data.expiresIn").value(1800));
   }
 }
