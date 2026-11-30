@@ -391,7 +391,7 @@ class AuthControllerTest {
     // When
     ResultActions response =
         mockMvc.perform(
-            post("/api/v1/auth/email-verifications")
+            post("/api/v1/auth/emails/verification")
                 .contentType(MediaType.APPLICATION_JSON)
                 .content(objectMapper.writeValueAsString(request)));
 
@@ -427,7 +427,7 @@ class AuthControllerTest {
     // When
     ResultActions response =
         mockMvc.perform(
-            post("/api/v1/auth/email-verifications/confirm")
+            post("/api/v1/auth/emails/verification/confirm")
                 .contentType(MediaType.APPLICATION_JSON)
                 .content(objectMapper.writeValueAsString(request)));
 
@@ -565,7 +565,7 @@ class AuthControllerTest {
     // When
     ResultActions response =
         mockMvc.perform(
-            post("/api/v1/auth/email-verifications/confirm")
+            post("/api/v1/auth/emails/verification/confirm")
                 .contentType(MediaType.APPLICATION_JSON)
                 .content(objectMapper.writeValueAsString(request)));
 
@@ -612,7 +612,7 @@ class AuthControllerTest {
 
     mockMvc
         .perform(
-            post("/api/v1/auth/email-verifications")
+            post("/api/v1/auth/emails/verification")
                 .contentType(MediaType.APPLICATION_JSON)
                 .content(objectMapper.writeValueAsString(request)))
         .andExpect(status().isBadRequest())
@@ -981,7 +981,7 @@ class AuthControllerTest {
 
     mockMvc
         .perform(
-            post("/api/v1/auth/email-verifications/confirm")
+            post("/api/v1/auth/emails/verification/confirm")
                 .contentType(MediaType.APPLICATION_JSON)
                 .content(objectMapper.writeValueAsString(request)))
         .andExpect(status().isOk())

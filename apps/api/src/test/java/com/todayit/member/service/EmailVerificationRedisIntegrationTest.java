@@ -3,8 +3,12 @@ package com.todayit.member.service;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
 
+import com.todayit.common.exception.BusinessException;
 import com.todayit.member.client.external.ResendEmailClient;
 import com.todayit.member.entity.EmailVerificationPurpose;
 import com.todayit.member.exception.InvalidEmailVerificationTokenException;
@@ -39,6 +43,7 @@ class EmailVerificationRedisIntegrationTest {
   private LettuceConnectionFactory connectionFactory;
   private StringRedisTemplate redisTemplate;
   private EmailVerificationService service;
+  private ResendEmailClient resendEmailClient;
 
   @BeforeEach
   void setUp() {
@@ -48,10 +53,12 @@ class EmailVerificationRedisIntegrationTest {
     redisTemplate = new StringRedisTemplate(connectionFactory);
     redisTemplate.afterPropertiesSet();
 
+    resendEmailClient = mock(ResendEmailClient.class);
+
     service =
         new EmailVerificationService(
             redisTemplate,
-            mock(ResendEmailClient.class),
+            resendEmailClient,
             Duration.ofMinutes(30),
             Duration.ofMinutes(1),
             3L,
@@ -236,5 +243,39 @@ class EmailVerificationRedisIntegrationTest {
         InvalidEmailVerificationTokenException.class,
         () ->
             service.validateVerificationToken(email, EmailVerificationPurpose.SIGNUP, resetToken));
+  }
+
+  @Test
+  @DisplayName("이메일 재발송 실패 시 기존 인증번호와 발송 횟수를 유지한다")
+  void preservesPreviousCodeWhenResendFails() {
+    // Given
+    String email = UUID.randomUUID() + "@test.com";
+    EmailVerificationPurpose purpose = EmailVerificationPurpose.SIGNUP;
+
+    String keySuffix = "SIGNUP:" + email;
+    String codeKey = "auth:email-verification:code:" + keySuffix;
+    String resendKey = "auth:email-verification:resend:" + keySuffix;
+    String sendCountKey = "auth:email-verification:send-count:" + email;
+
+    // 최초 인증번호 정상 발급
+    String originalCode = service.issueCode(email, purpose);
+
+    // 1분 재발송 대기시간이 지난 상태를 재현
+    redisTemplate.delete(resendKey);
+
+    // 두 번째 이메일 발송 실패
+    doThrow(new IllegalStateException("Resend 발송 실패"))
+        .when(resendEmailClient)
+        .sendVerificationCode(eq(email), anyString());
+
+    // When
+    assertThrows(BusinessException.class, () -> service.issueCode(email, purpose));
+
+    // Then: 기존 인증번호와 발송 횟수 유지
+    assertEquals(originalCode, redisTemplate.opsForValue().get(codeKey));
+    assertEquals("2", redisTemplate.opsForValue().get(sendCountKey));
+
+    // 기존 번호로 인증 가능
+    assertTrue(service.confirmCode(email, purpose, originalCode).verified());
   }
 }

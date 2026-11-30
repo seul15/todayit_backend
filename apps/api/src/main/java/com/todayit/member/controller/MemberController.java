@@ -12,7 +12,6 @@ import com.todayit.member.dto.request.MemberProfileRequest;
 import com.todayit.member.dto.response.MemberProfileDetailResponse;
 import com.todayit.member.dto.response.MemberProfileImageResponse;
 import com.todayit.member.dto.response.MemberProfileResponse;
-import com.todayit.member.dto.response.MemberWithdrawalResponse;
 import com.todayit.member.dto.response.NicknameAvailabilityResponse;
 import com.todayit.member.service.MemberProfileFacade;
 import com.todayit.member.service.MemberProfileService;
@@ -200,18 +199,19 @@ public class MemberController implements MemberApiDocs {
   /**
    * 로그인한 회원을 탈퇴 처리합니다.
    *
+   * <p>회원 비활성화와 모든 로그인 세션 삭제가 완료되면 응답 본문 없이 HTTP 204를 반환합니다.
+   *
    * @param authentication 인증된 회원 정보
-   * @return 회원 탈퇴 완료 정보
+   * @return 응답 본문 없음
    */
   @Override
   @DeleteMapping("/me")
-  public ResponseEntity<CommonResponse<MemberWithdrawalResponse>> withdraw(
-      Authentication authentication) {
+  public ResponseEntity<Void> withdraw(Authentication authentication) {
 
     String memberId = authentication.getName();
 
     memberProfileFacade.withdraw(memberId);
 
-    return ResponseEntity.ok(CommonResponse.success(new MemberWithdrawalResponse(memberId, true)));
+    return ResponseEntity.noContent().build();
   }
 }

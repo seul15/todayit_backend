@@ -667,7 +667,9 @@ public interface AuthApiDocs {
           "SIGNUP 또는 PASSWORD_RESET 목적으로 6자리 인증번호를 발송합니다. "
               + "인증번호는 30분 동안 유효하며 재발송은 1분 후 가능합니다. "
               + "비밀번호 재설정은 활성 LOCAL 회원에게만 메일을 발송하며, "
-              + "대상 회원이 아닌 경우에도 동일한 성공 응답을 반환합니다.")
+              + "대상 회원이 아닌 경우에도 동일한 성공 응답을 반환합니다. "
+              + "재발송 성공 후 기존 인증번호를 교체하며 발송 실패 시 기존 유효 번호를 유지합니다. "
+              + "단, 인증번호 3회 오입력으로 무효화된 번호는 복구하지 않습니다.")
   @ApiResponses({
     @ApiResponse(
         responseCode = "200",
@@ -736,15 +738,33 @@ public interface AuthApiDocs {
                 })),
     @ApiResponse(
         responseCode = "500",
-        description = "인증 이메일 발송 실패",
+        description = "인증 이메일 발송 또는 인증번호 활성화 실패",
         content =
             @Content(
                 mediaType = MediaType.APPLICATION_JSON_VALUE,
                 schema = @Schema(implementation = ErrorResponse.class),
-                examples =
-                    @ExampleObject(
-                        value =
-                            "{\"success\":false,\"code\":\"EMAIL_DELIVERY_FAILED\",\"message\":\"인증 이메일 발송에 실패했습니다.\"}")))
+                examples = {
+                  @ExampleObject(
+                      name = "인증 이메일 발송 실패",
+                      value =
+                          """
+                                                  {
+                                                    "success": false,
+                                                    "code": "EMAIL_DELIVERY_FAILED",
+                                                    "message": "인증 이메일 발송에 실패했습니다."
+                                                  }
+                                                  """),
+                  @ExampleObject(
+                      name = "인증번호 활성화 실패",
+                      value =
+                          """
+                                                  {
+                                                    "success": false,
+                                                    "code": "EMAIL_VERIFICATION_ACTIVATION_FAILED",
+                                                    "message": "인증번호 발송 후 인증 상태 저장에 실패했습니다. 잠시 후 다시 시도해 주세요."
+                                                  }
+                                                  """)
+                }))
   })
   ResponseEntity<CommonResponse<EmailVerificationResponse>> issueEmailVerification(
       EmailVerificationRequest request);

@@ -11,7 +11,6 @@ import com.todayit.member.dto.request.MemberProfileRequest;
 import com.todayit.member.dto.response.MemberProfileDetailResponse;
 import com.todayit.member.dto.response.MemberProfileImageResponse;
 import com.todayit.member.dto.response.MemberProfileResponse;
-import com.todayit.member.dto.response.MemberWithdrawalResponse;
 import com.todayit.member.dto.response.NicknameAvailabilityResponse;
 import com.todayit.place.dto.response.PlaceResponse;
 import com.todayit.place.service.model.PlaceScrapSort;
@@ -625,7 +624,7 @@ public interface MemberApiDocs {
    * 로그인한 회원을 탈퇴 처리합니다.
    *
    * @param authentication 인증된 회원 정보
-   * @return 회원 탈퇴 완료 정보
+   * @return 응답 본문 없음
    */
   @Operation(
       summary = "회원 탈퇴",
@@ -645,24 +644,7 @@ public interface MemberApiDocs {
                     """,
       security = @SecurityRequirement(name = OpenApiConfig.BEARER_AUTH))
   @ApiResponses({
-    @ApiResponse(
-        responseCode = "200",
-        description = "회원 탈퇴 성공",
-        content =
-            @Content(
-                mediaType = MediaType.APPLICATION_JSON_VALUE,
-                examples =
-                    @ExampleObject(
-                        value =
-                            """
-                                            {
-                                              "success": true,
-                                              "data": {
-                                                "memberId": "123e4567-e89b-12d3-a456-426614174000",
-                                                "withdrawn": true
-                                              }
-                                            }
-                                            """))),
+    @ApiResponse(responseCode = "204", description = "회원 탈퇴 성공 (응답 본문 없음)"),
     @ApiResponse(
         responseCode = "401",
         description = "Access Token 누락·무효 또는 로그인 세션 종료",
@@ -698,5 +680,5 @@ public interface MemberApiDocs {
                                             }
                                             """)))
   })
-  ResponseEntity<CommonResponse<MemberWithdrawalResponse>> withdraw(Authentication authentication);
+  ResponseEntity<Void> withdraw(Authentication authentication);
 }

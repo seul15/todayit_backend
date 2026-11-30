@@ -342,10 +342,12 @@ public class RefreshTokenService {
    *
    * <p>회원별 세션 목록을 조회한 뒤 해당 회원의 모든 Refresh Token과 로그인 세션 정보를 삭제합니다.
    *
-   * <p>회원 탈퇴 등 모든 기기의 인증 상태를 무효화해야 하는 경우 사용합니다. 비밀번호 재설정 시에는 호출하지 않아 기존 로그인 세션을 유지합니다.
+   * <p>회원 탈퇴 시 호출하며, 비밀번호 재설정에서는 기존 세션을 유지합니다.
+   *
+   * <p>삭제할 세션이 없는 경우에도 정상 처리합니다.
    *
    * @param memberId 모든 로그인 세션을 종료할 회원 식별자
-   * @throws IllegalStateException 삭제한 세션이 없을 때
+   * @throws IllegalStateException Redis 세션 삭제 결과를 확인할 수 없는 경우
    */
   public void deleteAll(String memberId) {
     // 세션이 없는 회원은 0을 반환할 수 있지만,

@@ -59,8 +59,25 @@ public class EmailVerificationServiceTest {
             eq("5"),
             eq("1800000"),
             eq("60000"),
-            eq(checkCooldown ? "1" : "0")))
+            eq(checkCooldown ? "1" : "0"),
+            anyString()))
         .thenReturn(result);
+  }
+
+  private void mockCodeActivation(String email, EmailVerificationPurpose purpose) {
+    String keySuffix = purpose.name() + ":" + email;
+
+    when(redisTemplate.execute(
+            any(),
+            eq(
+                List.of(
+                    "auth:email-verification:code:" + keySuffix,
+                    "auth:email-verification:attempt:" + keySuffix,
+                    "auth:email-verification:resend:" + keySuffix)),
+            anyString(),
+            eq("1800000"),
+            anyString()))
+        .thenReturn(1L);
   }
 
   @BeforeEach
@@ -92,6 +109,8 @@ public class EmailVerificationServiceTest {
 
     mockSendLimitResult(email, purpose, true, 1L);
 
+    mockCodeActivation(email, purpose);
+
     // When
     String verificationCode = emailVerificationService.issueCode(email, purpose);
 
@@ -99,9 +118,13 @@ public class EmailVerificationServiceTest {
     assertEquals(6, verificationCode.length());
     assertTrue(verificationCode.matches("\\d{6}"));
 
-    verify(valueOperations).set(codeKey, verificationCode, Duration.ofMinutes(30));
-
-    verify(redisTemplate).delete(attemptKey);
+    verify(redisTemplate)
+        .execute(
+            any(),
+            eq(List.of(codeKey, attemptKey, "auth:email-verification:resend:SIGNUP:test@test.com")),
+            eq(verificationCode),
+            eq("1800000"),
+            anyString());
 
     verify(resendEmailClient).sendVerificationCode(email, verificationCode);
   }
@@ -237,6 +260,8 @@ public class EmailVerificationServiceTest {
 
     mockSendLimitResult(email, purpose, false, 2L);
 
+    mockCodeActivation(email, purpose);
+
     // When
     EmailVerificationConfirmResult result =
         emailVerificationService.confirmCode(email, purpose, "999999");
@@ -248,13 +273,17 @@ public class EmailVerificationServiceTest {
     // Redis에 저장된 새 인증번호 확인
     ArgumentCaptor<String> codeCaptor = ArgumentCaptor.forClass(String.class);
 
-    verify(valueOperations).set(eq(codeKey), codeCaptor.capture(), eq(Duration.ofMinutes(30)));
+    verify(redisTemplate)
+        .execute(
+            any(),
+            eq(List.of(codeKey, attemptKey, "auth:email-verification:resend:" + keySuffix)),
+            codeCaptor.capture(),
+            eq("1800000"),
+            anyString());
 
     String reissuedCode = codeCaptor.getValue();
 
     assertTrue(reissuedCode.matches("[0-9]{6}"));
-
-    verify(redisTemplate).delete(attemptKey);
 
     verify(redisTemplate).delete(codeKey);
 

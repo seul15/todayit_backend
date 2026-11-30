@@ -516,4 +516,43 @@ public class SecurityConfigTest {
         .andExpect(jsonPath("$.code").value("AUTHENTICATION_REQUIRED"))
         .andExpect(jsonPath("$.message").value("인증이 필요합니다."));
   }
+
+  @Test
+  @DisplayName("변경된 이메일 인증 API는 로그인 없이 접근할 수 있다")
+  void allowsAnonymousEmailVerification() throws Exception {
+    // Given
+    String invalidRequest =
+        """
+            {
+              "email": "",
+              "purpose": "SIGNUP"
+            }
+            """;
+
+    String invalidConfirmRequest =
+        """
+            {
+              "email": "",
+              "verificationCode": "123456",
+              "purpose": "SIGNUP"
+            }
+            """;
+
+    // When & Then: 인증 오류가 아닌 요청값 검증 오류를 반환합니다.
+    mockMvc
+        .perform(
+            post("/api/v1/auth/emails/verification")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(invalidRequest))
+        .andExpect(status().isBadRequest())
+        .andExpect(jsonPath("$.code").value("INVALID_REQUEST"));
+
+    mockMvc
+        .perform(
+            post("/api/v1/auth/emails/verification/confirm")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(invalidConfirmRequest))
+        .andExpect(status().isBadRequest())
+        .andExpect(jsonPath("$.code").value("INVALID_REQUEST"));
+  }
 }

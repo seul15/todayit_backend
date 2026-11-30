@@ -239,7 +239,7 @@ public class AuthController implements AuthApiDocs {
    * @param request 이메일 인증번호 발급 요청
    * @return 이메일 인증번호 유효 시간과 재발급 대기 시간
    */
-  @PostMapping("/email-verifications")
+  @PostMapping("/emails/verification")
   public ResponseEntity<CommonResponse<EmailVerificationResponse>> issueEmailVerification(
       @RequestBody EmailVerificationRequest request) {
 
@@ -273,7 +273,7 @@ public class AuthController implements AuthApiDocs {
    * @return 이메일 인증 완료 토큰과 유효 시간
    * @throws InvalidEmailVerificationCodeException 인증번호 확인에 실패한 경우
    */
-  @PostMapping("/email-verifications/confirm")
+  @PostMapping("/emails/verification/confirm")
   public ResponseEntity<CommonResponse<EmailVerificationConfirmResponse>> confirmEmailVerification(
       @RequestBody EmailVerificationConfirmRequest request) {
 

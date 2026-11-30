@@ -9,6 +9,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.multipart;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -47,6 +48,7 @@ import org.springframework.http.MediaType;
 import org.springframework.mock.web.MockMultipartFile;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.ResultActions;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 import org.springframework.web.multipart.MultipartFile;
 
@@ -464,18 +466,19 @@ class MemberControllerTest {
   }
 
   @Test
-  @DisplayName("회원 탈퇴 성공 시 공통 응답 형식으로 200을 반환한다")
+  @DisplayName("회원 탈퇴 성공 시 응답 본문 없이 204를 반환한다")
   void withdrawsMemberSuccessfully() throws Exception {
+    // Given
     String memberId = "member-1";
 
-    mockMvc
-        .perform(
+    // When
+    ResultActions response =
+        mockMvc.perform(
             delete("/api/v1/members/me")
-                .principal(new UsernamePasswordAuthenticationToken(memberId, null)))
-        .andExpect(status().isOk())
-        .andExpect(jsonPath("$.success").value(true))
-        .andExpect(jsonPath("$.data.memberId").value(memberId))
-        .andExpect(jsonPath("$.data.withdrawn").value(true));
+                .principal(new UsernamePasswordAuthenticationToken(memberId, null)));
+
+    // Then
+    response.andExpect(status().isNoContent()).andExpect(content().string(""));
 
     verify(memberProfileFacade).withdraw(memberId);
   }

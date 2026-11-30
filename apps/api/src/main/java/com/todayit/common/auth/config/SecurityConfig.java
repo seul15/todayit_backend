@@ -113,8 +113,8 @@ public class SecurityConfig {
                         "/api/v1/auth/oauth/kakao",
                         "/api/v1/auth/signup",
                         "/api/v1/auth/refresh",
-                        "/api/v1/auth/email-verifications",
-                        "/api/v1/auth/email-verifications/confirm")
+                        "/api/v1/auth/emails/verification",
+                        "/api/v1/auth/emails/verification/confirm")
                     .permitAll()
                     // 로그인하지 않은 사용자의 비밀번호 재설정 허용
                     .requestMatchers(HttpMethod.PATCH, "/api/v1/auth/password")

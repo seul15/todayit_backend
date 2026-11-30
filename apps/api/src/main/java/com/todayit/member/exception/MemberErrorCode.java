@@ -71,7 +71,12 @@ public enum MemberErrorCode implements ErrorCode {
       "PROFILE_IMAGE_CONSENT_REQUIRED", "프로필 이미지 등록을 위한 약관 동의가 필요합니다.", ErrorStatus.BAD_REQUEST),
 
   PREFERENCE_CONSENT_REQUIRED(
-      "PREFERENCE_CONSENT_REQUIRED", "선호정보 저장을 위한 약관 동의가 필요합니다.", ErrorStatus.BAD_REQUEST);
+      "PREFERENCE_CONSENT_REQUIRED", "선호정보 저장을 위한 약관 동의가 필요합니다.", ErrorStatus.BAD_REQUEST),
+
+  EMAIL_VERIFICATION_ACTIVATION_FAILED(
+      "EMAIL_VERIFICATION_ACTIVATION_FAILED",
+      "인증번호 발송 후 인증 상태 저장에 실패했습니다. 잠시 후 다시 시도해 주세요.",
+      ErrorStatus.INTERNAL_SERVER_ERROR);
 
   private final String code;
   private final String message;

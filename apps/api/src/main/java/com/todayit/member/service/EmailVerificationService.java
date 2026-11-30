@@ -14,6 +14,7 @@ import java.security.SecureRandom;
 import java.time.Duration;
 import java.util.Base64;
 import java.util.List;
+import java.util.UUID;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.data.redis.core.script.RedisScript;
@@ -57,11 +58,13 @@ public class EmailVerificationService {
    * <p>ARGV[1]: 집계 시간(ms) ARGV[2]: 최대 발송 횟수 ARGV[3]: 차단 시간(ms) ARGV[4]: 재발송 제한 시간(ms) ARGV[5]: 1분
    * 제한 검사 여부(1: 검사, 0: 생략)
    *
+   * <p>ARGV[6]: 발송 요청 식별자(UUID)
+   *
    * <p>-1: 30분 제한, -2: 1분 제한 양수: 허용된 발송 횟수
    */
   private static final RedisScript<Long> SEND_LIMIT_SCRIPT =
       RedisScript.of(
-          """
+"""
                   -- 30분 발송 제한을 가장 먼저 확인
                   if redis.call('EXISTS', KEYS[2]) == 1 then
                     return -1
@@ -86,10 +89,53 @@ public class EmailVerificationService {
                     redis.call('SET', KEYS[2], '1', 'PX', tonumber(ARGV[3]))
                   end
 
-                  -- 허용된 발송에 대해서만 1분 재발송 제한 설정
-                  redis.call('SET', KEYS[3], '1', 'PX', tonumber(ARGV[4]))
+-- 발송 요청 식별자를 저장하여 서로 다른 발송 요청을 구분
+redis.call('SET', KEYS[3], ARGV[6], 'PX', tonumber(ARGV[4]))
 
                   return count
+                  """,
+          Long.class);
+
+  /**
+   * 이메일 발송이 성공한 경우 새 인증번호를 활성화합니다.
+   *
+   * <p>현재 발송 요청이 최신 요청인지 확인한 뒤 인증번호 교체와 입력 실패 횟수 초기화를 원자적으로 처리합니다.
+   *
+   * <p>KEYS[1]: 인증번호 Key KEYS[2]: 인증번호 입력 실패 횟수 Key KEYS[3]: 재발송 제한 Key
+   *
+   * <p>ARGV[1]: 새 인증번호 ARGV[2]: 인증번호 유효시간(ms) ARGV[3]: 발송 요청 식별자
+   *
+   * <p>반환값: 1(활성화 성공), 0(발송 요청이 더 이상 유효하지 않음)
+   */
+  private static final RedisScript<Long> ACTIVATE_SENT_CODE_SCRIPT =
+      RedisScript.of(
+          """
+                  if redis.call('GET', KEYS[3]) ~= ARGV[3] then
+                    return 0
+                  end
+
+                  redis.call('SET', KEYS[1], ARGV[1], 'PX', tonumber(ARGV[2]))
+                  redis.call('DEL', KEYS[2])
+
+                  return 1
+                  """,
+          Long.class);
+
+  /**
+   * 이메일 발송 실패 시 해당 요청의 재발송 제한만 해제합니다.
+   *
+   * <p>다른 발송 요청의 제한 정보를 잘못 삭제하지 않도록 발송 요청 식별자가 일치하는 경우에만 삭제합니다.
+   *
+   * <p>KEYS[1]: 재발송 제한 Key ARGV[1]: 발송 요청 식별자
+   */
+  private static final RedisScript<Long> RELEASE_RESEND_SCRIPT =
+      RedisScript.of(
+          """
+                  if redis.call('GET', KEYS[1]) == ARGV[1] then
+                    return redis.call('DEL', KEYS[1])
+                  end
+
+                  return 0
                   """,
           Long.class);
 
@@ -183,25 +229,33 @@ public class EmailVerificationService {
   }
 
   /**
-   * 이메일 인증번호를 생성하고 Redis에 저장합니다.
+   * 이메일 인증번호를 생성하고 발송합니다.
+   *
+   * <p>발송 성공 후에만 기존 인증번호를 교체합니다. 발송에 실패하면 기존 인증번호와 입력 실패 횟수를 유지합니다.
    *
    * @param email 인증할 이메일
    * @param purpose 인증 목적
    * @return 생성된 6자리 인증번호
    * @throws EmailVerificationResendTooSoonException 재발송 대기 시간이 지나지 않은 경우
-   * @throws BusinessException 인증 이메일 발송에 실패한 경우
+   * @throws BusinessException 발송 횟수 초과 또는 이메일 발송 실패
+   * @throws IllegalStateException 발송 후 인증번호 활성화에 실패한 경우
    */
   public String issueCode(String email, EmailVerificationPurpose purpose) {
     String normalizedEmail = EmailNormalizer.normalize(email);
-    String keySuffix = createKeySuffix(email, purpose);
+    String keySuffix = createKeySuffix(normalizedEmail, purpose);
 
-    // 정규화한 이메일을 기준으로 발송 제한 확인
-    recordEmailSendAttempt(normalizedEmail, keySuffix, true);
+    // 기존 1분 재발송 제한과 10분 발송 횟수 제한을 검사
+    String requestId = recordEmailSendAttempt(normalizedEmail, keySuffix, true);
 
-    // 인증번호 생성, 저장 및 실패 횟수 초기화
-    String verificationCode = createAndStoreVerificationCode(keySuffix);
+    // 기존 번호와 다른 새 인증번호 생성
+    String previousCode = redisTemplate.opsForValue().get(CODE_KEY_PREFIX + keySuffix);
+    String verificationCode = generateVerificationCode(previousCode);
 
-    sendVerificationEmail(normalizedEmail, verificationCode, keySuffix);
+    // 이메일 발송 성공 전에는 기존 인증번호를 변경하지 않음
+    sendVerificationEmail(normalizedEmail, verificationCode, keySuffix, requestId);
+
+    // 발송 성공 시 새 번호 활성화 및 실패 횟수 초기화
+    activateSentCode(keySuffix, verificationCode, requestId);
 
     return verificationCode;
   }
@@ -247,8 +301,8 @@ public class EmailVerificationService {
       return EmailVerificationConfirmResult.verified(verificationToken);
     }
 
-    // 인증번호 불일치 시
-    return handleVerificationFailure(normalizedEmail, keySuffix);
+    // 인증번호 불일치 시 기존 인증번호와 함께 실패 처리
+    return handleVerificationFailure(normalizedEmail, keySuffix, storedCode);
   }
 
   /**
@@ -283,30 +337,51 @@ public class EmailVerificationService {
     redisTemplate.delete(TOKEN_KEY_PREFIX + verificationToken);
   }
 
-  private EmailVerificationConfirmResult handleVerificationFailure(String email, String keySuffix) {
+  /**
+   * 인증번호 불일치 횟수를 기록하고 최대 횟수 도달 시 자동 재발급합니다.
+   *
+   * <p>3회 오입력한 인증번호는 발송 성공 여부와 관계없이 무효화합니다. 따라서 일반 재발송과 달리 발송 실패 시 이전 번호를 복구하지 않습니다.
+   *
+   * @param email 인증 대상 이메일
+   * @param keySuffix 이메일과 인증 목적을 결합한 Redis Key 접미사
+   * @param previousCode 기존 인증번호
+   * @return 새 인증번호 재발급 결과
+   * @throws InvalidEmailVerificationCodeException 최대 횟수 미만의 인증 오류
+   * @throws EmailVerificationCodeExpiredException 이미 재발급 처리 중인 인증번호 오류
+   */
+  private EmailVerificationConfirmResult handleVerificationFailure(
+      String email, String keySuffix, String previousCode) {
 
     String attemptKey = ATTEMPT_KEY_PREFIX + keySuffix;
 
-    // Redis increment를 사용해 현재 실패 횟수를 증가시킨다.
+    // 인증번호 불일치 횟수 증가
     Long failureCount = redisTemplate.opsForValue().increment(attemptKey);
 
-    // 인증번호가 만료된 뒤 실패 횟수만 남지 않도록 동일한 유효시간을 설정한다.
+    // 기존 인증번호 유효시간 기준으로 실패 기록 유지
     redisTemplate.expire(attemptKey, codeTtl);
 
-    // 최대 실패 횟수 도달
     if (failureCount != null && failureCount >= maxFailureCount) {
-      // 최대 실패 횟수에 도달한 기존 인증번호는 자동 재발급 가능 여부와 관계없이 무효화
+
+      // 중복 실패 요청으로 자동 재발급이 여러 번 실행되는 것을 제한
+      if (failureCount > maxFailureCount) {
+        throw new EmailVerificationCodeExpiredException();
+      }
+
+      // 3회 오입력한 기존 인증번호는 즉시 무효화
       redisTemplate.delete(CODE_KEY_PREFIX + keySuffix);
 
-      // 발송 제한 중이면 새 인증번호를 발급하지 않음
-      recordEmailSendAttempt(email, keySuffix, false);
+      // 자동 재발급은 기존 1분 대기시간 검사를 생략
+      String requestId = recordEmailSendAttempt(email, keySuffix, false);
 
-      String reissuedVerificationCode = createAndStoreVerificationCode(keySuffix);
+      // 기존에 틀렸던 번호와 다른 새 번호 생성
+      String verificationCode = generateVerificationCode(previousCode);
 
-      // 이메일 전송
-      sendVerificationEmail(email, reissuedVerificationCode, keySuffix);
+      // 새 인증번호 발송
+      sendVerificationEmail(email, verificationCode, keySuffix, requestId);
 
-      // 새 번호는 HTTP 응답용이 아니라 이후 메일 전송 계층으로 전달하기 위한 내부 결과다.
+      // 발송 성공 후 새 인증번호 활성화 및 오류 횟수 초기화
+      activateSentCode(keySuffix, verificationCode, requestId);
+
       return EmailVerificationConfirmResult.reissued();
     }
 
@@ -315,22 +390,48 @@ public class EmailVerificationService {
     throw new InvalidEmailVerificationCodeException(currentFailureCount, maxFailureCount);
   }
 
-  private String createAndStoreVerificationCode(String keySuffix) {
+  /**
+   * 이전 인증번호와 다른 6자리 인증번호를 생성합니다.
+   *
+   * @param previousCode 기존 인증번호, 없으면 null
+   * @return 새 인증번호
+   */
+  private String generateVerificationCode(String previousCode) {
+    String verificationCode;
 
-    // 앞자리가 0이어도 항상 6자리를 유지하기 위해 문자열로 생성한다.
-    String verificationCode = String.format("%06d", secureRandom.nextInt(1_000_000));
-
-    String codeKey = CODE_KEY_PREFIX + keySuffix;
-
-    // 동일한 Key에 저장하므로 재발급 시 이전 인증번호는 자동으로 무효화된다.
-    redisTemplate.opsForValue().set(codeKey, verificationCode, codeTtl);
-
-    String attemptKey = ATTEMPT_KEY_PREFIX + keySuffix;
-
-    // 새 인증번호가 발급되면 이전 인증번호의 실패 횟수 초기화
-    redisTemplate.delete(attemptKey);
+    do {
+      verificationCode = String.format("%06d", secureRandom.nextInt(1_000_000));
+    } while (verificationCode.equals(previousCode));
 
     return verificationCode;
+  }
+
+  /**
+   * 발송에 성공한 인증번호를 Redis에 활성화합니다.
+   *
+   * <p>인증번호 저장과 기존 입력 실패 횟수 삭제를 동일한 Lua 스크립트에서 처리합니다.
+   *
+   * @param keySuffix 인증 대상 Redis Key 접미사
+   * @param verificationCode 새 인증번호
+   * @param requestId 발송 요청 식별자
+   * @throws IllegalStateException 인증 상태 활성화에 실패한 경우
+   */
+  private void activateSentCode(String keySuffix, String verificationCode, String requestId) {
+
+    Long activated =
+        redisTemplate.execute(
+            ACTIVATE_SENT_CODE_SCRIPT,
+            List.of(
+                CODE_KEY_PREFIX + keySuffix,
+                ATTEMPT_KEY_PREFIX + keySuffix,
+                RESEND_KEY_PREFIX + keySuffix),
+            verificationCode,
+            String.valueOf(codeTtl.toMillis()),
+            requestId);
+
+    if (!Long.valueOf(1L).equals(activated)) {
+      throw new BusinessException(MemberErrorCode.EMAIL_VERIFICATION_ACTIVATION_FAILED);
+    }
   }
 
   /**
@@ -432,33 +533,52 @@ public class EmailVerificationService {
     return maxFailureCount;
   }
 
-  private void sendVerificationEmail(String email, String verificationCode, String keySuffix) {
+  /**
+   * 인증 이메일을 발송하고 실패 시 해당 발송 요청의 제한을 해제합니다.
+   *
+   * <p>이메일 발송 실패 시 기존 인증번호와 입력 실패 횟수는 삭제하지 않습니다. 발송 횟수 기록은 유지합니다.
+   *
+   * @param email 수신 이메일
+   * @param verificationCode 발송할 인증번호
+   * @param keySuffix 인증 대상 Redis Key 접미사
+   * @param requestId 발송 요청 식별자
+   * @throws BusinessException 이메일 발송 실패
+   */
+  private void sendVerificationEmail(
+      String email, String verificationCode, String keySuffix, String requestId) {
 
     try {
       resendEmailClient.sendVerificationCode(email, verificationCode);
     } catch (RuntimeException exception) {
-      // 이메일이 실제로 전달되지 않았다면 바로 다시 요청할 수 있도록 인증 상태 제거
-      redisTemplate.delete(CODE_KEY_PREFIX + keySuffix);
-      redisTemplate.delete(ATTEMPT_KEY_PREFIX + keySuffix);
-      redisTemplate.delete(RESEND_KEY_PREFIX + keySuffix);
+      // 해당 발송 요청이 소유한 재발송 제한만 해제
+      redisTemplate.execute(
+          RELEASE_RESEND_SCRIPT, List.of(RESEND_KEY_PREFIX + keySuffix), requestId);
 
+      // 기존 인증번호와 실패 횟수는 보존
       throw new BusinessException(MemberErrorCode.EMAIL_DELIVERY_FAILED);
     }
   }
 
   /**
-   * 이메일 인증메일 발송 가능 여부를 확인하고 발송 시도를 집계합니다.
+   * 이메일 발송 가능 여부를 확인하고 발송 시도를 집계합니다.
    *
    * @param email 발송 대상 이메일
-   * @param keySuffix 인증 목적과 이메일을 결합한 Redis 키
+   * @param keySuffix 인증 목적과 이메일을 결합한 Redis Key
    * @param checkCooldown 재발송 대기 시간 검사 여부
+   * @return 발송 요청 식별자
+   * @throws EmailVerificationResendTooSoonException 재발송 대기 시간 미경과
+   * @throws BusinessException 이메일 발송 제한 초과
+   * @throws IllegalStateException 발송 제한 정보를 확인할 수 없는 경우
    */
-  private void recordEmailSendAttempt(String email, String keySuffix, boolean checkCooldown) {
+  private String recordEmailSendAttempt(String email, String keySuffix, boolean checkCooldown) {
+
     String normalizedEmail = EmailNormalizer.normalize(email);
 
     String countKey = SEND_COUNT_KEY_PREFIX + normalizedEmail;
     String blockKey = SEND_BLOCK_KEY_PREFIX + normalizedEmail;
     String resendKey = RESEND_KEY_PREFIX + keySuffix;
+
+    String requestId = UUID.randomUUID().toString();
 
     Long result =
         redisTemplate.execute(
@@ -468,13 +588,14 @@ public class EmailVerificationService {
             String.valueOf(maxSendCount),
             String.valueOf(sendBlockDuration.toMillis()),
             String.valueOf(resendCooldown.toMillis()),
-            checkCooldown ? "1" : "0");
+            checkCooldown ? "1" : "0",
+            requestId);
 
     if (result == null) {
       throw new IllegalStateException("이메일 발송 제한 정보를 확인할 수 없습니다.");
     }
 
-    // 30분 제한을 1분 재발송 제한보다 우선 처리
+    // 30분 발송 제한을 먼저 처리
     if (result == -1L) {
       throw new BusinessException(MemberErrorCode.EMAIL_VERIFICATION_SEND_LIMIT_EXCEEDED);
     }
@@ -482,6 +603,8 @@ public class EmailVerificationService {
     if (result == -2L) {
       throw new EmailVerificationResendTooSoonException();
     }
+
+    return requestId;
   }
 
   /**
