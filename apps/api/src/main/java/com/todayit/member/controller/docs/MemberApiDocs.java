@@ -8,6 +8,7 @@ import com.todayit.course.dto.response.MyCourseCardResponse;
 import com.todayit.course.entity.CourseStatus;
 import com.todayit.course.service.model.MyCourseSort;
 import com.todayit.member.dto.request.MemberProfileRequest;
+import com.todayit.member.dto.request.MemberWithdrawalRequest;
 import com.todayit.member.dto.response.MemberProfileDetailResponse;
 import com.todayit.member.dto.response.MemberProfileImageResponse;
 import com.todayit.member.dto.response.MemberProfileResponse;
@@ -29,7 +30,7 @@ import org.springframework.security.core.Authentication;
 import org.springframework.web.multipart.MultipartFile;
 
 /** 회원의 닉네임, 스크랩 장소 및 프로필 관련 API 명세입니다. */
-@Tag(name = "회원", description = "닉네임 확인, 스크랩 장소 및 회원 프로필 API")
+@Tag(name = "회원", description = "닉네임 확인, 스크랩 장소, 회원 프로필 및 회원 탈퇴 API")
 public interface MemberApiDocs {
 
   /**
@@ -621,50 +622,266 @@ public interface MemberApiDocs {
       CourseStatus status, int page, MyCourseSort sort, Authentication authentication);
 
   /**
-   * 로그인한 회원을 탈퇴 처리합니다.
+   * 가입 방식에 따른 재인증 후 회원을 탈퇴 처리합니다.
    *
-   * @param authentication 인증된 회원 정보
+   * <p>프론트에서는 다음 순서로 처리해야 합니다.
+   *
+   * <ol>
+   *   <li>LOCAL 회원은 현재 비밀번호를 입력받습니다.
+   *   <li>KAKAO 회원은 카카오 OAuth 인증을 다시 수행합니다.
+   *   <li>GOOGLE 회원은 구글 OAuth 인증을 다시 수행합니다.
+   *   <li>소셜 OAuth 콜백에서 받은 인가 코드를 일반 로그인 API가 아닌 이 API로 전달합니다.
+   *   <li>OAuth 인증에 사용한 Redirect URI를 인가 코드와 함께 전달합니다.
+   *   <li>HTTP 204 응답을 받은 경우에만 Today-it 로그인 정보를 제거하고 로그아웃 화면으로 이동합니다.
+   * </ol>
+   *
+   * <p>백엔드는 현재 회원과 재인증한 계정의 고유 ID를 비교한 뒤 소셜 연결을 해제합니다. 최종 회원 비활성화와 Redis 세션 삭제는 기존 탈퇴 Facade에서
+   * 처리합니다.
+   *
+   * @param request LOCAL 비밀번호 또는 소셜 OAuth 인가 코드와 Redirect URI
+   * @param authentication 인증된 Today-it 회원 정보
    * @return 응답 본문 없음
    */
   @Operation(
       summary = "회원 탈퇴",
       description =
           """
-                    로그인한 회원의 계정을 탈퇴 처리합니다.
+                    로그인한 회원의 본인 확인과 소셜 연결 해제를 수행한 뒤 계정을 탈퇴 처리합니다.
 
-                    - Authorization 헤더에 유효한 Access Token을 전달해야 합니다.
-                    - 별도의 요청 본문은 필요하지 않습니다.
+                    ### 인증 및 요청 조건
+                    - Authorization 헤더에 유효한 Today-it Access Token을 전달해야 합니다.
+                    - Content-Type은 application/json입니다.
+                    - 요청 본문은 필수입니다.
+                    - 가입 방식은 서버에서 현재 회원의 provider를 조회해 판단합니다.
+                    - password와 소셜 인증 정보를 함께 전달할 수 없습니다.
+                    - 별도의 reauthToken은 발급하거나 사용하지 않습니다.
+
+                    ### LOCAL 회원
+                    - 현재 비밀번호를 password 필드에 전달합니다.
+                    - authorizationCode와 redirectUri는 전달하지 않습니다.
+                    - 기존 LOCAL 로그인 비밀번호 검증, 실패 횟수 및 잠금 정책을 재사용합니다.
+                    - 탈퇴 인증에 성공해도 새로운 로그인 토큰을 발급하지 않습니다.
+
+                    요청 예시:
+                    {"password":"CurrentPassword123!"}
+
+                    ### KAKAO 회원
+                    - 프론트에서 기존 카카오 OAuth 인가 코드 발급 과정을 다시 수행합니다.
+                    - 가능하면 prompt=login을 지정해 카카오 계정 로그인 화면을 다시 요청합니다.
+                    - OAuth 요청에 사용한 Redirect URI는 백엔드의 허용 목록에 등록되어 있어야 합니다.
+                    - 콜백에서 받은 인가 코드를 authorizationCode에 전달합니다.
+                    - 인가 코드 발급 때 사용한 Redirect URI를 redirectUri에 동일하게 전달합니다.
+                    - 백엔드는 기존 KakaoOAuthClient로 Access Token과 사용자 고유 ID를 조회합니다.
+                    - 사용자 ID가 현재 회원의 providerUserId와 같아야 연결 해제를 진행합니다.
+                    - 동일 계정이면 Kakao Unlink API로 연결을 끊습니다.
+                    - 카카오 Admin Key는 사용하지 않습니다.
+
+                    ### GOOGLE 회원
+                    - 프론트에서 기존 구글 OAuth 인가 코드 발급 과정을 다시 수행합니다.
+                    - 콜백에서 받은 인가 코드와 동일한 Redirect URI를 전달합니다.
+                    - 기존 GoogleOAuthClient로 ID Token의 서명, 발급자, audience, azp 등을 검증합니다.
+                    - 검증된 Google sub가 현재 회원의 providerUserId와 일치해야 합니다.
+                    - 동일 계정이면 새로 발급받은 Google Access Token으로 OAuth 권한을 철회합니다.
+                    - 구글 계정 선택만으로 비밀번호 재입력까지 보장되는 것은 아닙니다.
+
+                    ### 프론트엔드 OAuth 콜백 처리
+                    1. 탈퇴 버튼 클릭 전 현재 Today-it 로그인 세션을 유지합니다.
+                    2. 기존 OAuth 인가 요청에 state를 생성해 전달하고, 탈퇴 목적을 구분합니다.
+                    3. OAuth 콜백에서 state가 기존 요청과 일치하는지 확인합니다.
+                    4. 탈퇴용 콜백에서는 일반 소셜 로그인 API를 호출하지 않습니다.
+                    5. POST /api/v1/members/me에 authorizationCode와 redirectUri를 전달합니다.
+                    6. 요청에는 기존 Today-it Access Token도 반드시 포함합니다.
+                    7. HTTP 204가 반환되면 프론트에 저장된 Today-it 토큰과 회원 상태를 정리합니다.
+                    8. 인증 실패나 연결 해제 실패 시 탈퇴 완료로 표시하지 않습니다.
+
+                    ### 성공 처리
+                    - LOCAL 회원은 비밀번호 검증 후 탈퇴합니다.
+                    - 소셜 회원은 계정 일치 확인 및 연결 해제 후 탈퇴합니다.
                     - 회원의 is_active를 false로 변경합니다.
-                    - 해당 회원의 모든 Redis 로그인 세션과 Refresh Token을 삭제합니다.
+                    - Redis 로그인 세션과 Refresh Token을 모두 삭제합니다.
                     - 기존 Access Token도 Redis 세션 검증에 실패하므로 사용할 수 없습니다.
-                    - 회원 정보와 기존 코스, 스크랩, 좋아요 데이터는 삭제하지 않습니다.
-                    - 탈퇴한 회원은 다시 로그인할 수 없습니다.
-                    - 탈퇴 완료 후 기존 Access Token으로 재요청하면 로그인 세션이 없으므로 401 오류를 반환합니다.
-                    - 유효한 인증 상태에서 탈퇴 대상 회원이 없거나 비활성 상태라면 404 오류를 반환합니다.
+                    - 회원 정보, 코스, 스크랩, 좋아요는 이 API에서 물리 삭제하지 않습니다.
+                    - 성공 시 HTTP 204를 반환하며 응답 본문은 없습니다.
+                    - 성공 응답에서 새로운 Access Token이나 Refresh Token을 반환하지 않습니다.
+
+                    ### 실패 및 주의사항
+                    - 다른 소셜 계정으로 인증하면 연결 해제와 자체 탈퇴를 모두 수행하지 않습니다.
+                    - 소셜 연결 해제 실패 시 자체 회원 탈퇴를 진행하지 않습니다.
+                    - 소셜 연결 해제 성공 후 자체 회원 탈퇴가 실패하면 외부 연결은 자동 복구되지 않습니다.
+                    - 해당 부분 실패는 서버 로그를 통해 확인하고 운영상 재처리해야 합니다.
+                    - 탈퇴 완료 후 기존 Access Token으로 다시 호출하면 인증 오류가 발생합니다.
                     """,
-      security = @SecurityRequirement(name = OpenApiConfig.BEARER_AUTH))
+      security = @SecurityRequirement(name = OpenApiConfig.BEARER_AUTH),
+      requestBody =
+          @RequestBody(
+              required = true,
+              description =
+                  "LOCAL은 password만, GOOGLE·KAKAO는 authorizationCode와 redirectUri만 전달합니다.",
+              content =
+                  @Content(
+                      mediaType = MediaType.APPLICATION_JSON_VALUE,
+                      schema = @Schema(implementation = MemberWithdrawalRequest.class),
+                      examples = {
+                        @ExampleObject(
+                            name = "LOCAL 회원 탈퇴",
+                            value =
+                                """
+                                                    {
+                                                      "password": "CurrentPassword123!"
+                                                    }
+                                                    """),
+                        @ExampleObject(
+                            name = "KAKAO 회원 탈퇴",
+                            value =
+                                """
+                                                    {
+                                                      "authorizationCode": "kakao-authorization-code",
+                                                      "redirectUri": "http://localhost:3000/oauth/kakao/callback"
+                                                    }
+                                                    """),
+                        @ExampleObject(
+                            name = "GOOGLE 회원 탈퇴",
+                            value =
+                                """
+                                                    {
+                                                      "authorizationCode": "google-authorization-code",
+                                                      "redirectUri": "http://localhost:3000/oauth/google/callback"
+                                                    }
+                                                    """)
+                      })))
   @ApiResponses({
-    @ApiResponse(responseCode = "204", description = "회원 탈퇴 성공 (응답 본문 없음)"),
+    @ApiResponse(responseCode = "204", description = "회원 탈퇴 성공. 응답 본문 없음"),
     @ApiResponse(
-        responseCode = "401",
-        description = "Access Token 누락·무효 또는 로그인 세션 종료",
+        responseCode = "400",
+        description = "탈퇴 인증 정보 누락 또는 요청 형식 오류",
         content =
             @Content(
                 mediaType = MediaType.APPLICATION_JSON_VALUE,
                 schema = @Schema(implementation = ErrorResponse.class),
-                examples =
-                    @ExampleObject(
-                        value =
-                            """
-                                            {
-                                              "success": false,
-                                              "code": "AUTHENTICATION_REQUIRED",
-                                              "message": "인증이 필요합니다."
-                                            }
-                                            """))),
+                examples = {
+                  @ExampleObject(
+                      name = "인증 정보 누락",
+                      value =
+                          """
+                                                    {
+                                                      "success": false,
+                                                      "code": "INVALID_REQUEST",
+                                                      "message": "탈퇴 인증 정보는 필수입니다."
+                                                    }
+                                                    """),
+                  @ExampleObject(
+                      name = "인증 정보 중복",
+                      value =
+                          """
+                                                    {
+                                                      "success": false,
+                                                      "code": "INVALID_REQUEST",
+                                                      "message": "비밀번호와 소셜 인증 정보를 함께 전달할 수 없습니다."
+                                                    }
+                                                    """),
+                  @ExampleObject(
+                      name = "LOCAL 비밀번호 누락",
+                      value =
+                          """
+                                                    {
+                                                      "success": false,
+                                                      "code": "INVALID_REQUEST",
+                                                      "message": "현재 비밀번호는 필수입니다."
+                                                    }
+                                                    """),
+                  @ExampleObject(
+                      name = "소셜 인가 코드 누락",
+                      value =
+                          """
+                                                    {
+                                                      "success": false,
+                                                      "code": "INVALID_REQUEST",
+                                                      "message": "인가 코드는 필수입니다."
+                                                    }
+                                                    """),
+                  @ExampleObject(
+                      name = "Redirect URI 누락",
+                      value =
+                          """
+                                                    {
+                                                      "success": false,
+                                                      "code": "INVALID_REQUEST",
+                                                      "message": "Redirect URI는 필수입니다."
+                                                    }
+                                                    """)
+                })),
+    @ApiResponse(
+        responseCode = "401",
+        description = "로그인 세션 오류, 재인증 실패, 다른 계정 인증 또는 로그인 잠금",
+        content =
+            @Content(
+                mediaType = MediaType.APPLICATION_JSON_VALUE,
+                schema = @Schema(implementation = ErrorResponse.class),
+                examples = {
+                  @ExampleObject(
+                      name = "인증 필요",
+                      value =
+                          """
+                                                    {
+                                                      "success": false,
+                                                      "code": "AUTHENTICATION_REQUIRED",
+                                                      "message": "인증이 필요합니다."
+                                                    }
+                                                    """),
+                  @ExampleObject(
+                      name = "LOCAL 비밀번호 오류",
+                      value =
+                          """
+                                                    {
+                                                      "success": false,
+                                                      "code": "LOGIN_FAILED",
+                                                      "message": "이메일 또는 비밀번호가 올바르지 않습니다."
+                                                    }
+                                                    """),
+                  @ExampleObject(
+                      name = "LOCAL 로그인 잠금",
+                      value =
+                          """
+                                                    {
+                                                      "success": false,
+                                                      "code": "LOGIN_LOCKED",
+                                                      "message": "로그인 시도 횟수를 초과했습니다. 비밀번호를 변경해주세요."
+                                                    }
+                                                    """),
+                  @ExampleObject(
+                      name = "Kakao 인증 실패",
+                      value =
+                          """
+                                                    {
+                                                      "success": false,
+                                                      "code": "KAKAO_AUTHENTICATION_FAILED",
+                                                      "message": "Kakao 인증에 실패했습니다."
+                                                    }
+                                                    """),
+                  @ExampleObject(
+                      name = "Google 인증 실패",
+                      value =
+                          """
+                                                    {
+                                                      "success": false,
+                                                      "code": "GOOGLE_AUTHENTICATION_FAILED",
+                                                      "message": "Google 인증에 실패했습니다."
+                                                    }
+                                                    """),
+                  @ExampleObject(
+                      name = "다른 소셜 계정 인증",
+                      value =
+                          """
+                                                    {
+                                                      "success": false,
+                                                      "code": "WITHDRAWAL_ACCOUNT_MISMATCH",
+                                                      "message": "현재 로그인한 회원과 재인증한 계정이 일치하지 않습니다."
+                                                    }
+                                                    """)
+                })),
     @ApiResponse(
         responseCode = "404",
-        description = "회원이 존재하지 않거나 비활성화된 경우",
+        description = "탈퇴 대상 회원이 존재하지 않거나 비활성 상태",
         content =
             @Content(
                 mediaType = MediaType.APPLICATION_JSON_VALUE,
@@ -678,7 +895,56 @@ public interface MemberApiDocs {
                                               "code": "MEMBER_NOT_FOUND",
                                               "message": "회원을 찾을 수 없습니다."
                                             }
-                                            """)))
+                                            """))),
+    @ApiResponse(
+        responseCode = "500",
+        description = "소셜 인증 서버 장애 또는 소셜 연결 해제 실패",
+        content =
+            @Content(
+                mediaType = MediaType.APPLICATION_JSON_VALUE,
+                schema = @Schema(implementation = ErrorResponse.class),
+                examples = {
+                  @ExampleObject(
+                      name = "Kakao 인증 서버 오류",
+                      value =
+                          """
+                                                    {
+                                                      "success": false,
+                                                      "code": "KAKAO_AUTH_SERVER_ERROR",
+                                                      "message": "Kakao 인증 서버에 연결할 수 없습니다."
+                                                    }
+                                                    """),
+                  @ExampleObject(
+                      name = "Google 인증 서버 오류",
+                      value =
+                          """
+                                                    {
+                                                      "success": false,
+                                                      "code": "GOOGLE_AUTH_SERVER_ERROR",
+                                                      "message": "Google 인증 서버에 연결할 수 없습니다."
+                                                    }
+                                                    """),
+                  @ExampleObject(
+                      name = "Kakao 연결 해제 실패",
+                      value =
+                          """
+                                                    {
+                                                      "success": false,
+                                                      "code": "KAKAO_UNLINK_FAILED",
+                                                      "message": "카카오 계정 연결 해제에 실패했습니다. 잠시 후 다시 시도해 주세요."
+                                                    }
+                                                    """),
+                  @ExampleObject(
+                      name = "Google 권한 철회 실패",
+                      value =
+                          """
+                                                    {
+                                                      "success": false,
+                                                      "code": "GOOGLE_REVOKE_FAILED",
+                                                      "message": "구글 계정 연결 해제에 실패했습니다. 잠시 후 다시 시도해 주세요."
+                                                    }
+                                                    """)
+                }))
   })
-  ResponseEntity<Void> withdraw(Authentication authentication);
+  ResponseEntity<Void> withdraw(MemberWithdrawalRequest request, Authentication authentication);
 }

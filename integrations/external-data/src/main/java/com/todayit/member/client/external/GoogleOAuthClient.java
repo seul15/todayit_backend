@@ -36,11 +36,26 @@ public class GoogleOAuthClient {
 
   private static final Duration REQUEST_TIMEOUT = Duration.ofSeconds(5);
 
+  private static final String REVOKE_URL = "https://oauth2.googleapis.com/revoke";
+
   private final WebClient webClient;
   private final JwtDecoder jwtDecoder;
   private final String clientId;
   private final String clientSecret;
   private final Set<String> redirectUris;
+
+  /**
+   * Google 인증을 완료한 사용자와 권한 철회용 Access Token입니다.
+   *
+   * <p>Access Token은 탈퇴 요청을 처리하는 동안에만 사용하며 DB나 Redis에 저장하지 않습니다.
+   *
+   * @param identity 검증된 Google 사용자 정보
+   * @param accessToken Google OAuth Access Token
+   */
+  public record AuthenticatedGoogleUser(GoogleIdentity identity, String accessToken) {}
+
+  /** Google 토큰 교환 응답에서 사용하는 내부 값입니다. */
+  private record GoogleTokenResponse(String idToken, String accessToken) {}
 
   /**
    * Google OAuth 클라이언트를 생성합니다.
@@ -106,6 +121,8 @@ public class GoogleOAuthClient {
   /**
    * Google 인가 코드를 교환하고 사용자 정보를 검증합니다.
    *
+   * <p>기존 로그인 및 회원가입 흐름은 검증된 사용자 정보만 사용합니다.
+   *
    * @param authorizationCode Google 인가 코드
    * @param requestedRedirectUri 인증 요청에 사용한 Redirect URI
    * @return 검증된 Google 사용자 정보
@@ -113,6 +130,19 @@ public class GoogleOAuthClient {
    * @throws IllegalStateException Google OAuth 환경변수가 설정되지 않은 경우
    */
   public GoogleIdentity authenticate(String authorizationCode, String requestedRedirectUri) {
+    return authenticateGrant(authorizationCode, requestedRedirectUri).identity();
+  }
+
+  /**
+   * Google 인가 코드 교환과 ID Token 검증을 공통으로 수행합니다.
+   *
+   * @param authorizationCode Google 인가 코드
+   * @param requestedRedirectUri 인증 요청 시 사용한 Redirect URI
+   * @return 검증된 사용자 정보와 토큰 교환 결과
+   * @throws GoogleOAuthException 인가 코드 또는 ID Token이 유효하지 않은 경우
+   */
+  private AuthenticatedGoogleUser authenticateGrant(
+      String authorizationCode, String requestedRedirectUri) {
 
     if (clientId.isBlank() || clientSecret.isBlank()) {
       throw new IllegalStateException("Google OAuth 설정이 없습니다.");
@@ -122,39 +152,33 @@ public class GoogleOAuthClient {
       throw new GoogleOAuthException(Reason.INVALID_AUTHORIZATION_CODE);
     }
 
-    // 서버에서 허용한 URI만 토큰 교환에 사용합니다.
+    // 서버의 허용 URI 목록을 벗어난 Redirect URI는 사용하지 않음
     if (requestedRedirectUri == null || !redirectUris.contains(requestedRedirectUri)) {
       throw new GoogleOAuthException(Reason.INVALID_AUTHORIZATION_CODE);
     }
 
-    String idToken = exchangeCode(authorizationCode, requestedRedirectUri);
+    GoogleTokenResponse tokens = exchangeCode(authorizationCode, requestedRedirectUri);
 
     Jwt jwt;
 
     try {
-      // Google 공개키를 이용해 ID Token의 서명 및 유효 시간 검증
-      jwt = jwtDecoder.decode(idToken);
-
+      // 기존 Google 공개키 기반 ID Token 서명 및 유효시간 검증
+      jwt = jwtDecoder.decode(tokens.idToken());
     } catch (JwtException exception) {
-      // Google 공개키 조회 실패라면 외부 서비스 장애로 처리
       if (isJwkSetRetrievalFailure(exception)) {
         throw new GoogleOAuthException(Reason.PROVIDER_UNAVAILABLE, exception);
       }
 
-      // 서명 오류, 토큰 만료 등은 기존과 동일하게 인증 실패 처리
       throw new GoogleOAuthException(Reason.INVALID_ID_TOKEN, exception);
     }
 
-    // Google issuer는 scheme이 없는 문자열도 허용하므로 문자열로 조회
     String issuer = jwt.getClaimAsString(JwtClaimNames.ISS);
 
-    // Google 발급자 확인
     if (!"https://accounts.google.com".equals(issuer) && !"accounts.google.com".equals(issuer)) {
       throw new GoogleOAuthException(Reason.INVALID_ID_TOKEN);
     }
 
-    // 토큰을 사용하도록 지정된 애플리케이션
-    // 현재 Today-it OAuth Client에 발급된 토큰인지 확인
+    // 다른 애플리케이션에 발급한 Google ID Token은 허용하지 않음
     List<String> audiences = jwt.getAudience();
 
     if (audiences == null || !audiences.contains(clientId)) {
@@ -167,20 +191,20 @@ public class GoogleOAuthClient {
       throw new GoogleOAuthException(Reason.INVALID_ID_TOKEN);
     }
 
-    // 토큰 만료 시각, 발급 시각 확인
     if (jwt.getExpiresAt() == null || jwt.getIssuedAt() == null) {
       throw new GoogleOAuthException(Reason.INVALID_ID_TOKEN);
     }
 
-    // google 사용자 정보 추출 -> DB provider_user_id로 사용
     String providerUserId = jwt.getSubject();
 
     if (providerUserId == null || providerUserId.isBlank() || providerUserId.length() > 255) {
       throw new GoogleOAuthException(Reason.INVALID_ID_TOKEN);
     }
 
-    // 검증된 Google 고유 ID만 회원 식별에 사용
-    return new GoogleIdentity(providerUserId, null, false);
+    // 로그인은 identity만 사용하고, 탈퇴는 Access Token까지 사용
+    GoogleIdentity identity = new GoogleIdentity(providerUserId, null, false);
+
+    return new AuthenticatedGoogleUser(identity, tokens.accessToken());
   }
 
   /**
@@ -214,10 +238,10 @@ public class GoogleOAuthClient {
    *
    * @param authorizationCode Google 인가 코드
    * @param requestedRedirectUri 검증된 Redirect URI
-   * @return Google ID Token
+   * @return Google ID Token과 Access Token을 포함한 토큰 교환 결과
    * @throws GoogleOAuthException 인가 코드가 유효하지 않거나 Google 서버 통신에 실패한 경우
    */
-  private String exchangeCode(String authorizationCode, String requestedRedirectUri) {
+  private GoogleTokenResponse exchangeCode(String authorizationCode, String requestedRedirectUri) {
 
     MultiValueMap<String, String> form = new LinkedMultiValueMap<>();
 
@@ -282,6 +306,76 @@ public class GoogleOAuthClient {
       throw new GoogleOAuthException(Reason.INVALID_ID_TOKEN);
     }
 
-    return idToken;
+    // 기존 로그인과의 호환성을 위해 Access Token 누락 여부는
+    // 탈퇴용 authenticateForWithdrawal()에서 별도로 검증합니다.
+    String accessToken =
+        response.get("access_token") instanceof String value && !value.isBlank() ? value : null;
+
+    return new GoogleTokenResponse(idToken, accessToken);
+  }
+
+  /**
+   * Google 인가 코드를 검증하고 탈퇴에 필요한 Access Token을 함께 반환합니다.
+   *
+   * <p>기존 로그인에서 사용하는 ID Token 검증을 재사용합니다. 인증 결과의 Access Token은 현재 회원의 Google 계정 일치 여부를 확인한 뒤 권한 철회에
+   * 사용합니다.
+   *
+   * @param authorizationCode 탈퇴용 OAuth 인증 과정에서 발급받은 인가 코드
+   * @param requestedRedirectUri 인가 코드 발급에 사용한 Redirect URI
+   * @return 검증된 Google 사용자 정보와 Access Token
+   * @throws GoogleOAuthException 인증 실패 또는 Access Token 누락
+   * @throws IllegalStateException Google OAuth 설정 누락
+   */
+  public AuthenticatedGoogleUser authenticateForWithdrawal(
+      String authorizationCode, String requestedRedirectUri) {
+
+    AuthenticatedGoogleUser result = authenticateGrant(authorizationCode, requestedRedirectUri);
+
+    // 기존 로그인은 ID Token만 필요하지만 탈퇴에서는 Access Token도 필수
+    if (result.accessToken() == null || result.accessToken().isBlank()) {
+      throw new GoogleOAuthException(Reason.PROVIDER_UNAVAILABLE);
+    }
+
+    return result;
+  }
+
+  /**
+   * Google OAuth Access Token을 사용해 서비스에 부여된 OAuth 권한을 철회합니다.
+   *
+   * <p>탈퇴 전에 Google ID Token으로 현재 Today-it 회원과 동일한 계정임을 확인한 뒤 호출해야 합니다.
+   *
+   * <p>Google 권한 철회는 해당 OAuth 프로젝트에 부여된 권한에도 영향을 줄 수 있습니다.
+   *
+   * @param accessToken 탈퇴용 인증에서 새로 발급받은 Google Access Token
+   * @throws GoogleOAuthException 토큰 오류 또는 Google 권한 철회 요청 실패
+   */
+  public void revoke(String accessToken) {
+    if (accessToken == null || accessToken.isBlank()) {
+      throw new GoogleOAuthException(Reason.PROVIDER_UNAVAILABLE);
+    }
+
+    MultiValueMap<String, String> form = new LinkedMultiValueMap<>();
+    form.add("token", accessToken);
+
+    webClient
+        .post()
+        .uri(REVOKE_URL)
+        .contentType(MediaType.APPLICATION_FORM_URLENCODED)
+        .bodyValue(form)
+        .retrieve()
+
+        // 유효하지 않은 토큰, 요청 제한, 서버 장애 모두 철회 실패로 처리
+        .onStatus(
+            HttpStatusCode::isError,
+            response -> Mono.error(new GoogleOAuthException(Reason.PROVIDER_UNAVAILABLE)))
+        .toBodilessEntity()
+        .timeout(REQUEST_TIMEOUT)
+        .onErrorMap(
+            WebClientException.class,
+            exception -> new GoogleOAuthException(Reason.PROVIDER_UNAVAILABLE, exception))
+        .onErrorMap(
+            TimeoutException.class,
+            exception -> new GoogleOAuthException(Reason.PROVIDER_UNAVAILABLE, exception))
+        .block();
   }
 }

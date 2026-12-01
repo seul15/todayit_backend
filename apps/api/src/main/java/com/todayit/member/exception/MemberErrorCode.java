@@ -65,6 +65,19 @@ public enum MemberErrorCode implements ErrorCode {
   KAKAO_ACCOUNT_ALREADY_EXISTS(
       "KAKAO_ACCOUNT_ALREADY_EXISTS", "이미 가입된 Kakao 계정입니다.", ErrorStatus.CONFLICT),
 
+  WITHDRAWAL_ACCOUNT_MISMATCH(
+      "WITHDRAWAL_ACCOUNT_MISMATCH", "현재 로그인한 회원과 재인증한 계정이 일치하지 않습니다.", ErrorStatus.UNAUTHORIZED),
+
+  KAKAO_UNLINK_FAILED(
+      "KAKAO_UNLINK_FAILED",
+      "카카오 계정 연결 해제에 실패했습니다. 잠시 후 다시 시도해 주세요.",
+      ErrorStatus.INTERNAL_SERVER_ERROR),
+
+  GOOGLE_REVOKE_FAILED(
+      "GOOGLE_REVOKE_FAILED",
+      "구글 계정 연결 해제에 실패했습니다. 잠시 후 다시 시도해 주세요.",
+      ErrorStatus.INTERNAL_SERVER_ERROR),
+
   MEMBER_NOT_FOUND("MEMBER_NOT_FOUND", "회원을 찾을 수 없습니다.", ErrorStatus.NOT_FOUND),
 
   PROFILE_IMAGE_CONSENT_REQUIRED(

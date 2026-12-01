@@ -5,7 +5,6 @@ import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
-import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.options;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
@@ -26,6 +25,7 @@ import com.todayit.course.service.CoursePlaceQueryService;
 import com.todayit.member.service.GoogleLoginService;
 import com.todayit.member.service.KakaoLoginService;
 import com.todayit.member.service.LoginFacade;
+import com.todayit.member.service.MemberWithdrawalService;
 import com.todayit.member.service.PasswordResetService;
 import com.todayit.member.service.model.GoogleLoginResult;
 import com.todayit.member.service.model.KakaoLoginResult;
@@ -92,6 +92,7 @@ public class SecurityConfigTest {
   @MockitoBean private KakaoLoginService kakaoLoginService;
   @MockitoBean private CourseFacade courseFacade;
   @MockitoBean private PasswordResetService passwordResetService;
+  @MockitoBean private MemberWithdrawalService memberWithdrawalService;
 
   @Autowired
   SecurityConfigTest(MockMvc mockMvc) {
@@ -504,17 +505,24 @@ public class SecurityConfigTest {
   }
 
   @Test
-  @DisplayName("회원 탈퇴 API는 Access Token 없이 호출하면 401을 반환한다")
+  @DisplayName("회원 탈퇴 POST API는 인증 없이 호출할 수 없다")
   void rejectsAnonymousMemberWithdrawal() throws Exception {
-    // When: 인증하지 않고 회원 탈퇴 API 호출
-    mockMvc
-        .perform(delete("/api/v1/members/me"))
+    // When
+    ResultActions result =
+        mockMvc.perform(
+            post("/api/v1/members/me")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(
+                    """
+                                    {
+                                      "password": "CurrentPassword123!"
+                                    }
+                                    """));
 
-        // Then: Controller에 접근하기 전에 인증 거부
+    // Then
+    result
         .andExpect(status().isUnauthorized())
-        .andExpect(jsonPath("$.success").value(false))
-        .andExpect(jsonPath("$.code").value("AUTHENTICATION_REQUIRED"))
-        .andExpect(jsonPath("$.message").value("인증이 필요합니다."));
+        .andExpect(jsonPath("$.code").value("AUTHENTICATION_REQUIRED"));
   }
 
   @Test

@@ -4,11 +4,13 @@ import static org.hamcrest.Matchers.nullValue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.multipart;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
@@ -26,8 +28,10 @@ import com.todayit.member.entity.PreferredRegionCode;
 import com.todayit.member.exception.MemberErrorCode;
 import com.todayit.member.service.MemberProfileFacade;
 import com.todayit.member.service.MemberProfileService;
+import com.todayit.member.service.MemberWithdrawalService;
 import com.todayit.member.service.SignupService;
 import com.todayit.member.service.command.MemberProfileCommand;
+import com.todayit.member.service.command.MemberWithdrawalCommand;
 import com.todayit.member.service.model.MemberProfileDetailsResult;
 import com.todayit.member.service.model.MemberProfileResult;
 import com.todayit.place.entity.Category;
@@ -60,6 +64,7 @@ class MemberControllerTest {
   @Mock private MemberProfileFacade memberProfileFacade;
   @Mock private MemberProfileService memberProfileService;
   @Mock private MemberCourseQueryService memberCourseQueryService;
+  @Mock private MemberWithdrawalService memberWithdrawalService;
 
   private MockMvc mockMvc;
 
@@ -72,7 +77,8 @@ class MemberControllerTest {
                     placeScrapQueryService,
                     memberProfileFacade,
                     memberProfileService,
-                    memberCourseQueryService))
+                    memberCourseQueryService,
+                    memberWithdrawalService))
             .setControllerAdvice(new GlobalExceptionHandler())
             .build();
   }
@@ -466,7 +472,7 @@ class MemberControllerTest {
   }
 
   @Test
-  @DisplayName("회원 탈퇴 성공 시 응답 본문 없이 204를 반환한다")
+  @DisplayName("회원 탈퇴 인증 정보를 전달하면 응답 본문 없이 204를 반환한다")
   void withdrawsMemberSuccessfully() throws Exception {
     // Given
     String memberId = "member-1";
@@ -474,12 +480,81 @@ class MemberControllerTest {
     // When
     ResultActions response =
         mockMvc.perform(
-            delete("/api/v1/members/me")
-                .principal(new UsernamePasswordAuthenticationToken(memberId, null)));
+            post("/api/v1/members/me")
+                .principal(new UsernamePasswordAuthenticationToken(memberId, null))
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(
+                    """
+                                    {
+                                      "password": "CurrentPassword123!"
+                                    }
+                                    """));
 
     // Then
     response.andExpect(status().isNoContent()).andExpect(content().string(""));
 
-    verify(memberProfileFacade).withdraw(memberId);
+    verify(memberWithdrawalService)
+        .withdraw(eq(memberId), eq(new MemberWithdrawalCommand("CurrentPassword123!", null, null)));
+  }
+
+  @Test
+  @DisplayName("탈퇴 인증 정보가 없으면 400 INVALID_REQUEST를 반환한다")
+  void rejectsWithdrawalWithoutAuthenticationData() throws Exception {
+    // When
+    ResultActions response =
+        mockMvc.perform(
+            post("/api/v1/members/me")
+                .principal(new UsernamePasswordAuthenticationToken("member-1", null))
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{}"));
+
+    // Then
+    response
+        .andExpect(status().isBadRequest())
+        .andExpect(jsonPath("$.code").value("INVALID_REQUEST"))
+        .andExpect(jsonPath("$.message").value("탈퇴 인증 정보는 필수입니다."));
+
+    verifyNoInteractions(memberWithdrawalService);
+  }
+
+  @Test
+  @DisplayName("비밀번호와 OAuth 인증 정보를 동시에 전달하면 탈퇴를 거부한다")
+  void rejectsMixedWithdrawalAuthenticationData() throws Exception {
+    // When
+    ResultActions response =
+        mockMvc.perform(
+            post("/api/v1/members/me")
+                .principal(new UsernamePasswordAuthenticationToken("member-1", null))
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(
+                    """
+                                    {
+                                      "password": "CurrentPassword123!",
+                                      "authorizationCode": "oauth-code",
+                                      "redirectUri": "http://localhost:3000/oauth/google/callback"
+                                    }
+                                    """));
+
+    // Then
+    response
+        .andExpect(status().isBadRequest())
+        .andExpect(jsonPath("$.code").value("INVALID_REQUEST"));
+
+    verifyNoInteractions(memberWithdrawalService);
+  }
+
+  @Test
+  @DisplayName("기존 DELETE 회원 탈퇴 API는 더 이상 사용할 수 없다")
+  void rejectsOldDeleteWithdrawalEndpoint() throws Exception {
+    // When
+    ResultActions response =
+        mockMvc.perform(
+            delete("/api/v1/members/me")
+                .principal(new UsernamePasswordAuthenticationToken("member-1", null)));
+
+    // Then
+    response.andExpect(status().isMethodNotAllowed());
+
+    verifyNoInteractions(memberWithdrawalService);
   }
 }

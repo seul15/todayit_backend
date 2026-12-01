@@ -1,5 +1,6 @@
 package com.todayit.member.controller;
 
+import com.todayit.common.exception.InvalidRequestException;
 import com.todayit.common.pagination.PageResponse;
 import com.todayit.common.pagination.PaginationValidator;
 import com.todayit.common.response.CommonResponse;
@@ -9,12 +10,14 @@ import com.todayit.course.service.MemberCourseQueryService;
 import com.todayit.course.service.model.MyCourseSort;
 import com.todayit.member.controller.docs.MemberApiDocs;
 import com.todayit.member.dto.request.MemberProfileRequest;
+import com.todayit.member.dto.request.MemberWithdrawalRequest;
 import com.todayit.member.dto.response.MemberProfileDetailResponse;
 import com.todayit.member.dto.response.MemberProfileImageResponse;
 import com.todayit.member.dto.response.MemberProfileResponse;
 import com.todayit.member.dto.response.NicknameAvailabilityResponse;
 import com.todayit.member.service.MemberProfileFacade;
 import com.todayit.member.service.MemberProfileService;
+import com.todayit.member.service.MemberWithdrawalService;
 import com.todayit.member.service.SignupService;
 import com.todayit.member.service.model.MemberProfileDetailsResult;
 import com.todayit.member.service.model.MemberProfileResult;
@@ -48,6 +51,7 @@ public class MemberController implements MemberApiDocs {
   private final MemberProfileFacade memberProfileFacade;
   private final MemberProfileService memberProfileService;
   private final MemberCourseQueryService memberCourseQueryService;
+  private final MemberWithdrawalService memberWithdrawalService;
 
   /**
    * 회원 관련 API에 필요한 서비스를 받습니다.
@@ -57,18 +61,21 @@ public class MemberController implements MemberApiDocs {
    * @param memberProfileFacade 프로필 이미지 등록 서비스
    * @param memberProfileService 회원 프로필 변경 서비스
    * @param memberCourseQueryService 회원 작성 코스 조회 서비스
+   * @param memberWithdrawalService 회원 탈퇴 본인 확인 및 소셜 연결 해제 서비스
    */
   public MemberController(
       SignupService signupService,
       PlaceScrapQueryService placeScrapQueryService,
       MemberProfileFacade memberProfileFacade,
       MemberProfileService memberProfileService,
-      MemberCourseQueryService memberCourseQueryService) {
+      MemberCourseQueryService memberCourseQueryService,
+      MemberWithdrawalService memberWithdrawalService) {
     this.signupService = signupService;
     this.placeScrapQueryService = placeScrapQueryService;
     this.memberProfileFacade = memberProfileFacade;
     this.memberProfileService = memberProfileService;
     this.memberCourseQueryService = memberCourseQueryService;
+    this.memberWithdrawalService = memberWithdrawalService;
   }
 
   /**
@@ -197,20 +204,28 @@ public class MemberController implements MemberApiDocs {
   }
 
   /**
-   * 로그인한 회원을 탈퇴 처리합니다.
+   * 로그인한 회원의 재인증 정보를 확인한 뒤 탈퇴 처리합니다.
    *
-   * <p>회원 비활성화와 모든 로그인 세션 삭제가 완료되면 응답 본문 없이 HTTP 204를 반환합니다.
+   * <p>LOCAL 회원은 현재 비밀번호를, GOOGLE·KAKAO 회원은 새로 발급받은 OAuth 인가 코드와 Redirect URI를 전달합니다.
    *
-   * @param authentication 인증된 회원 정보
+   * <p>프론트에서는 탈퇴용 OAuth 콜백에서 일반 로그인 API를 호출하지 않고, 받은 인가 코드를 이 API에 직접 전달해야 합니다.
+   *
+   * <p>본인 확인 및 소셜 연결 해제에 성공하면 기존 탈퇴 Facade를 호출합니다. 성공 시 응답 본문 없이 HTTP 204를 반환합니다.
+   *
+   * @param request 가입 방식에 따른 탈퇴 인증 정보
+   * @param authentication 인증된 Today-it 회원 정보
    * @return 응답 본문 없음
+   * @throws InvalidRequestException 탈퇴 인증 정보가 없거나 잘못된 경우
    */
   @Override
-  @DeleteMapping("/me")
-  public ResponseEntity<Void> withdraw(Authentication authentication) {
+  @PostMapping(value = "/me", consumes = MediaType.APPLICATION_JSON_VALUE)
+  public ResponseEntity<Void> withdraw(
+      @RequestBody MemberWithdrawalRequest request, Authentication authentication) {
 
-    String memberId = authentication.getName();
+    // 요청값 형식을 검증한 뒤 Service 전용 Command로 변환합니다.
+    request.validate();
 
-    memberProfileFacade.withdraw(memberId);
+    memberWithdrawalService.withdraw(authentication.getName(), request.toCommand());
 
     return ResponseEntity.noContent().build();
   }

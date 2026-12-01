@@ -9,16 +9,20 @@ import com.nimbusds.jose.RemoteKeySourceException;
 import com.todayit.member.client.external.GoogleOAuthException.Reason;
 import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
+import java.time.Instant;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.springframework.http.HttpMethod;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.codec.HttpMessageWriter;
 import org.springframework.http.server.reactive.ServerHttpRequest;
 import org.springframework.mock.http.client.reactive.MockClientHttpRequest;
 import org.springframework.security.oauth2.jwt.BadJwtException;
+import org.springframework.security.oauth2.jwt.Jwt;
+import org.springframework.security.oauth2.jwt.JwtDecoder;
 import org.springframework.security.oauth2.jwt.JwtException;
 import org.springframework.web.reactive.function.BodyInserter;
 import org.springframework.web.reactive.function.client.ClientResponse;
@@ -216,6 +220,110 @@ class GoogleOAuthClientTest {
     assertEquals(Reason.INVALID_AUTHORIZATION_CODE, exception.getReason());
   }
 
+  @Test
+  @DisplayName("탈퇴용 Google 인증은 검증된 사용자와 Access Token을 반환한다")
+  void authenticatesGoogleUserForWithdrawal() {
+    // Given
+    JwtDecoder jwtDecoder =
+        token ->
+            Jwt.withTokenValue(token)
+                .header("alg", "RS256")
+                .issuer("https://accounts.google.com")
+                .audience(List.of("test-client-id"))
+                .subject("google-123")
+                .issuedAt(Instant.now().minusSeconds(10))
+                .expiresAt(Instant.now().plusSeconds(300))
+                .build();
+
+    WebClient.Builder builder =
+        WebClient.builder()
+            .exchangeFunction(
+                request -> {
+                  if (request.url().toString().equals("https://oauth2.googleapis.com/token")) {
+                    return Mono.just(
+                        ClientResponse.create(HttpStatus.OK)
+                            .header("Content-Type", "application/json")
+                            .body(
+                                """
+                                                        {
+                                                          "id_token": "test-id-token",
+                                                          "access_token": "google-access-token"
+                                                        }
+                                                        """)
+                            .build());
+                  }
+
+                  throw new AssertionError("예상하지 않은 Google API 요청입니다.");
+                });
+
+    GoogleOAuthClient client =
+        new GoogleOAuthClient(
+            builder, "test-client-id", "test-client-secret", REDIRECT_URI, jwtDecoder);
+
+    // When
+    GoogleOAuthClient.AuthenticatedGoogleUser result =
+        client.authenticateForWithdrawal("authorization-code", REDIRECT_URI);
+
+    // Then
+    assertEquals("google-123", result.identity().providerUserId());
+    assertEquals("google-access-token", result.accessToken());
+  }
+
+  @Test
+  @DisplayName("Google 권한 철회는 Revoke API에 POST 요청을 보낸다")
+  void revokesGoogleAccessToken() {
+    // Given
+    WebClient.Builder builder =
+        WebClient.builder()
+            .exchangeFunction(
+                request -> {
+                  assertEquals(HttpMethod.POST, request.method());
+                  assertEquals("https://oauth2.googleapis.com/revoke", request.url().toString());
+
+                  return Mono.just(ClientResponse.create(HttpStatus.OK).build());
+                });
+
+    GoogleOAuthClient client =
+        new GoogleOAuthClient(
+            builder,
+            "test-client-id",
+            "test-client-secret",
+            REDIRECT_URI,
+            token -> {
+              throw new AssertionError("Revoke에서는 ID Token 검증을 하지 않습니다.");
+            });
+
+    // When
+    client.revoke("google-access-token");
+  }
+
+  @Test
+  @DisplayName("Google 권한 철회가 거부되면 외부 서비스 오류를 반환한다")
+  void handlesGoogleRevokeFailure() {
+    // Given
+    WebClient.Builder builder =
+        WebClient.builder()
+            .exchangeFunction(
+                request -> Mono.just(ClientResponse.create(HttpStatus.BAD_REQUEST).build()));
+
+    GoogleOAuthClient client =
+        new GoogleOAuthClient(
+            builder,
+            "test-client-id",
+            "test-client-secret",
+            REDIRECT_URI,
+            token -> {
+              throw new AssertionError("Revoke에서는 ID Token 검증을 하지 않습니다.");
+            });
+
+    // When
+    GoogleOAuthException exception =
+        assertThrows(GoogleOAuthException.class, () -> client.revoke("invalid-google-token"));
+
+    // Then
+    assertEquals(Reason.PROVIDER_UNAVAILABLE, exception.getReason());
+  }
+
   private GoogleOAuthClient createRedirectUriClient(String requestedUri) {
     WebClient.Builder builder =
         WebClient.builder()
@@ -272,5 +380,47 @@ class GoogleOAuthClientTest {
         "client",
         "secret",
         "http://localhost:3000/callback,https://app.example.com/callback");
+  }
+
+  @Test
+  @DisplayName("Access Token이 없는 응답은 기존 로그인에서는 허용하지만 탈퇴 인증에서는 거부한다")
+  void requiresAccessTokenOnlyForWithdrawal() {
+    // Given
+    JwtDecoder jwtDecoder =
+        token ->
+            Jwt.withTokenValue(token)
+                .header("alg", "RS256")
+                .issuer("https://accounts.google.com")
+                .audience(List.of("test-client-id"))
+                .subject("google-123")
+                .issuedAt(Instant.now().minusSeconds(10))
+                .expiresAt(Instant.now().plusSeconds(300))
+                .build();
+
+    WebClient.Builder builder =
+        WebClient.builder()
+            .exchangeFunction(
+                request ->
+                    Mono.just(
+                        ClientResponse.create(HttpStatus.OK)
+                            .header("Content-Type", "application/json")
+                            .body("{\"id_token\":\"test-id-token\"}")
+                            .build()));
+
+    GoogleOAuthClient client =
+        new GoogleOAuthClient(
+            builder, "test-client-id", "test-client-secret", REDIRECT_URI, jwtDecoder);
+
+    // When & Then
+    GoogleIdentity identity = client.authenticate("login-code", REDIRECT_URI);
+
+    assertEquals("google-123", identity.providerUserId());
+
+    GoogleOAuthException exception =
+        assertThrows(
+            GoogleOAuthException.class,
+            () -> client.authenticateForWithdrawal("withdrawal-code", REDIRECT_URI));
+
+    assertEquals(Reason.PROVIDER_UNAVAILABLE, exception.getReason());
   }
 }

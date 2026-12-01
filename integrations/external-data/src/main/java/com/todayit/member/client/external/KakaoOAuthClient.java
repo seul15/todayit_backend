@@ -27,6 +27,8 @@ public class KakaoOAuthClient {
 
   private static final Duration REQUEST_TIMEOUT = Duration.ofSeconds(5);
 
+  private static final String UNLINK_URL = "https://kapi.kakao.com/v1/user/unlink";
+
   private final WebClient webClient;
   private final String clientId;
   private final String clientSecret;
@@ -197,5 +199,68 @@ public class KakaoOAuthClient {
 
     // 검증된 Kakao 고유 ID만 회원 식별에 사용
     return new KakaoIdentity(String.valueOf(kakaoId.longValue()), null, false);
+  }
+
+  /**
+   * Kakao Access Token으로 현재 사용자의 소셜 연결을 해제합니다.
+   *
+   * <p>탈퇴 직전에 새로 발급받은 Kakao Access Token을 사용합니다. 사용자 정보 조회로 현재 Today-it 회원과 동일한 계정임을 확인한 뒤 호출해야
+   * 합니다.
+   *
+   * <p>정상 응답의 id를 반환하여 요청한 회원의 providerUserId와 다시 비교할 수 있도록 합니다.
+   *
+   * @param accessToken 새 OAuth 인증 과정에서 발급받은 Kakao Access Token
+   * @return 연결 해제된 Kakao 사용자 고유 ID
+   * @throws KakaoOAuthException 토큰 오류, 연결 해제 거부 또는 Kakao 서버 통신 실패
+   */
+  public String unlink(String accessToken) {
+    if (accessToken == null || accessToken.isBlank()) {
+      throw new KakaoOAuthException(Reason.INVALID_ACCESS_TOKEN);
+    }
+
+    Map<String, Object> response =
+        webClient
+            .post()
+            .uri(UNLINK_URL)
+            .headers(headers -> headers.setBearerAuth(accessToken))
+            .retrieve()
+
+            // 인증 토큰이 만료되었거나 유효하지 않은 경우
+            .onStatus(
+                status -> status.value() == HttpStatus.UNAUTHORIZED.value(),
+                result -> Mono.error(new KakaoOAuthException(Reason.INVALID_ACCESS_TOKEN)))
+
+            // 요청 제한 또는 Kakao 서버 장애
+            .onStatus(
+                status ->
+                    status.value() == HttpStatus.TOO_MANY_REQUESTS.value()
+                        || status.is5xxServerError(),
+                result -> Mono.error(new KakaoOAuthException(Reason.PROVIDER_UNAVAILABLE)))
+
+            // 그 밖의 연결 해제 요청 거부
+            .onStatus(
+                HttpStatusCode::is4xxClientError,
+                result -> Mono.error(new KakaoOAuthException(Reason.PROVIDER_REQUEST_REJECTED)))
+            .bodyToMono(new ParameterizedTypeReference<Map<String, Object>>() {})
+            .timeout(REQUEST_TIMEOUT)
+            .onErrorMap(
+                WebClientException.class,
+                exception -> new KakaoOAuthException(Reason.PROVIDER_UNAVAILABLE, exception))
+            .onErrorMap(
+                CodecException.class,
+                exception -> new KakaoOAuthException(Reason.PROVIDER_UNAVAILABLE, exception))
+            .onErrorMap(
+                TimeoutException.class,
+                exception -> new KakaoOAuthException(Reason.PROVIDER_UNAVAILABLE, exception))
+            .block();
+
+    // 연결 해제 응답에 유효한 사용자 ID가 있는지 확인
+    if (response == null
+        || !(response.get("id") instanceof Number kakaoId)
+        || kakaoId.longValue() <= 0) {
+      throw new KakaoOAuthException(Reason.PROVIDER_REQUEST_REJECTED);
+    }
+
+    return String.valueOf(kakaoId.longValue());
   }
 }

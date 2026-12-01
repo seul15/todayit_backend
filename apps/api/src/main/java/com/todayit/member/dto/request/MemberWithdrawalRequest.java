@@ -1,0 +1,78 @@
+package com.todayit.member.dto.request;
+
+import com.todayit.common.exception.InvalidRequestException;
+import com.todayit.member.service.command.MemberWithdrawalCommand;
+import io.swagger.v3.oas.annotations.media.Schema;
+
+/**
+ * 회원 탈퇴 전 본인 확인에 필요한 정보를 전달합니다.
+ *
+ * <p>LOCAL 회원은 password만 전달하고, GOOGLE·KAKAO 회원은 authorizationCode와 redirectUri만 전달합니다.
+ *
+ * <p>가입 방식은 요청에서 받지 않고, 인증된 회원의 DB 정보를 기준으로 판단합니다.
+ *
+ * @param password LOCAL 회원의 현재 비밀번호
+ * @param authorizationCode GOOGLE·KAKAO에서 새로 발급받은 인가 코드
+ * @param redirectUri 해당 인가 코드를 요청할 때 사용한 Redirect URI
+ */
+@Schema(description = "회원 탈퇴 본인 확인 요청. 가입 방식에 따라 필요한 필드만 전달합니다.")
+public record MemberWithdrawalRequest(
+    @Schema(
+            description = "LOCAL 회원만 입력합니다. 현재 계정의 비밀번호이며, 소셜 회원은 전달하지 않습니다.",
+            example = "CurrentPassword123!")
+        String password,
+    @Schema(
+            description = "GOOGLE·KAKAO 회원만 입력합니다. 탈퇴용 OAuth 인증 과정에서 새로 발급받은 인가 코드입니다.",
+            example = "authorization-code")
+        String authorizationCode,
+    @Schema(
+            description =
+                "GOOGLE·KAKAO 회원만 입력합니다. 인가 코드 발급 시 사용한 Redirect URI와 완전히 동일해야 하며, "
+                    + "백엔드에 등록된 허용 URI만 사용할 수 있습니다.",
+            example = "http://localhost:3000/oauth/google/callback")
+        String redirectUri) {
+
+  /**
+   * 회원 탈퇴 요청 정보를 Service Command로 변환합니다.
+   *
+   * @return 회원 탈퇴 인증 정보 Command
+   */
+  public MemberWithdrawalCommand toCommand() {
+    return new MemberWithdrawalCommand(password, authorizationCode, redirectUri);
+  }
+
+  /**
+   * 탈퇴 인증 정보의 필수값과 조합을 검증합니다.
+   *
+   * <p>비밀번호 방식과 소셜 인증 방식을 함께 사용할 수 없습니다. 회원의 실제 가입 방식과 일치하는지는 Service에서 검증합니다.
+   *
+   * @throws InvalidRequestException 인증 정보가 없거나 필드 조합이 올바르지 않은 경우
+   */
+  public void validate() {
+    boolean hasPassword = password != null;
+    boolean hasSocialAuth = authorizationCode != null || redirectUri != null;
+
+    if (!hasPassword && !hasSocialAuth) {
+      throw new InvalidRequestException("탈퇴 인증 정보는 필수입니다.");
+    }
+
+    if (hasPassword && hasSocialAuth) {
+      throw new InvalidRequestException("비밀번호와 소셜 인증 정보를 함께 전달할 수 없습니다.");
+    }
+
+    if (hasPassword) {
+      if (password.isBlank()) {
+        throw new InvalidRequestException("현재 비밀번호는 필수입니다.");
+      }
+      return;
+    }
+
+    if (authorizationCode == null || authorizationCode.isBlank()) {
+      throw new InvalidRequestException("인가 코드는 필수입니다.");
+    }
+
+    if (redirectUri == null || redirectUri.isBlank()) {
+      throw new InvalidRequestException("Redirect URI는 필수입니다.");
+    }
+  }
+}

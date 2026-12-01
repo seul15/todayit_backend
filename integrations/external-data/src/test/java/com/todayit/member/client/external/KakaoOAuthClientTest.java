@@ -338,6 +338,47 @@ class KakaoOAuthClientTest {
     assertEquals(Reason.INVALID_AUTHORIZATION_CODE, exception.getReason());
   }
 
+  @Test
+  @DisplayName("Kakao 연결 해제 성공 시 해제된 사용자 ID를 반환한다")
+  void unlinksKakaoAccount() {
+    // Given
+    KakaoOAuthClient client = createClient(HttpStatus.OK, "{\"id\":123456789}");
+
+    // When
+    String userId = client.unlink("kakao-access-token");
+
+    // Then
+    assertEquals("123456789", userId);
+  }
+
+  @Test
+  @DisplayName("Kakao 연결 해제에서 401 응답을 받으면 토큰 오류로 처리한다")
+  void rejectsInvalidTokenDuringUnlink() {
+    // Given
+    KakaoOAuthClient client = createClient(HttpStatus.UNAUTHORIZED, "{}");
+
+    // When
+    KakaoOAuthException exception =
+        assertThrows(KakaoOAuthException.class, () -> client.unlink("invalid-access-token"));
+
+    // Then
+    assertEquals(Reason.INVALID_ACCESS_TOKEN, exception.getReason());
+  }
+
+  @Test
+  @DisplayName("Kakao 연결 해제에서 서버 오류가 발생하면 외부 서버 장애로 처리한다")
+  void handlesKakaoUnlinkServerFailure() {
+    // Given
+    KakaoOAuthClient client = createClient(HttpStatus.INTERNAL_SERVER_ERROR, "{}");
+
+    // When
+    KakaoOAuthException exception =
+        assertThrows(KakaoOAuthException.class, () -> client.unlink("kakao-access-token"));
+
+    // Then
+    assertEquals(Reason.PROVIDER_UNAVAILABLE, exception.getReason());
+  }
+
   private KakaoOAuthClient createRedirectUriClient(String requestedUri) {
     WebClient.Builder builder =
         WebClient.builder()
