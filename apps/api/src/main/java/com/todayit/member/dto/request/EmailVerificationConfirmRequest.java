@@ -16,6 +16,7 @@ public record EmailVerificationConfirmRequest(
     @Schema(
             description = "인증번호를 발급받은 이메일입니다.",
             example = "user@example.com",
+            maxLength = 100,
             requiredMode = Schema.RequiredMode.REQUIRED)
         String email,
     @Schema(
@@ -37,6 +38,10 @@ public record EmailVerificationConfirmRequest(
   public void validate() {
     if (email == null || email.isBlank()) {
       throw new InvalidRequestException("이메일은 필수입니다.");
+    }
+
+    if (email.length() > 100) {
+      throw new InvalidRequestException("이메일은 100자 이하로 입력해 주세요.");
     }
 
     if (verificationCode == null || verificationCode.isBlank()) {

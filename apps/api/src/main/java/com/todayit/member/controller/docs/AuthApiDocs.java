@@ -828,6 +828,10 @@ public interface AuthApiDocs {
                       value =
                           "{\"success\":false,\"code\":\"INVALID_REQUEST\",\"message\":\"이메일은 필수입니다.\"}"),
                   @ExampleObject(
+                      name = "이메일 100자 초과",
+                      value =
+                          "{\"success\":false,\"code\":\"INVALID_REQUEST\",\"message\":\"이메일은 100자 이하로 입력해 주세요.\"}"),
+                  @ExampleObject(
                       name = "인증번호 누락",
                       value =
                           "{\"success\":false,\"code\":\"INVALID_REQUEST\",\"message\":\"인증번호는 필수입니다.\"}"),
@@ -854,19 +858,29 @@ public interface AuthApiDocs {
                   @ExampleObject(
                       name = "인증번호 재발급 제한",
                       value =
-                          "{\"success\":false,\"code\":\"EMAIL_VERIFICATION_SEND_LIMIT_EXCEEDED\",\"message\":\"이메일 인증 요청 횟수를 초과했습니다. 30분 후 다시 시도해 주세요.\"}")
+                          "{\"success\":false,\"code\":\"EMAIL_VERIFICATION_SEND_LIMIT_EXCEEDED\",\"message\":\"이메일 인증 요청 횟수를 초과했습니다. 30분 후 다시 시도해 주세요.\"}"),
+                  @ExampleObject(
+                      name = "인증번호 자동 재발급 중 중복 요청",
+                      value =
+                          "{\"success\":false,\"code\":\"EMAIL_VERIFICATION_RESEND_TOO_SOON\",\"message\":\"인증번호는 1분 후 다시 요청할 수 있습니다.\"}")
                 })),
     @ApiResponse(
         responseCode = "500",
-        description = "인증번호 자동 재발급 중 이메일 발송 실패",
+        description = "인증번호 자동 재발급 중 이메일 발송 또는 인증번호 활성화 실패",
         content =
             @Content(
                 mediaType = MediaType.APPLICATION_JSON_VALUE,
                 schema = @Schema(implementation = ErrorResponse.class),
-                examples =
-                    @ExampleObject(
-                        value =
-                            "{\"success\":false,\"code\":\"EMAIL_DELIVERY_FAILED\",\"message\":\"인증 이메일 발송에 실패했습니다.\"}")))
+                examples = {
+                  @ExampleObject(
+                      name = "인증 이메일 발송 실패",
+                      value =
+                          "{\"success\":false,\"code\":\"EMAIL_DELIVERY_FAILED\",\"message\":\"인증 이메일 발송에 실패했습니다.\"}"),
+                  @ExampleObject(
+                      name = "인증번호 활성화 실패",
+                      value =
+                          "{\"success\":false,\"code\":\"EMAIL_VERIFICATION_ACTIVATION_FAILED\",\"message\":\"인증번호 발송 후 인증 상태 저장에 실패했습니다. 잠시 후 다시 시도해 주세요.\"}")
+                }))
   })
   ResponseEntity<CommonResponse<EmailVerificationConfirmResponse>> confirmEmailVerification(
       EmailVerificationConfirmRequest request);

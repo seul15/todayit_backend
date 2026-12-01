@@ -37,23 +37,8 @@ public class EmailVerificationService {
   private static final String RESET_TOKEN_KEY_PREFIX = "auth:email-verification:reset-token:";
   // 이메일 인증번호 발급 작업 중복 실행 방지
   private static final String PENDING_KEY_PREFIX = "auth:email-verification:pending:";
-
   // 이메일 제공자 호출 중 서버가 중단되더라도 발급 상태가 영구히 남지 않도록 제한
   private static final Duration PENDING_ISSUE_TTL = Duration.ofMinutes(2);
-
-  /**
-   * 인증번호 조회와 삭제를 원자적으로 처리하는 Redis Lua 스크립트 동시에 여러 인증 요청이 들어와도 동일한 인증번호가 중복 사용되지 않도록 함 KEYS[1]은 인증번호
-   * Redis 키, ARGV[1]은 사용자가 입력한 인증번호 인증번호가 일치하여 삭제에 성공하면 1, 그렇지 않으면 0을 반환
-   */
-  private static final RedisScript<Long> CONSUME_CODE_SCRIPT =
-      RedisScript.of(
-          """
-                          if redis.call('GET',KEYS[1]) == ARGV[1] then
-                            return redis.call('DEL',KEYS[1])
-                          end
-                          return 0
-                          """,
-          Long.class);
 
   /**
    * 인증메일 발송 제한을 원자적으로 검사합니다.

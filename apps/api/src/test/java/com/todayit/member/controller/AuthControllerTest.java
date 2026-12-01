@@ -989,4 +989,30 @@ class AuthControllerTest {
         .andExpect(jsonPath("$.data.verificationToken").doesNotExist())
         .andExpect(jsonPath("$.data.expiresIn").value(1800));
   }
+
+  @Test
+  @DisplayName("이메일이 100자를 초과하면 인증번호 확인을 거부한다")
+  void rejectsVerificationConfirmEmailExceeding100Characters() throws Exception {
+    // Given
+    EmailVerificationConfirmRequest request =
+        new EmailVerificationConfirmRequest(
+            "a".repeat(101) + "@test.com", "123456", EmailVerificationPurpose.SIGNUP);
+
+    // When
+    ResultActions response =
+        mockMvc.perform(
+            post("/api/v1/auth/emails/verification/confirm")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(objectMapper.writeValueAsString(request)));
+
+    // Then
+    response
+        .andExpect(status().isBadRequest())
+        .andExpect(jsonPath("$.success").value(false))
+        .andExpect(jsonPath("$.code").value("INVALID_REQUEST"))
+        .andExpect(jsonPath("$.message").value("이메일은 100자 이하로 입력해 주세요."));
+
+    // 입력값 검증에서 거부하므로 인증번호 검증 서비스는 호출하지 않음
+    verify(emailVerificationService, never()).confirmCode(any(), any(), any());
+  }
 }
