@@ -72,7 +72,6 @@ public class MemberWithdrawalService {
             .orElseThrow(() -> new BusinessException(MemberErrorCode.MEMBER_NOT_FOUND));
 
     // 요청값이 아닌 DB의 가입 방식을 기준으로 본인 확인 방법을 결정합니다.
-    // enum switch가 생성하는 내부 클래스로 인한 ArchitectureTest 오류를 방지합니다.
     if (member.getProvider() == MemberProvider.LOCAL) {
       verifyLocal(member, command);
 
@@ -162,6 +161,14 @@ public class MemberWithdrawalService {
         throw new BusinessException(MemberErrorCode.KAKAO_UNLINK_FAILED);
       }
     } catch (KakaoOAuthException exception) {
+      // 타임아웃 등에서는 카카오 측 연결 해제 여부가 불확실할 수 있습니다.
+      // Access Token 등 인증 정보는 로그에 기록하지 않습니다.
+      LOG.error(
+          "카카오 연결 해제 결과 확인 필요. memberId={}, reason={}",
+          member.getId(),
+          exception.getReason(),
+          exception);
+
       throw new BusinessException(MemberErrorCode.KAKAO_UNLINK_FAILED);
     }
   }
@@ -199,6 +206,14 @@ public class MemberWithdrawalService {
     try {
       googleOAuthClient.revoke(authenticated.accessToken());
     } catch (GoogleOAuthException exception) {
+      // 응답을 받지 못한 경우 Google 측 권한 철회 여부를 확인해야 합니다.
+      // Google Access Token은 로그에 기록하지 않습니다.
+      LOG.error(
+          "구글 권한 철회 결과 확인 필요. memberId={}, reason={}",
+          member.getId(),
+          exception.getReason(),
+          exception);
+
       throw new BusinessException(MemberErrorCode.GOOGLE_REVOKE_FAILED);
     }
   }

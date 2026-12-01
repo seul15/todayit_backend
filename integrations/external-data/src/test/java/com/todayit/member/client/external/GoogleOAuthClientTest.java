@@ -17,6 +17,7 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.http.HttpMethod;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.MediaType;
 import org.springframework.http.codec.HttpMessageWriter;
 import org.springframework.http.server.reactive.ServerHttpRequest;
 import org.springframework.mock.http.client.reactive.MockClientHttpRequest;
@@ -270,7 +271,7 @@ class GoogleOAuthClientTest {
   }
 
   @Test
-  @DisplayName("Google 권한 철회는 Revoke API에 POST 요청을 보낸다")
+  @DisplayName("Google 권한 철회는 Revoke API에 Access Token을 폼 데이터로 전달한다")
   void revokesGoogleAccessToken() {
     // Given
     WebClient.Builder builder =
@@ -279,8 +280,40 @@ class GoogleOAuthClientTest {
                 request -> {
                   assertEquals(HttpMethod.POST, request.method());
                   assertEquals("https://oauth2.googleapis.com/revoke", request.url().toString());
+                  assertEquals(
+                      MediaType.APPLICATION_FORM_URLENCODED, request.headers().getContentType());
 
-                  return Mono.just(ClientResponse.create(HttpStatus.OK).build());
+                  // 실제 전송되는 요청 본문을 확인합니다.
+                  MockClientHttpRequest outgoing =
+                      new MockClientHttpRequest(request.method(), request.url());
+
+                  BodyInserter.Context context =
+                      new BodyInserter.Context() {
+                        @Override
+                        public List<HttpMessageWriter<?>> messageWriters() {
+                          return ExchangeStrategies.withDefaults().messageWriters();
+                        }
+
+                        @Override
+                        public Optional<ServerHttpRequest> serverRequest() {
+                          return Optional.empty();
+                        }
+
+                        @Override
+                        public Map<String, Object> hints() {
+                          return Map.of();
+                        }
+                      };
+
+                  return request
+                      .body()
+                      .insert(outgoing, context)
+                      .then(Mono.defer(outgoing::getBodyAsString))
+                      .map(
+                          body -> {
+                            assertTrue(body.contains("token=google-access-token"));
+                            return ClientResponse.create(HttpStatus.OK).build();
+                          });
                 });
 
     GoogleOAuthClient client =
@@ -290,7 +323,7 @@ class GoogleOAuthClientTest {
             "test-client-secret",
             REDIRECT_URI,
             token -> {
-              throw new AssertionError("Revoke에서는 ID Token 검증을 하지 않습니다.");
+              throw new AssertionError("Revoke에서는 ID Token을 검증하지 않습니다.");
             });
 
     // When

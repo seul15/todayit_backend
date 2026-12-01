@@ -58,7 +58,7 @@ public class MemberController implements MemberApiDocs {
    *
    * @param signupService 회원가입 관련 서비스
    * @param placeScrapQueryService 장소 스크랩 조회 서비스
-   * @param memberProfileFacade 프로필 이미지 등록 서비스
+   * @param memberProfileFacade 프로필 이미지 변경 및 기존 회원 탈퇴 처리 Facade
    * @param memberProfileService 회원 프로필 변경 서비스
    * @param memberCourseQueryService 회원 작성 코스 조회 서비스
    * @param memberWithdrawalService 회원 탈퇴 본인 확인 및 소셜 연결 해제 서비스

@@ -27,7 +27,13 @@ import org.springframework.web.reactive.function.client.WebClient;
 import org.springframework.web.reactive.function.client.WebClientException;
 import reactor.core.publisher.Mono;
 
-/** Google OAuth 인가 코드 교환과 ID Token 검증을 담당합니다. */
+/**
+ * Google OAuth 인가 코드 교환, ID Token 검증 및 OAuth 권한 철회를 담당합니다.
+ *
+ * <p>일반 로그인에서는 검증된 Google 계정 정보만 반환합니다. 회원 탈퇴에서는 검증된 계정 정보와 Access Token을 함께 반환하여 권한 철회에 사용합니다.
+ *
+ * <p>소셜 Access Token은 DB나 Redis에 저장하지 않습니다.
+ */
 public class GoogleOAuthClient {
 
   private static final String TOKEN_URL = "https://oauth2.googleapis.com/token";

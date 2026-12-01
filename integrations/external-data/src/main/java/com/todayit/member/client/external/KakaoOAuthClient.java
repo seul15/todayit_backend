@@ -18,7 +18,13 @@ import org.springframework.web.reactive.function.client.WebClient;
 import org.springframework.web.reactive.function.client.WebClientException;
 import reactor.core.publisher.Mono;
 
-/** Kakao OAuth 인가 코드 교환과 사용자 정보 조회를 담당합니다. */
+/**
+ * Kakao OAuth 인가 코드 교환, 사용자 정보 조회 및 계정 연결 해제를 담당합니다.
+ *
+ * <p>일반 로그인에서는 기존 인가 코드 교환과 사용자 정보 조회를 수행합니다.
+ *
+ * <p>회원 탈퇴에서는 새로 발급받은 Kakao Access Token으로 사용자 정보를 확인한 후 연결 해제 API를 호출합니다.
+ */
 public class KakaoOAuthClient {
 
   private static final String TOKEN_URL = "https://kauth.kakao.com/oauth/token";

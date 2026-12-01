@@ -327,6 +327,80 @@ class MemberWithdrawalServiceTest {
         memberLoginService, googleOAuthClient, kakaoOAuthClient, memberProfileFacade);
   }
 
+  @Test
+  @DisplayName("LOCAL 인증 결과가 현재 회원과 다르면 탈퇴를 거부한다")
+  void rejectsDifferentLocalMember() {
+    // Given
+    givenActiveMember(MemberProvider.LOCAL);
+
+    when(member.getId()).thenReturn(MEMBER_ID);
+    when(member.getEmail()).thenReturn("user@test.com");
+
+    when(memberLoginService.login(new LoginCommand("user@test.com", "password123!")))
+        .thenReturn(new MemberLoginResult("other-member", "다른회원", false, List.of("USER")));
+
+    // When
+    BusinessException exception =
+        assertThrows(
+            BusinessException.class,
+            () ->
+                service.withdraw(
+                    MEMBER_ID, new MemberWithdrawalCommand("password123!", null, null)));
+
+    // Then
+    assertEquals(MemberErrorCode.WITHDRAWAL_ACCOUNT_MISMATCH, exception.getErrorCode());
+    verifyNoInteractions(memberProfileFacade);
+  }
+
+  @Test
+  @DisplayName("Kakao 연결 해제 응답 ID가 현재 회원과 다르면 자체 탈퇴를 거부한다")
+  void rejectsDifferentKakaoUnlinkResult() {
+    // Given
+    givenActiveMember(MemberProvider.KAKAO);
+
+    when(member.getProviderUserId()).thenReturn("123456789");
+    when(kakaoOAuthClient.exchangeCode("code", REDIRECT_URI)).thenReturn("kakao-access");
+    when(kakaoOAuthClient.getUserInfo("kakao-access"))
+        .thenReturn(new KakaoIdentity("123456789", null, false));
+    when(kakaoOAuthClient.unlink("kakao-access")).thenReturn("987654321");
+
+    // When
+    BusinessException exception =
+        assertThrows(
+            BusinessException.class,
+            () ->
+                service.withdraw(
+                    MEMBER_ID, new MemberWithdrawalCommand(null, "code", REDIRECT_URI)));
+
+    // Then
+    assertEquals(MemberErrorCode.KAKAO_UNLINK_FAILED, exception.getErrorCode());
+    verifyNoInteractions(memberProfileFacade);
+  }
+
+  @Test
+  @DisplayName("소셜 연결 해제 후 자체 탈퇴가 실패하면 예외를 전파한다")
+  void propagatesFailureAfterSocialUnlink() {
+    // Given
+    givenActiveMember(MemberProvider.KAKAO);
+
+    when(member.getProviderUserId()).thenReturn("123456789");
+    when(kakaoOAuthClient.exchangeCode("code", REDIRECT_URI)).thenReturn("kakao-access");
+    when(kakaoOAuthClient.getUserInfo("kakao-access"))
+        .thenReturn(new KakaoIdentity("123456789", null, false));
+    when(kakaoOAuthClient.unlink("kakao-access")).thenReturn("123456789");
+
+    doThrow(new IllegalStateException("DB 처리 실패")).when(memberProfileFacade).withdraw(MEMBER_ID);
+
+    // When
+    assertThrows(
+        IllegalStateException.class,
+        () -> service.withdraw(MEMBER_ID, new MemberWithdrawalCommand(null, "code", REDIRECT_URI)));
+
+    // Then
+    verify(kakaoOAuthClient).unlink("kakao-access");
+    verify(memberProfileFacade).withdraw(MEMBER_ID);
+  }
+
   private void givenActiveMember(MemberProvider provider) {
     when(memberRepository.findById(MEMBER_ID)).thenReturn(Optional.of(member));
     when(member.isActive()).thenReturn(true);

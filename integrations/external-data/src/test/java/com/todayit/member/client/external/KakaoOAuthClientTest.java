@@ -339,10 +339,28 @@ class KakaoOAuthClientTest {
   }
 
   @Test
-  @DisplayName("Kakao 연결 해제 성공 시 해제된 사용자 ID를 반환한다")
+  @DisplayName("Kakao 연결 해제는 올바른 API와 Bearer Token을 사용한다")
   void unlinksKakaoAccount() {
     // Given
-    KakaoOAuthClient client = createClient(HttpStatus.OK, "{\"id\":123456789}");
+    WebClient.Builder builder =
+        WebClient.builder()
+            .exchangeFunction(
+                request -> {
+                  assertEquals(HttpMethod.POST, request.method());
+                  assertEquals("https://kapi.kakao.com/v1/user/unlink", request.url().toString());
+                  assertEquals(
+                      "Bearer kakao-access-token",
+                      request.headers().getFirst(HttpHeaders.AUTHORIZATION));
+
+                  return Mono.just(
+                      ClientResponse.create(HttpStatus.OK)
+                          .header("Content-Type", "application/json")
+                          .body("{\"id\":123456789}")
+                          .build());
+                });
+
+    KakaoOAuthClient client =
+        new KakaoOAuthClient(builder, "test-rest-api-key", "test-secret", REDIRECT_URI);
 
     // When
     String userId = client.unlink("kakao-access-token");
