@@ -370,9 +370,9 @@ public class GoogleOAuthClient {
         .bodyValue(form)
         .retrieve()
 
-        // 유효하지 않은 토큰, 요청 제한, 서버 장애 모두 철회 실패로 처리
+        // Google 권한 철회는 HTTP 200 응답을 받은 경우에만 성공으로 처리
         .onStatus(
-            HttpStatusCode::isError,
+            status -> status.value() != HttpStatus.OK.value(),
             response -> Mono.error(new GoogleOAuthException(Reason.PROVIDER_UNAVAILABLE)))
         .toBodilessEntity()
         .timeout(REQUEST_TIMEOUT)

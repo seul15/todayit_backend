@@ -158,16 +158,15 @@ public class MemberWithdrawalService {
       String unlinkedUserId = kakaoOAuthClient.unlink(accessToken);
 
       if (!member.getProviderUserId().equals(unlinkedUserId)) {
+        LOG.error("카카오 연결 해제 응답의 회원 식별자 불일치. memberId={}", member.getId());
+
         throw new BusinessException(MemberErrorCode.KAKAO_UNLINK_FAILED);
       }
     } catch (KakaoOAuthException exception) {
       // 타임아웃 등에서는 카카오 측 연결 해제 여부가 불확실할 수 있습니다.
       // Access Token 등 인증 정보는 로그에 기록하지 않습니다.
       LOG.error(
-          "카카오 연결 해제 결과 확인 필요. memberId={}, reason={}",
-          member.getId(),
-          exception.getReason(),
-          exception);
+          "카카오 연결 해제 결과 확인 필요. memberId={}, reason={}", member.getId(), exception.getReason());
 
       throw new BusinessException(MemberErrorCode.KAKAO_UNLINK_FAILED);
     }
@@ -208,11 +207,7 @@ public class MemberWithdrawalService {
     } catch (GoogleOAuthException exception) {
       // 응답을 받지 못한 경우 Google 측 권한 철회 여부를 확인해야 합니다.
       // Google Access Token은 로그에 기록하지 않습니다.
-      LOG.error(
-          "구글 권한 철회 결과 확인 필요. memberId={}, reason={}",
-          member.getId(),
-          exception.getReason(),
-          exception);
+      LOG.error("구글 권한 철회 결과 확인 필요. memberId={}, reason={}", member.getId(), exception.getReason());
 
       throw new BusinessException(MemberErrorCode.GOOGLE_REVOKE_FAILED);
     }

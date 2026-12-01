@@ -661,6 +661,9 @@ public interface MemberApiDocs {
                     - authorizationCode와 redirectUri는 전달하지 않습니다.
                     - 기존 LOCAL 로그인 비밀번호 검증, 실패 횟수 및 잠금 정책을 재사용합니다.
                     - 탈퇴 인증에 성공해도 새로운 로그인 토큰을 발급하지 않습니다.
+                    - 현재 비밀번호는 UTF-8 기준 최대 72바이트입니다.
+                    - 비밀번호가 올바르지 않으면 failureCount와 maxFailureCount를 반환합니다.
+                    - 로그인 실패 횟수는 일반 로그인과 공유하며, 5회 실패하면 계정이 잠깁니다.
 
                     요청 예시:
                     {"password":"CurrentPassword123!"}
@@ -844,7 +847,9 @@ public interface MemberApiDocs {
                                                     {
                                                       "success": false,
                                                       "code": "LOGIN_FAILED",
-                                                      "message": "이메일 또는 비밀번호가 올바르지 않습니다."
+                                                      "message": "이메일 또는 비밀번호가 올바르지 않습니다.",
+                                                      "failureCount": 1,
+                                                      "maxFailureCount": 5
                                                     }
                                                     """),
                   @ExampleObject(
@@ -854,7 +859,9 @@ public interface MemberApiDocs {
                                                     {
                                                       "success": false,
                                                       "code": "LOGIN_LOCKED",
-                                                      "message": "로그인 시도 횟수를 초과했습니다. 비밀번호를 변경해주세요."
+                                                      "message": "로그인 시도 횟수를 초과했습니다. 비밀번호를 변경해주세요.",
+                                                      "failureCount": 5,
+                                                      "maxFailureCount": 5
                                                     }
                                                     """),
                   @ExampleObject(
@@ -886,7 +893,47 @@ public interface MemberApiDocs {
                                                       "code": "WITHDRAWAL_ACCOUNT_MISMATCH",
                                                       "message": "현재 로그인한 회원과 재인증한 계정이 일치하지 않습니다."
                                                     }
-                                                    """)
+                                                    """),
+                  @ExampleObject(
+                      name = "LOCAL 회원에게 소셜 인증 정보 전달",
+                      value =
+                          """
+                                        {
+                                          "success": false,
+                                          "code": "INVALID_REQUEST",
+                                          "message": "LOCAL 회원은 현재 비밀번호를 입력해 주세요."
+                                        }
+                                        """),
+                  @ExampleObject(
+                      name = "소셜 회원에게 비밀번호 전달",
+                      value =
+                          """
+                                        {
+                                          "success": false,
+                                          "code": "INVALID_REQUEST",
+                                          "message": "소셜 회원은 인가 코드와 Redirect URI를 전달해 주세요."
+                                        }
+                                        """),
+                  @ExampleObject(
+                      name = "비밀번호 최대 바이트 초과",
+                      value =
+                          """
+                                        {
+                                          "success": false,
+                                          "code": "INVALID_REQUEST",
+                                          "message": "비밀번호는 UTF-8 기준 72바이트 이하로 입력해 주세요."
+                                        }
+                                        """),
+                  @ExampleObject(
+                      name = "요청 본문 누락 또는 JSON 형식 오류",
+                      value =
+                          """
+                                        {
+                                          "success": false,
+                                          "code": "INVALID_REQUEST",
+                                          "message": "요청값이 올바르지 않습니다."
+                                        }
+                                        """)
                 })),
     @ApiResponse(
         responseCode = "404",

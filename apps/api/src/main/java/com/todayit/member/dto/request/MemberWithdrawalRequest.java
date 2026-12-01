@@ -3,6 +3,7 @@ package com.todayit.member.dto.request;
 import com.todayit.common.exception.InvalidRequestException;
 import com.todayit.member.service.command.MemberWithdrawalCommand;
 import io.swagger.v3.oas.annotations.media.Schema;
+import java.nio.charset.StandardCharsets;
 
 /**
  * 회원 탈퇴 전 본인 확인에 필요한 정보를 전달합니다.
@@ -18,8 +19,10 @@ import io.swagger.v3.oas.annotations.media.Schema;
 @Schema(description = "회원 탈퇴 본인 확인 요청. 가입 방식에 따라 필요한 필드만 전달합니다.")
 public record MemberWithdrawalRequest(
     @Schema(
-            description = "LOCAL 회원만 입력합니다. 현재 계정의 비밀번호이며, 소셜 회원은 전달하지 않습니다.",
-            example = "CurrentPassword123!")
+            description = "LOCAL 회원의 현재 비밀번호입니다. UTF-8 기준 최대 72바이트이며, 소셜 회원은 전달하지 않습니다.",
+            example = "CurrentPassword123!",
+            format = "password",
+            accessMode = Schema.AccessMode.WRITE_ONLY)
         String password,
     @Schema(
             description = "GOOGLE·KAKAO 회원만 입력합니다. 탈퇴용 OAuth 인증 과정에서 새로 발급받은 인가 코드입니다.",
@@ -64,6 +67,11 @@ public record MemberWithdrawalRequest(
       if (password.isBlank()) {
         throw new InvalidRequestException("현재 비밀번호는 필수입니다.");
       }
+
+      if (password.getBytes(StandardCharsets.UTF_8).length > 72) {
+        throw new InvalidRequestException("비밀번호는 UTF-8 기준 72바이트 이하로 입력해 주세요.");
+      }
+
       return;
     }
 

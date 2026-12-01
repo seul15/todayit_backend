@@ -243,9 +243,9 @@ public class KakaoOAuthClient {
                         || status.is5xxServerError(),
                 result -> Mono.error(new KakaoOAuthException(Reason.PROVIDER_UNAVAILABLE)))
 
-            // 그 밖의 연결 해제 요청 거부
+            // 정상 응답 상태가 아니면 연결 해제 성공으로 판단하지 않음
             .onStatus(
-                HttpStatusCode::is4xxClientError,
+                status -> status.value() != HttpStatus.OK.value(),
                 result -> Mono.error(new KakaoOAuthException(Reason.PROVIDER_REQUEST_REJECTED)))
             .bodyToMono(new ParameterizedTypeReference<Map<String, Object>>() {})
             .timeout(REQUEST_TIMEOUT)
