@@ -201,10 +201,10 @@ class AuthControllerTest {
                 .contentType(MediaType.APPLICATION_JSON)
                 .content(
                     """
-                                    {
-                                      "refreshToken": "refresh-token"
-                                    }
-                                    """));
+                                                    {
+                                                      "refreshToken": "refresh-token"
+                                                    }
+                                                    """));
 
     // Then
     response.andExpect(status().isNoContent());
@@ -252,10 +252,10 @@ class AuthControllerTest {
                 .contentType(MediaType.APPLICATION_JSON)
                 .content(
                     """
-                                    {
-                                      "refreshToken": ""
-                                    }
-                                    """));
+                                                    {
+                                                      "refreshToken": ""
+                                                    }
+                                                    """));
 
     // Then
     response
@@ -459,10 +459,10 @@ class AuthControllerTest {
                 .contentType(MediaType.APPLICATION_JSON)
                 .content(
                     """
-                                    {
-                                      "refreshToken": "refresh-token"
-                                    }
-                                    """));
+                                                    {
+                                                      "refreshToken": "refresh-token"
+                                                    }
+                                                    """));
 
     // Then
     response
@@ -485,10 +485,10 @@ class AuthControllerTest {
                 .contentType(MediaType.APPLICATION_JSON)
                 .content(
                     """
-                                    {
-                                      "refreshToken": ""
-                                    }
-                                    """));
+                                                    {
+                                                      "refreshToken": ""
+                                                    }
+                                                    """));
 
     // Then
     response
@@ -638,11 +638,11 @@ class AuthControllerTest {
                 .contentType(MediaType.APPLICATION_JSON)
                 .content(
                     """
-                                    {
-                                      "authorizationCode": "google-code",
-                                      "redirectUri": "http://localhost:3000/oauth/google/callback"
-                                    }
-                                    """));
+                                                    {
+                                                      "authorizationCode": "google-code",
+                                                      "redirectUri": "http://localhost:3000/oauth/google/callback"
+                                                    }
+                                                    """));
 
     // Then
     response
@@ -680,11 +680,11 @@ class AuthControllerTest {
                 .contentType(MediaType.APPLICATION_JSON)
                 .content(
                     """
-                                    {
-                                      "authorizationCode": "google-code",
-                                      "redirectUri": "http://localhost:3000/oauth/google/callback"
-                                    }
-                                    """));
+                                                    {
+                                                      "authorizationCode": "google-code",
+                                                      "redirectUri": "http://localhost:3000/oauth/google/callback"
+                                                    }
+                                                    """));
 
     // Then
     response
@@ -713,11 +713,11 @@ class AuthControllerTest {
                 .contentType(MediaType.APPLICATION_JSON)
                 .content(
                     """
-                                    {
-                                      "authorizationCode": "",
-                                      "redirectUri": "http://localhost:3000/oauth/google/callback"
-                                    }
-                                    """));
+                                                    {
+                                                      "authorizationCode": "",
+                                                      "redirectUri": "http://localhost:3000/oauth/google/callback"
+                                                    }
+                                                    """));
 
     // Then
     response
@@ -789,11 +789,11 @@ class AuthControllerTest {
                 .contentType(MediaType.APPLICATION_JSON)
                 .content(
                     """
-                                    {
-                                      "authorizationCode": "kakao-code",
-                                      "redirectUri": "http://localhost:3000/oauth/kakao/callback"
-                                    }
-                                    """));
+                                                    {
+                                                      "authorizationCode": "kakao-code",
+                                                      "redirectUri": "http://localhost:3000/oauth/kakao/callback"
+                                                    }
+                                                    """));
 
     // Then
     response
@@ -828,11 +828,11 @@ class AuthControllerTest {
                 .contentType(MediaType.APPLICATION_JSON)
                 .content(
                     """
-                                    {
-                                      "authorizationCode": "kakao-code",
-                                      "redirectUri": "http://localhost:3000/oauth/kakao/callback"
-                                    }
-                                    """));
+                                                    {
+                                                      "authorizationCode": "kakao-code",
+                                                      "redirectUri": "http://localhost:3000/oauth/kakao/callback"
+                                                    }
+                                                    """));
 
     // Then
     response
@@ -860,11 +860,11 @@ class AuthControllerTest {
                 .contentType(MediaType.APPLICATION_JSON)
                 .content(
                     """
-                                    {
-                                      "authorizationCode": "",
-                                      "redirectUri": "http://localhost:3000/oauth/kakao/callback"
-                                    }
-                                    """));
+                                                    {
+                                                      "authorizationCode": "",
+                                                      "redirectUri": "http://localhost:3000/oauth/kakao/callback"
+                                                    }
+                                                    """));
 
     // Then
     response
@@ -892,11 +892,11 @@ class AuthControllerTest {
                 .contentType(MediaType.APPLICATION_JSON)
                 .content(
                     """
-                                    {
-                                      "authorizationCode": "invalid-code",
-                                      "redirectUri": "http://localhost:3000/oauth/kakao/callback"
-                                    }
-                                    """));
+                                                    {
+                                                      "authorizationCode": "invalid-code",
+                                                      "redirectUri": "http://localhost:3000/oauth/kakao/callback"
+                                                    }
+                                                    """));
 
     // Then
     response
@@ -922,11 +922,11 @@ class AuthControllerTest {
                 .contentType(MediaType.APPLICATION_JSON)
                 .content(
                     """
-                                    {
-                                      "authorizationCode": "kakao-code",
-                                      "redirectUri": "http://localhost:3000/oauth/kakao/callback"
-                                    }
-                                    """));
+                                                    {
+                                                      "authorizationCode": "kakao-code",
+                                                      "redirectUri": "http://localhost:3000/oauth/kakao/callback"
+                                                    }
+                                                    """));
 
     // Then
     response
@@ -973,8 +973,7 @@ class AuthControllerTest {
         new EmailVerificationConfirmRequest(
             "test@test.com", "123456", EmailVerificationPurpose.PASSWORD_RESET);
 
-    when(emailVerificationService.confirmCode(
-            "test@test.com", EmailVerificationPurpose.PASSWORD_RESET, "123456"))
+    when(passwordResetService.confirmVerificationCode("test@test.com", "123456"))
         .thenReturn(EmailVerificationConfirmResult.verified("reset-token"));
 
     when(emailVerificationService.getVerificationTokenExpirationSeconds()).thenReturn(1800L);
@@ -988,6 +987,9 @@ class AuthControllerTest {
         .andExpect(jsonPath("$.data.resetToken").value("reset-token"))
         .andExpect(jsonPath("$.data.verificationToken").doesNotExist())
         .andExpect(jsonPath("$.data.expiresIn").value(1800));
+
+    verify(passwordResetService).confirmVerificationCode("test@test.com", "123456");
+    verify(emailVerificationService, never()).confirmCode(any(), any(), any());
   }
 
   @Test

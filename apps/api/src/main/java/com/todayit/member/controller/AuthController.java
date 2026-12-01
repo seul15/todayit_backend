@@ -279,9 +279,13 @@ public class AuthController implements AuthApiDocs {
 
     request.validate();
 
+    // 비밀번호 재설정은 현재 회원과 인증번호의 발급 대상을 함께 검증합니다.
     EmailVerificationConfirmResult result =
-        emailVerificationService.confirmCode(
-            request.email(), request.purpose(), request.verificationCode());
+        request.purpose() == EmailVerificationPurpose.PASSWORD_RESET
+            ? passwordResetService.confirmVerificationCode(
+                request.email(), request.verificationCode())
+            : emailVerificationService.confirmCode(
+                request.email(), request.purpose(), request.verificationCode());
 
     // 최대 실패 횟수 도달 시 Service에서 새 인증번호를 재발급한 상태
     if (!result.verified()) {

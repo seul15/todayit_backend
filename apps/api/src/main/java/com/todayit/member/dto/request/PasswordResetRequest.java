@@ -13,7 +13,9 @@ import io.swagger.v3.oas.annotations.media.Schema;
 public record PasswordResetRequest(
     @Schema(
             description =
-                "PASSWORD_RESET 이메일 인증 완료 후 발급되는 토큰입니다. " + "유효시간은 30분이며 한 번만 사용할 수 있습니다.",
+                "PASSWORD_RESET 이메일 인증 완료 후 발급되는 토큰입니다. "
+                    + "인증을 완료한 회원 식별자에 연결되며 유효시간은 30분입니다. "
+                    + "한 번만 사용할 수 있으며 탈퇴 전 발급된 토큰은 재가입한 회원에게 사용할 수 없습니다.",
             example = "example-reset-token",
             requiredMode = Schema.RequiredMode.REQUIRED)
         String resetToken,

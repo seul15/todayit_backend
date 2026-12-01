@@ -2,6 +2,7 @@ package com.todayit.member.service;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.never;
@@ -14,10 +15,12 @@ import com.todayit.member.entity.BlocklistMatchType;
 import com.todayit.member.entity.EmailVerificationPurpose;
 import com.todayit.member.entity.Member;
 import com.todayit.member.entity.MemberProvider;
+import com.todayit.member.exception.EmailVerificationCodeExpiredException;
 import com.todayit.member.exception.InvalidEmailVerificationTokenException;
 import com.todayit.member.exception.MemberErrorCode;
 import com.todayit.member.repository.MemberRepository;
 import com.todayit.member.repository.PasswordBlocklistRepository;
+import com.todayit.member.service.model.EmailVerificationConfirmResult;
 import java.time.LocalDateTime;
 import java.util.Optional;
 import org.junit.jupiter.api.BeforeEach;
@@ -33,6 +36,7 @@ class PasswordResetServiceTest {
 
   private static final String EMAIL = "test@test.com";
   private static final String RESET_TOKEN = "reset-token";
+  private static final String PREVIOUS_MEMBER_ID = "previous-member";
   private static final String NEW_PASSWORD = "NewPassword123!";
 
   @Mock private MemberRepository memberRepository;
@@ -60,10 +64,10 @@ class PasswordResetServiceTest {
     // Given
     Member member = Member.createLocal(EMAIL, "old-password-hash", "테스트");
 
-    when(emailVerificationService.findPasswordResetEmail(RESET_TOKEN)).thenReturn(EMAIL);
+    when(emailVerificationService.findPasswordResetMemberId(RESET_TOKEN))
+        .thenReturn(member.getId());
 
-    when(memberRepository.findByEmailAndProviderForUpdate(EMAIL, MemberProvider.LOCAL))
-        .thenReturn(Optional.of(member));
+    when(memberRepository.findByIdForUpdate(member.getId())).thenReturn(Optional.of(member));
 
     when(passwordEncoder.encode(NEW_PASSWORD)).thenReturn("new-password-hash");
 
@@ -75,7 +79,7 @@ class PasswordResetServiceTest {
     passwordResetService.resetPassword(RESET_TOKEN, NEW_PASSWORD);
 
     // Then
-    verify(emailVerificationService).consumePasswordResetToken(EMAIL, RESET_TOKEN);
+    verify(emailVerificationService).consumePasswordResetToken(member.getId(), RESET_TOKEN);
 
     verify(memberRepository)
         .updatePassword(eq(member.getId()), eq("new-password-hash"), any(LocalDateTime.class));
@@ -89,10 +93,10 @@ class PasswordResetServiceTest {
     // Given
     Member member = Member.createLocal(EMAIL, "old-password-hash", "테스트");
 
-    when(emailVerificationService.findPasswordResetEmail(RESET_TOKEN)).thenReturn(EMAIL);
+    when(emailVerificationService.findPasswordResetMemberId(RESET_TOKEN))
+        .thenReturn(member.getId());
 
-    when(memberRepository.findByEmailAndProviderForUpdate(EMAIL, MemberProvider.LOCAL))
-        .thenReturn(Optional.of(member));
+    when(memberRepository.findByIdForUpdate(member.getId())).thenReturn(Optional.of(member));
 
     when(passwordEncoder.matches(NEW_PASSWORD, member.getPassword())).thenReturn(true);
 
@@ -105,7 +109,8 @@ class PasswordResetServiceTest {
     // Then
     assertEquals("기존 비밀번호와 다른 비밀번호를 입력해 주세요.", exception.getMessage());
 
-    verify(emailVerificationService, never()).consumePasswordResetToken(EMAIL, RESET_TOKEN);
+    verify(emailVerificationService, never())
+        .consumePasswordResetToken(member.getId(), RESET_TOKEN);
 
     verify(loginAttemptService, never()).resetFailures(EMAIL);
   }
@@ -114,7 +119,7 @@ class PasswordResetServiceTest {
   @DisplayName("만료되거나 유효하지 않은 토큰은 거부한다")
   void rejectsInvalidResetToken() {
     // Given
-    when(emailVerificationService.findPasswordResetEmail(RESET_TOKEN))
+    when(emailVerificationService.findPasswordResetMemberId(RESET_TOKEN))
         .thenThrow(new InvalidEmailVerificationTokenException());
 
     // When
@@ -130,13 +135,13 @@ class PasswordResetServiceTest {
   }
 
   @Test
-  @DisplayName("탈퇴한 LOCAL 회원은 비밀번호를 재설정할 수 없다")
-  void rejectsInactiveMember() {
+  @DisplayName("이전 회원 ID가 존재하지 않으면 비밀번호를 재설정할 수 없다")
+  void rejectsMissingResetMember() {
     // Given
-    when(emailVerificationService.findPasswordResetEmail(RESET_TOKEN)).thenReturn(EMAIL);
+    when(emailVerificationService.findPasswordResetMemberId(RESET_TOKEN))
+        .thenReturn(PREVIOUS_MEMBER_ID);
 
-    when(memberRepository.findByEmailAndProviderForUpdate(EMAIL, MemberProvider.LOCAL))
-        .thenReturn(Optional.empty());
+    when(memberRepository.findByIdForUpdate(PREVIOUS_MEMBER_ID)).thenReturn(Optional.empty());
 
     // When
     assertThrows(
@@ -144,7 +149,8 @@ class PasswordResetServiceTest {
         () -> passwordResetService.resetPassword(RESET_TOKEN, NEW_PASSWORD));
 
     // Then
-    verify(emailVerificationService, never()).consumePasswordResetToken(EMAIL, RESET_TOKEN);
+    verify(emailVerificationService, never())
+        .consumePasswordResetToken(PREVIOUS_MEMBER_ID, RESET_TOKEN);
   }
 
   @Test
@@ -161,21 +167,24 @@ class PasswordResetServiceTest {
         () -> passwordResetService.resetPassword(RESET_TOKEN, NEW_PASSWORD));
 
     // Then
-    verify(emailVerificationService, never()).findPasswordResetEmail(RESET_TOKEN);
+    verify(emailVerificationService, never()).findPasswordResetMemberId(RESET_TOKEN);
   }
 
   @Test
   @DisplayName("활성 LOCAL 회원에게만 인증번호를 발송한다")
   void sendsVerificationForActiveLocalMember() {
     // Given
-    when(memberRepository.existsByEmailAndProviderAndActiveTrue(EMAIL, MemberProvider.LOCAL))
-        .thenReturn(true);
+    Member member = Member.createLocal(EMAIL, "password-hash", "테스트");
+
+    when(memberRepository.findByEmailAndProvider(EMAIL, MemberProvider.LOCAL))
+        .thenReturn(Optional.of(member));
 
     // When
     passwordResetService.requestVerificationCode(EMAIL);
 
     // Then
-    verify(emailVerificationService).issueCode(EMAIL, EmailVerificationPurpose.PASSWORD_RESET);
+    verify(emailVerificationService)
+        .issueCode(EMAIL, EmailVerificationPurpose.PASSWORD_RESET, member.getId());
   }
 
   @Test
@@ -188,6 +197,42 @@ class PasswordResetServiceTest {
     verify(emailVerificationService).recordSkippedPasswordResetRequest(EMAIL);
 
     verify(emailVerificationService, never())
-        .issueCode(EMAIL, EmailVerificationPurpose.PASSWORD_RESET);
+        .issueCode(eq(EMAIL), eq(EmailVerificationPurpose.PASSWORD_RESET), any());
+  }
+
+  @Test
+  @DisplayName("비밀번호 재설정 인증번호 확인은 현재 활성 LOCAL 회원의 식별자를 전달한다")
+  void confirmsCodeForActiveLocalMember() {
+    // Given
+    Member member = Member.createLocal(EMAIL, "password-hash", "테스트");
+
+    when(memberRepository.findByEmailAndProvider(EMAIL, MemberProvider.LOCAL))
+        .thenReturn(Optional.of(member));
+    when(emailVerificationService.confirmCode(
+            EMAIL, EmailVerificationPurpose.PASSWORD_RESET, "123456", member.getId()))
+        .thenReturn(EmailVerificationConfirmResult.verified(RESET_TOKEN));
+
+    // When
+    EmailVerificationConfirmResult result =
+        passwordResetService.confirmVerificationCode(EMAIL, "123456");
+
+    // Then
+    assertTrue(result.verified());
+    assertEquals(RESET_TOKEN, result.verificationToken());
+  }
+
+  @Test
+  @DisplayName("비밀번호 재설정 대상 회원이 없으면 인증번호 확인을 거부한다")
+  void rejectsVerificationForUnknownMember() {
+    // Given
+    when(memberRepository.findByEmailAndProvider(EMAIL, MemberProvider.LOCAL))
+        .thenReturn(Optional.empty());
+
+    // When & Then
+    assertThrows(
+        EmailVerificationCodeExpiredException.class,
+        () -> passwordResetService.confirmVerificationCode(EMAIL, "123456"));
+
+    verify(emailVerificationService, never()).confirmCode(any(), any(), any(), any());
   }
 }

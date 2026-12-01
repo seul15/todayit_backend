@@ -21,7 +21,8 @@ public record EmailVerificationConfirmResponse(
     @Schema(
             description =
                 "PASSWORD_RESET 인증에 성공한 경우에만 반환하는 비밀번호 재설정 토큰입니다. "
-                    + "유효시간은 30분이며 한 번만 사용할 수 있습니다.",
+                    + "인증을 완료한 회원 식별자에 연결되며 유효시간은 30분입니다. "
+                    + "동일 회원에게 새 토큰이 발급되면 기존 토큰은 무효화됩니다.",
             example = "example-reset-token")
         String resetToken,
     @Schema(description = "인증 완료 토큰의 유효시간(초)입니다.", example = "1800") long expiresIn) {

@@ -667,6 +667,7 @@ public interface AuthApiDocs {
           "SIGNUP 또는 PASSWORD_RESET 목적으로 6자리 인증번호를 발송합니다. "
               + "인증번호는 30분 동안 유효하며 재발송은 1분 후 가능합니다. "
               + "비밀번호 재설정은 활성 LOCAL 회원에게만 메일을 발송하며, "
+              + "발급 당시 회원 식별자를 인증번호에 연결합니다. "
               + "대상 회원이 아닌 경우에도 동일한 성공 응답을 반환합니다. "
               + "재발송 성공 후 기존 인증번호를 교체하며 발송 실패 시 기존 유효 번호를 유지합니다. "
               + "단, 인증번호 3회 오입력으로 무효화된 번호는 복구하지 않습니다.")
@@ -781,7 +782,10 @@ public interface AuthApiDocs {
           "인증번호 확인 성공 시 SIGNUP은 verificationToken, "
               + "PASSWORD_RESET은 resetToken을 발급합니다. "
               + "토큰은 30분 동안 유효하며 목적이 다른 API에 사용할 수 없습니다. "
-              + "인증번호를 3회 잘못 입력하면 새 인증번호가 재발급됩니다.")
+              + "PASSWORD_RESET은 현재 활성 LOCAL 회원과 인증번호 발급 당시의 회원이 일치해야 합니다. "
+              + "탈퇴한 회원에게 발급된 인증번호는 동일 이메일로 재가입한 회원에게 사용할 수 없습니다. "
+              + "재설정 대상 회원이 없거나 발급 대상이 일치하지 않으면 인증번호 만료 오류를 반환합니다. "
+              + "인증번호를 3회 잘못 입력하면 새 인증번호가 재발급되며 기존 재설정 대상 회원을 유지합니다.")
   @ApiResponses({
     @ApiResponse(
         responseCode = "200",
@@ -848,9 +852,9 @@ public interface AuthApiDocs {
                       value =
                           "{\"success\":false,\"code\":\"EMAIL_VERIFICATION_CODE_INVALID\",\"message\":\"인증번호가 올바르지 않습니다.\",\"failureCount\":1,\"maxFailureCount\":3}"),
                   @ExampleObject(
-                      name = "3회 실패 및 재발급",
+                      name = "인증번호 만료 또는 재설정 대상 회원 불일치",
                       value =
-                          "{\"success\":false,\"code\":\"EMAIL_VERIFICATION_CODE_INVALID\",\"message\":\"인증번호가 올바르지 않습니다.\",\"failureCount\":3,\"maxFailureCount\":3}"),
+                          "{\"success\":false,\"code\":\"EMAIL_VERIFICATION_CODE_EXPIRED\",\"message\":\"인증번호가 만료되었거나 존재하지 않습니다.\"}"),
                   @ExampleObject(
                       name = "인증번호 만료",
                       value =
@@ -895,30 +899,33 @@ public interface AuthApiDocs {
       summary = "비밀번호 재설정",
       description =
           """
-                  이메일 인증을 완료한 LOCAL 회원의 비밀번호를 재설정합니다.
+                          이메일 인증을 완료한 LOCAL 회원의 비밀번호를 재설정합니다.
 
-                  인증 및 권한
-                  - 로그인 없이 호출할 수 있습니다.
-                  - PASSWORD_RESET 목적으로 발급한 resetToken이 필요합니다.
-                  - resetToken은 30분 동안 유효하며 한 번만 사용할 수 있습니다.
-                  - 새 토큰이 발급되면 기존 resetToken은 사용할 수 없습니다.
-                  - 회원가입용 verificationToken은 사용할 수 없습니다.
-                  - 탈퇴했거나 비활성 상태인 회원은 재설정할 수 없습니다.
+                          인증 및 권한
+                          - 로그인 없이 호출할 수 있습니다.
+                          - PASSWORD_RESET 목적으로 발급한 resetToken이 필요합니다.
+                          - resetToken은 인증을 완료한 회원 식별자에 연결됩니다.
+                          - resetToken은 30분 동안 유효하며 한 번만 사용할 수 있습니다.
+                          - 동일 회원에게 새 토큰이 발급되면 기존 resetToken은 사용할 수 없습니다.
+                          - 회원가입용 verificationToken은 사용할 수 없습니다.
+                          - 탈퇴했거나 비활성 상태인 회원은 재설정할 수 없습니다.
+                          - 동일 이메일로 재가입하더라도 이전 회원의 resetToken은 사용할 수 없습니다.
+                          - 재설정 토큰이 만료되었거나 유효하지 않으면 이메일 인증을 다시 진행해야 합니다.
 
-                  새 비밀번호 규칙
-                  - 10자 이상 72자 이하입니다.
-                  - UTF-8 기준 최대 72바이트입니다.
-                  - 영문, 숫자, 특수문자를 각각 1개 이상 포함해야 합니다.
-                  - 금칙 비밀번호는 사용할 수 없습니다.
-                  - 기존 비밀번호와 동일한 값은 사용할 수 없습니다.
+                          새 비밀번호 규칙
+                          - 10자 이상 72자 이하입니다.
+                          - UTF-8 기준 최대 72바이트입니다.
+                          - 영문, 숫자, 특수문자를 각각 1개 이상 포함해야 합니다.
+                          - 금칙 비밀번호는 사용할 수 없습니다.
+                          - 기존 비밀번호와 동일한 값은 사용할 수 없습니다.
 
-                  재설정 완료
-                  - 기존 BCrypt 방식으로 비밀번호를 저장합니다.
-                  - 로그인 실패 횟수를 초기화해 로그인 잠금을 해제합니다.
-                  - 기존 로그인 세션은 유지합니다.
-                  - 자동 로그인하거나 새로운 Access Token을 발급하지 않습니다.
-                  - 성공하면 HTTP 204를 반환합니다.
-                  """)
+                          재설정 완료
+                          - 기존 BCrypt 방식으로 비밀번호를 저장합니다.
+                          - 로그인 실패 횟수를 초기화해 로그인 잠금을 해제합니다.
+                          - 기존 로그인 세션은 유지합니다.
+                          - 자동 로그인하거나 새로운 Access Token을 발급하지 않습니다.
+                          - 성공하면 HTTP 204를 반환합니다.
+                          """)
   @ApiResponses({
     @ApiResponse(responseCode = "204", description = "비밀번호 재설정 성공"),
     @ApiResponse(
@@ -1014,7 +1021,9 @@ public interface AuthApiDocs {
   @RequestBody(
       required = true,
       description =
-          "이메일 인증 완료 후 받은 resetToken과 새 비밀번호를 전달합니다. " + "이메일은 요청하지 않으며 토큰에 연결된 이메일을 서버에서 확인합니다.",
+          "이메일 인증 완료 후 받은 resetToken과 새 비밀번호를 전달합니다. "
+              + "이메일이나 회원 식별자는 별도로 전달하지 않으며, "
+              + "서버에서 토큰에 연결된 회원 식별자로 비밀번호 재설정 대상을 확인합니다.",
       content =
           @Content(
               mediaType = MediaType.APPLICATION_JSON_VALUE,
@@ -1024,11 +1033,11 @@ public interface AuthApiDocs {
                       name = "비밀번호 재설정 요청",
                       value =
                           """
-                                  {
-                                    "resetToken": "example-reset-token",
-                                    "newPassword": "NewPassword123!"
-                                  }
-                                  """)))
+                                          {
+                                            "resetToken": "example-reset-token",
+                                            "newPassword": "NewPassword123!"
+                                          }
+                                          """)))
   ResponseEntity<Void> resetPassword(PasswordResetRequest request);
 
   /**

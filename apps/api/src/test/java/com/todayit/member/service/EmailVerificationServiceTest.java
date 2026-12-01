@@ -39,6 +39,8 @@ import org.springframework.data.redis.core.ValueOperations;
 @ExtendWith(MockitoExtension.class)
 public class EmailVerificationServiceTest {
 
+  private static final String MEMBER_ID = "member-1";
+
   @Mock private StringRedisTemplate redisTemplate;
   @Mock private ValueOperations<String, String> valueOperations;
   @Mock private ResendEmailClient resendEmailClient;
@@ -102,7 +104,8 @@ public class EmailVerificationServiceTest {
                     "auth:email-verification:resend:" + suffix,
                     "auth:email-verification:pending:" + suffix)),
             eq(submittedCode),
-            eq("3")))
+            eq("3"),
+            eq(purpose == EmailVerificationPurpose.PASSWORD_RESET ? MEMBER_ID + ":" : "")))
         .thenReturn(result);
   }
 
@@ -225,7 +228,8 @@ public class EmailVerificationServiceTest {
             any(),
             eq(List.of(codeKey, attemptKey, resendKey, pendingKey)),
             eq(verificationCode),
-            eq("3"));
+            eq("3"),
+            eq(""));
 
     verify(valueOperations).set(tokenKey, keySuffix, Duration.ofMinutes(30));
   }
@@ -474,7 +478,7 @@ public class EmailVerificationServiceTest {
     String suffix = "PASSWORD_RESET:" + email;
     String codeKey = "auth:email-verification:code:" + suffix;
 
-    when(valueOperations.get(codeKey)).thenReturn(code);
+    when(valueOperations.get(codeKey)).thenReturn(MEMBER_ID + ":" + code);
 
     // 인증번호 검증 성공
     mockVerificationResult(email, EmailVerificationPurpose.PASSWORD_RESET, code, -1L);
@@ -484,14 +488,15 @@ public class EmailVerificationServiceTest {
             any(),
             any(),
             eq("auth:email-verification:token:"),
-            eq(suffix),
+            eq("PASSWORD_RESET_MEMBER:" + MEMBER_ID),
             eq("1800000"),
             anyString()))
         .thenReturn(1L);
 
     // When
     EmailVerificationConfirmResult result =
-        emailVerificationService.confirmCode(email, EmailVerificationPurpose.PASSWORD_RESET, code);
+        emailVerificationService.confirmCode(
+            email, EmailVerificationPurpose.PASSWORD_RESET, code, MEMBER_ID);
 
     // Then
     assertTrue(result.verified());
@@ -502,10 +507,10 @@ public class EmailVerificationServiceTest {
             any(),
             eq(
                 List.of(
-                    "auth:email-verification:reset-token:" + email,
+                    "auth:email-verification:reset-token:" + MEMBER_ID,
                     "auth:email-verification:token:" + result.verificationToken())),
             eq("auth:email-verification:token:"),
-            eq(suffix),
+            eq("PASSWORD_RESET_MEMBER:" + MEMBER_ID),
             eq("1800000"),
             eq(result.verificationToken()));
   }
@@ -518,27 +523,40 @@ public class EmailVerificationServiceTest {
 
     assertThrows(
         InvalidEmailVerificationTokenException.class,
-        () -> emailVerificationService.findPasswordResetEmail("signup-token"));
+        () -> emailVerificationService.findPasswordResetMemberId("signup-token"));
   }
 
   @Test
   @DisplayName("사용한 resetToken은 재사용할 수 없다")
   void rejectsAlreadyConsumedResetToken() {
-    String email = "test@test.com";
     String token = "reset-token";
 
     List<String> keys =
         List.of(
-            "auth:email-verification:reset-token:" + email,
+            "auth:email-verification:reset-token:" + MEMBER_ID,
             "auth:email-verification:token:" + token);
 
-    when(redisTemplate.execute(any(), eq(keys), eq(token), eq("PASSWORD_RESET:" + email)))
+    when(redisTemplate.execute(
+            any(), eq(keys), eq(token), eq("PASSWORD_RESET_MEMBER:" + MEMBER_ID)))
         .thenReturn(1L, 0L);
 
-    emailVerificationService.consumePasswordResetToken(email, token);
+    emailVerificationService.consumePasswordResetToken(MEMBER_ID, token);
 
     assertThrows(
         InvalidEmailVerificationTokenException.class,
-        () -> emailVerificationService.consumePasswordResetToken(email, token));
+        () -> emailVerificationService.consumePasswordResetToken(MEMBER_ID, token));
+  }
+
+  @Test
+  @DisplayName("기존 이메일 기반 재설정 토큰은 사용할 수 없다")
+  void rejectsLegacyEmailBasedResetToken() {
+    // Given
+    when(valueOperations.get("auth:email-verification:token:legacy-token"))
+        .thenReturn("PASSWORD_RESET:test@test.com");
+
+    // When & Then
+    assertThrows(
+        InvalidEmailVerificationTokenException.class,
+        () -> emailVerificationService.findPasswordResetMemberId("legacy-token"));
   }
 }

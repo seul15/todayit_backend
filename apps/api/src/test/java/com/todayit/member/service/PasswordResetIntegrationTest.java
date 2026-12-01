@@ -10,7 +10,6 @@ import static org.mockito.Mockito.verify;
 import com.todayit.common.auth.service.LoginAttemptService;
 import com.todayit.common.auth.token.RefreshTokenService;
 import com.todayit.member.client.external.ResendEmailClient;
-import com.todayit.member.entity.EmailVerificationPurpose;
 import com.todayit.member.exception.InvalidEmailVerificationTokenException;
 import com.todayit.member.exception.LoginFailedException;
 import com.todayit.member.exception.LoginLockedException;
@@ -91,10 +90,10 @@ class PasswordResetIntegrationTest {
     // 기존 회원가입과 동일한 BCrypt 해시를 저장합니다.
     jdbc.update(
         """
-                INSERT INTO member
-                    (member_id, email, password, provider, nickname)
-                VALUES (?, ?, ?, 'LOCAL', ?)
-                """,
+                    INSERT INTO member
+                        (member_id, email, password, provider, nickname)
+                    VALUES (?, ?, ?, 'LOCAL', ?)
+                    """,
         memberId,
         email,
         passwordEncoder.encode(OLD_PASSWORD),
@@ -103,11 +102,11 @@ class PasswordResetIntegrationTest {
     // 실제 로그인 시 USER 권한 조회가 가능하도록 연결합니다.
     jdbc.update(
         """
-                INSERT INTO member_roles (member_id, roles_id)
-                SELECT ?, roles_id
-                FROM roles
-                WHERE name = 'USER'
-                """,
+                    INSERT INTO member_roles (member_id, roles_id)
+                    SELECT ?, roles_id
+                    FROM roles
+                    WHERE name = 'USER'
+                    """,
         memberId);
   }
 
@@ -201,7 +200,7 @@ class PasswordResetIntegrationTest {
     // Redis에서 이미 소비된 토큰은 복구하지 않습니다.
     assertThrows(
         InvalidEmailVerificationTokenException.class,
-        () -> emailVerificationService.findPasswordResetEmail(resetToken));
+        () -> emailVerificationService.findPasswordResetMemberId(resetToken));
   }
 
   /**
@@ -210,7 +209,7 @@ class PasswordResetIntegrationTest {
    * @return 인증 완료 후 발급된 비밀번호 재설정 토큰
    */
   private String issuePasswordResetToken() {
-    emailVerificationService.issueCode(email, EmailVerificationPurpose.PASSWORD_RESET);
+    passwordResetService.requestVerificationCode(email);
 
     // 실제 사용자에게 이메일로 전송될 6자리 인증번호를 가져옵니다.
     ArgumentCaptor<String> codeCaptor = ArgumentCaptor.forClass(String.class);
@@ -218,8 +217,8 @@ class PasswordResetIntegrationTest {
     verify(resendEmailClient).sendVerificationCode(eq(email), codeCaptor.capture());
 
     // 실제 Redis에 저장된 인증번호를 확인해 resetToken을 발급합니다.
-    return emailVerificationService
-        .confirmCode(email, EmailVerificationPurpose.PASSWORD_RESET, codeCaptor.getValue())
+    return passwordResetService
+        .confirmVerificationCode(email, codeCaptor.getValue())
         .verificationToken();
   }
 }

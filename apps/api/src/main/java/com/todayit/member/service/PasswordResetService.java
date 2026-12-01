@@ -7,13 +7,16 @@ import com.todayit.member.entity.BlocklistMatchType;
 import com.todayit.member.entity.EmailVerificationPurpose;
 import com.todayit.member.entity.Member;
 import com.todayit.member.entity.MemberProvider;
+import com.todayit.member.exception.EmailVerificationCodeExpiredException;
 import com.todayit.member.exception.EmailVerificationResendTooSoonException;
 import com.todayit.member.exception.InvalidEmailVerificationTokenException;
 import com.todayit.member.repository.MemberRepository;
 import com.todayit.member.repository.PasswordBlocklistRepository;
+import com.todayit.member.service.model.EmailVerificationConfirmResult;
 import com.todayit.member.util.EmailNormalizer;
 import com.todayit.member.util.PasswordValidator;
 import java.time.LocalDateTime;
+import java.util.Optional;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -27,6 +30,18 @@ public class PasswordResetService {
   private final EmailVerificationService emailVerificationService;
   private final PasswordEncoder passwordEncoder;
   private final LoginAttemptService loginAttemptService;
+
+  /**
+   * 비밀번호 재설정이 가능한 LOCAL 회원을 조회합니다.
+   *
+   * @param email 정규화된 이메일
+   * @return 활성 LOCAL 회원, 재설정 대상이 아니면 empty
+   */
+  private Optional<Member> findActiveLocalMember(String email) {
+    return memberRepository
+        .findByEmailAndProvider(email, MemberProvider.LOCAL)
+        .filter(Member::isActive);
+  }
 
   /**
    * 비밀번호 재설정에 필요한 기존 서비스를 주입받습니다.
@@ -54,10 +69,11 @@ public class PasswordResetService {
   /**
    * 비밀번호 재설정 인증번호 발송 요청을 처리합니다.
    *
-   * <p>활성 LOCAL 회원에게만 기존 이메일 인증 서비스를 통해 인증번호를 발송합니다. 재설정 대상이 아닌 이메일도 동일한 발송 제한을 적용하지만, 인증번호를 발급하거나
-   * 이메일을 보내지 않습니다. 이를 통해 응답만으로 계정 존재 여부를 구분하기 어렵게 합니다.
+   * <p>활성 LOCAL 회원에게만 인증번호를 발급하며, 발급 당시 회원 식별자를 인증번호에 연결합니다.
    *
-   * <p>이 메서드는 외부 이메일 발송이 포함되므로 DB 트랜잭션을 사용하지 않습니다.
+   * <p>재설정 대상이 아닌 이메일에도 동일한 발송 제한을 적용하여 응답만으로 회원 존재 여부를 구분하기 어렵게 합니다.
+   *
+   * <p>외부 이메일 발송은 DB 트랜잭션 밖에서 수행합니다.
    *
    * @param email 인증번호 발송을 요청한 이메일
    * @throws EmailVerificationResendTooSoonException 재발송 대기 시간이 지나지 않은 경우
@@ -66,16 +82,42 @@ public class PasswordResetService {
   public void requestVerificationCode(String email) {
     String normalizedEmail = EmailNormalizer.normalize(email);
 
-    boolean eligible =
-        memberRepository.existsByEmailAndProviderAndActiveTrue(
-            normalizedEmail, MemberProvider.LOCAL);
+    Optional<Member> member = findActiveLocalMember(normalizedEmail);
 
-    if (!eligible) {
+    if (member.isEmpty()) {
       emailVerificationService.recordSkippedPasswordResetRequest(normalizedEmail);
       return;
     }
 
-    emailVerificationService.issueCode(normalizedEmail, EmailVerificationPurpose.PASSWORD_RESET);
+    emailVerificationService.issueCode(
+        normalizedEmail, EmailVerificationPurpose.PASSWORD_RESET, member.get().getId());
+  }
+
+  /**
+   * 비밀번호 재설정 인증번호를 확인합니다.
+   *
+   * <p>현재 활성 LOCAL 회원과 인증번호 발급 당시 회원이 일치하는 경우에만 재설정 토큰을 발급합니다.
+   *
+   * <p>최대 실패 횟수 도달 시 기존 이메일 인증 서비스의 자동 재발급 로직을 재사용합니다.
+   *
+   * <p>재설정 토큰에 연결된 회원 ID로 대상 회원을 조회합니다. 동일 이메일로 재가입한 회원에게 이전 회원의 재설정 토큰을 사용할 수 없습니다.
+   *
+   * @param email 인증 대상 이메일
+   * @param verificationCode 사용자가 입력한 인증번호
+   * @return 인증 완료 또는 자동 재발급 결과
+   * @throws EmailVerificationCodeExpiredException 재설정 대상 회원이 없거나 인증번호가 유효하지 않은 경우
+   */
+  public EmailVerificationConfirmResult confirmVerificationCode(
+      String email, String verificationCode) {
+
+    String normalizedEmail = EmailNormalizer.normalize(email);
+
+    Member member =
+        findActiveLocalMember(normalizedEmail)
+            .orElseThrow(EmailVerificationCodeExpiredException::new);
+
+    return emailVerificationService.confirmCode(
+        normalizedEmail, EmailVerificationPurpose.PASSWORD_RESET, verificationCode, member.getId());
   }
 
   /**
@@ -105,14 +147,16 @@ public class PasswordResetService {
       throw new InvalidRequestException("쉽게 추측되거나 유출된 비밀번호입니다. 다른 비밀번호를 입력해 주세요.");
     }
 
-    // resetToken에 연결된 이메일 확인
-    String email = emailVerificationService.findPasswordResetEmail(resetToken);
+    // resetToken에 연결된 기존 회원을 직접 조회합니다.
+    String memberId = emailVerificationService.findPasswordResetMemberId(resetToken);
 
-    // 비밀번호 변경 대상 회원 행을 잠금
+    // 회원 탈퇴와 비밀번호 재설정이 동시에 진행되지 않도록 회원 행을 잠급니다.
     Member member =
         memberRepository
-            .findByEmailAndProviderForUpdate(email, MemberProvider.LOCAL)
+            .findByIdForUpdate(memberId)
             .filter(Member::isActive)
+            .filter(m -> m.getProvider() == MemberProvider.LOCAL)
+            .filter(m -> m.getEmail() != null)
             .orElseThrow(InvalidEmailVerificationTokenException::new);
 
     // 기존 비밀번호와 동일한 값은 거부
@@ -121,7 +165,7 @@ public class PasswordResetService {
     }
 
     // 현재 유효한 resetToken을 한 번만 소비
-    emailVerificationService.consumePasswordResetToken(email, resetToken);
+    emailVerificationService.consumePasswordResetToken(memberId, resetToken);
 
     // 새 비밀번호를 기존 BCrypt 방식으로 암호화
     String encodedPassword = passwordEncoder.encode(newPassword);
@@ -135,6 +179,6 @@ public class PasswordResetService {
     }
 
     // 기존 로그인 실패 횟수 삭제 및 잠금 해제
-    loginAttemptService.resetFailures(email);
+    loginAttemptService.resetFailures(member.getEmail());
   }
 }
