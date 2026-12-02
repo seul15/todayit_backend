@@ -13,6 +13,8 @@ import com.todayit.common.auth.token.RefreshTokenService;
 import com.todayit.common.exception.BusinessException;
 import com.todayit.common.exception.InvalidRequestException;
 import com.todayit.course.service.CourseCommandService;
+import com.todayit.course.service.CourseFacade;
+import com.todayit.course.service.model.CourseDetailResult;
 import com.todayit.member.client.external.GoogleIdentity;
 import com.todayit.member.entity.Member;
 import com.todayit.member.entity.MemberProvider;
@@ -92,6 +94,7 @@ class MemberWithdrawalConcurrencyTest {
   @MockitoSpyBean private RefreshTokenService refreshTokenService;
   @MockitoSpyBean private MemberLoginService memberLoginService;
   @Autowired private CourseCommandService courseCommandService;
+  @Autowired private CourseFacade courseFacade;
 
   private String memberId;
   private String otherMemberId;
@@ -529,6 +532,19 @@ class MemberWithdrawalConcurrencyTest {
             jdbc.queryForObject(
                 "SELECT COUNT(*) FROM place WHERE place_id = ?", Integer.class, placeId))
         .isEqualTo(1);
+
+    // 탈퇴 회원의 공개 코스는 기존 조회 정책에 따라 조회할 수 있습니다.
+    CourseDetailResult courseDetail = courseFacade.getCourseDetail(publicCourseId, otherMemberId);
+
+    // 탈퇴 회원의 개인정보 대신 기본 작성자 정보를 반환합니다.
+    assertThat(courseDetail.courseId()).isEqualTo(publicCourseId);
+    assertThat(courseDetail.authorDisplayName()).isEqualTo("ToDayIt");
+    assertThat(courseDetail.authorProfileImageUrl()).isNull();
+    assertThat(courseDetail.isWriter()).isFalse();
+
+    // 다른 회원이 등록한 기존 좋아요와 스크랩 상태를 유지합니다.
+    assertThat(courseDetail.liked()).isTrue();
+    assertThat(courseDetail.scrapped()).isTrue();
   }
 
   @Test

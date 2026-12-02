@@ -501,7 +501,7 @@ redis.call('SET', KEYS[3], '1', 'PX', tonumber(ARGV[4]))
 
       sendVerificationEmail(email, verificationCode, keySuffix, requestId);
 
-// 자동 재발급에서도 기존 가입 인증 세대 또는 재설정 대상 회원 식별자를 유지합니다.
+      // 자동 재발급에서도 기존 가입 인증 세대 또는 재설정 대상 회원 식별자를 유지합니다.
       activateSentCode(keySuffix, codePrefix + verificationCode, requestId);
 
       return EmailVerificationConfirmResult.reissued();
@@ -687,9 +687,8 @@ redis.call('SET', KEYS[3], '1', 'PX', tonumber(ARGV[4]))
   /**
    * 인증번호 저장값에 사용할 회원 식별자 접두사를 생성합니다.
    *
-   * <p>비밀번호 재설정은 발급 당시 회원 식별자를 연결하여
-   * 탈퇴 전 인증정보가 재가입한 회원에게 사용되지 않도록 합니다.
-   * 회원가입 인증 세대는 SignupProofService에서 별도로 관리합니다.
+   * <p>비밀번호 재설정은 발급 당시 회원 식별자를 연결하여 탈퇴 전 인증정보가 재가입한 회원에게 사용되지 않도록 합니다. 회원가입 인증 세대는
+   * SignupProofService에서 별도로 관리합니다.
    *
    * @param purpose 인증 목적
    * @param memberId 비밀번호 재설정 대상 회원 식별자
