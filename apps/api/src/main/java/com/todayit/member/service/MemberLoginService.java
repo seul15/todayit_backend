@@ -44,6 +44,9 @@ public class MemberLoginService {
   /**
    * 이메일과 비밀번호로 로컬 회원을 인증합니다.
    *
+   * <p>회원 행을 잠근 상태에서 인증하여 회원 탈퇴 및 비밀번호 재설정과
+   * 동시에 진행되는 경우에도 인증 정보의 일관성을 유지합니다.
+   *
    * @param command 로그인 서비스에 전달된 이메일과 비밀번호
    * @return 인증에 성공한 회원 정보
    * @throws LoginFailedException 로그인 정보가 올바르지 않을 때
