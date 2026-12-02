@@ -56,6 +56,8 @@ class SignupServiceTest {
   @Mock private PasswordBlocklistRepository passwordBlocklistRepository;
   @Mock private NicknameBlocklistRepository nicknameBlocklistRepository;
   @Mock private AgreementRepository agreementRepository;
+  @Mock private GoogleSignupTokenService googleSignupTokenService;
+  @Mock private KakaoSignupTokenService kakaoSignupTokenService;
 
   private SignupService signupService;
 
@@ -77,7 +79,9 @@ class SignupServiceTest {
             memberAgreementRepository,
             passwordBlocklistRepository,
             nicknameBlocklistRepository,
-            agreementRepository);
+            agreementRepository,
+            googleSignupTokenService,
+            kakaoSignupTokenService);
   }
 
   @Test
@@ -108,7 +112,7 @@ class SignupServiceTest {
     assertThat(savedMember.getPassword()).isEqualTo("encoded-password");
     assertThat(savedMember.getCreatedAt()).isNotNull();
 
-    verify(emailVerificationService)
+    verify(emailVerificationService, times(2))
         .validateVerificationToken(email, EmailVerificationPurpose.SIGNUP, verificationToken);
     verify(emailVerificationService).invalidateVerificationToken(verificationToken);
     verify(memberRoleRepository).save(any(MemberRole.class));
@@ -459,7 +463,9 @@ class SignupServiceTest {
     when(memberRoleRepository.findRoleIdByName("USER")).thenReturn(Optional.of(1));
 
     // When
+    when(googleSignupTokenService.getVerifiedIdentity(command.signupToken())).thenReturn(identity);
     Member member = signupService.createGoogleMember(command, identity);
+    verify(googleSignupTokenService).getVerifiedIdentity(command.signupToken());
 
     // Then
     assertThat(member.getProvider()).isEqualTo(MemberProvider.GOOGLE);
@@ -626,7 +632,9 @@ class SignupServiceTest {
     when(memberRoleRepository.findRoleIdByName("USER")).thenReturn(Optional.of(1));
 
     // When
+    when(kakaoSignupTokenService.getVerifiedIdentity(command.signupToken())).thenReturn(identity);
     Member member = signupService.createKakaoMember(command, identity);
+    verify(kakaoSignupTokenService).getVerifiedIdentity(command.signupToken());
 
     // Then
     assertThat(member.getProvider()).isEqualTo(MemberProvider.KAKAO);

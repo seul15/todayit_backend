@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
@@ -12,6 +13,7 @@ import static org.mockito.Mockito.when;
 
 import com.todayit.common.exception.BusinessException;
 import com.todayit.member.client.external.GoogleIdentity;
+import com.todayit.member.entity.MemberProvider;
 import com.todayit.member.exception.MemberErrorCode;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
@@ -33,6 +35,8 @@ import tools.jackson.databind.ObjectMapper;
 class GoogleSignupTokenServiceTest {
 
   @Mock private StringRedisTemplate redisTemplate;
+  @Mock private SignupProofService signupProofService;
+  private static final String GENERATION = "test-generation";
 
   @Mock private ValueOperations<String, String> valueOperations;
 
@@ -42,7 +46,13 @@ class GoogleSignupTokenServiceTest {
   @BeforeEach
   void setUp() {
     objectMapper = new ObjectMapper();
-    service = new GoogleSignupTokenService(redisTemplate, objectMapper);
+    service = new GoogleSignupTokenService(redisTemplate, objectMapper, signupProofService);
+    lenient()
+        .when(signupProofService.acquire(eq(MemberProvider.GOOGLE), anyString()))
+        .thenReturn(GENERATION);
+    lenient()
+        .when(signupProofService.current(eq(MemberProvider.GOOGLE), anyString()))
+        .thenReturn(GENERATION);
   }
 
   @Test
@@ -66,9 +76,11 @@ class GoogleSignupTokenServiceTest {
         .set(keyCaptor.capture(), valueCaptor.capture(), eq(Duration.ofMinutes(30)));
 
     assertThat(keyCaptor.getValue()).isEqualTo(expectedRedisKey(token));
+    assertThat(valueCaptor.getValue()).startsWith(GENERATION + "\n");
 
     GoogleIdentity storedIdentity =
-        objectMapper.readValue(valueCaptor.getValue(), GoogleIdentity.class);
+        objectMapper.readValue(
+            valueCaptor.getValue().substring(GENERATION.length() + 1), GoogleIdentity.class);
 
     assertThat(storedIdentity).isEqualTo(new GoogleIdentity("google-user-123", null, false));
   }
@@ -113,7 +125,8 @@ class GoogleSignupTokenServiceTest {
     GoogleIdentity identity = new GoogleIdentity("google-user-123", "test@gmail.com", true);
 
     when(redisTemplate.opsForValue()).thenReturn(valueOperations);
-    when(valueOperations.get(anyString())).thenReturn(objectMapper.writeValueAsString(identity));
+    when(valueOperations.get(anyString()))
+        .thenReturn(GENERATION + "\n" + objectMapper.writeValueAsString(identity));
 
     // When
     GoogleIdentity result = service.getVerifiedIdentity(signupToken);
@@ -174,5 +187,23 @@ class GoogleSignupTokenServiceTest {
 
     return "auth:oauth-signup:google:"
         + Base64.getUrlEncoder().withoutPadding().encodeToString(hash);
+  }
+
+  @Test
+  @DisplayName("탈퇴 이전 발급 세대의 Google 가입 토큰은 거부한다")
+  void rejectsRevokedSignupToken() {
+    String token = "a".repeat(43);
+    GoogleIdentity identity = new GoogleIdentity("123456789", null, false);
+    when(redisTemplate.opsForValue()).thenReturn(valueOperations);
+    when(valueOperations.get(anyString()))
+        .thenReturn(GENERATION + "\n" + objectMapper.writeValueAsString(identity));
+    when(signupProofService.current(MemberProvider.GOOGLE, "123456789"))
+        .thenReturn("new-generation");
+    assertThatThrownBy(() -> service.getVerifiedIdentity(token))
+        .isInstanceOfSatisfying(
+            BusinessException.class,
+            exception ->
+                assertThat(exception.getErrorCode())
+                    .isEqualTo(MemberErrorCode.GOOGLE_SIGNUP_TOKEN_INVALID));
   }
 }

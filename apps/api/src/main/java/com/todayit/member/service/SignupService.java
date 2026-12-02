@@ -48,6 +48,8 @@ public class SignupService {
   private final PasswordBlocklistRepository passwordBlocklistRepository;
   private final NicknameBlocklistRepository nicknameBlocklistRepository;
   private final AgreementRepository agreementRepository;
+  private final GoogleSignupTokenService googleSignupTokenService;
+  private final KakaoSignupTokenService kakaoSignupTokenService;
 
   private static final String DEFAULT_ROLE_NAME = "USER";
   private static final Logger LOG = LoggerFactory.getLogger(SignupService.class);
@@ -63,6 +65,8 @@ public class SignupService {
    * @param passwordBlocklistRepository 비밀번호 금칙어 Repository
    * @param nicknameBlocklistRepository 닉네임 금칙어 Repository
    * @param agreementRepository 약관 Repository
+   * @param googleSignupTokenService Google 가입 토큰 검증 서비스
+   * @param kakaoSignupTokenService Kakao 가입 토큰 검증 서비스
    */
   public SignupService(
       MemberRepository memberRepository,
@@ -72,7 +76,9 @@ public class SignupService {
       MemberAgreementRepository memberAgreementRepository,
       PasswordBlocklistRepository passwordBlocklistRepository,
       NicknameBlocklistRepository nicknameBlocklistRepository,
-      AgreementRepository agreementRepository) {
+      AgreementRepository agreementRepository,
+      GoogleSignupTokenService googleSignupTokenService,
+      KakaoSignupTokenService kakaoSignupTokenService) {
 
     this.memberRepository = memberRepository;
     this.passwordEncoder = passwordEncoder;
@@ -82,6 +88,8 @@ public class SignupService {
     this.passwordBlocklistRepository = passwordBlocklistRepository;
     this.nicknameBlocklistRepository = nicknameBlocklistRepository;
     this.agreementRepository = agreementRepository;
+    this.googleSignupTokenService = googleSignupTokenService;
+    this.kakaoSignupTokenService = kakaoSignupTokenService;
   }
 
   /**
@@ -136,6 +144,8 @@ public class SignupService {
   /**
    * 이메일 인증을 확인하고 LOCAL 회원을 생성합니다.
    *
+   * <p>회원 저장 후 가입 인증정보를 다시 검증하며, 인증정보가 무효화된 경우 회원가입 DB 변경을 롤백합니다.
+   *
    * @param command LOCAL 회원가입 정보
    * @return 생성된 회원
    * @throws BusinessException 이메일 또는 닉네임이 중복된 경우
@@ -178,6 +188,10 @@ public class SignupService {
     // 회원, USER 권한, 약관 동의를 하나의 DB 트랜잭션으로 저장
     Member savedMember = saveMemberWithAgreements(member, command.agreements(), agreementsByCode);
 
+    // 회원 저장 중 가입 인증정보가 무효화되었는지 다시 확인합니다.
+    emailVerificationService.validateVerificationToken(
+        normalizedEmail, EmailVerificationPurpose.SIGNUP, command.emailVerificationToken());
+
     // DB 커밋 성공 후 이메일 인증 토큰을 무효화하도록 등록
     invalidateVerificationTokenAfterCommit(command.emailVerificationToken());
 
@@ -189,6 +203,8 @@ public class SignupService {
    *
    * <p>상위 Facade에서 Redis 가입 토큰을 검증하고 Google 인증 정보를 조회한 뒤 전달합니다. 회원, 권한, 약관 동의 정보는 하나의 DB 트랜잭션으로
    * 저장합니다.
+   *
+   * <p>회원 저장 후 가입 인증정보를 다시 검증하며, 인증정보가 무효화된 경우 회원가입 DB 변경을 롤백합니다.
    *
    * @param command GOOGLE 회원가입 정보
    * @param identity Google에서 인증된 계정 정보
@@ -226,8 +242,17 @@ public class SignupService {
     // Google 회원은 이메일 없이 고유 ID로 식별
     Member member = Member.createGoogle(identity.providerUserId(), command.nickname());
 
-    // 회원, USER 권한, 약관 동의를 동일한 방식으로 저장
-    return saveMemberWithAgreements(member, command.agreements(), agreementsByCode);
+    Member savedMember = saveMemberWithAgreements(member, command.agreements(), agreementsByCode);
+
+    // 회원 저장 중 가입 인증정보가 무효화되었는지 다시 확인합니다.
+    GoogleIdentity verifiedIdentity =
+        googleSignupTokenService.getVerifiedIdentity(command.signupToken());
+
+    if (!identity.providerUserId().equals(verifiedIdentity.providerUserId())) {
+      throw new BusinessException(MemberErrorCode.GOOGLE_SIGNUP_TOKEN_INVALID);
+    }
+
+    return savedMember;
   }
 
   /**
@@ -235,6 +260,8 @@ public class SignupService {
    *
    * <p>상위 Facade에서 Redis 임시 가입 토큰을 검증한 뒤 호출합니다. 이메일은 저장하지 않으며 회원과 기본 권한 및 약관 동의를 하나의 DB 트랜잭션으로
    * 저장합니다.
+   *
+   * <p>회원 저장 후 가입 인증정보를 다시 검증하며, 인증정보가 무효화된 경우 회원가입 DB 변경을 롤백합니다.
    *
    * @param command KAKAO 회원가입 정보
    * @param identity Kakao에서 인증된 계정 정보
@@ -271,8 +298,17 @@ public class SignupService {
     // Kakao 회원은 이메일 없이 고유 ID로 식별
     Member member = Member.createKakao(identity.providerUserId(), command.nickname());
 
-    // 회원, USER 권한, 약관 동의를 하나의 트랜잭션으로 저장
-    return saveMemberWithAgreements(member, command.agreements(), agreementsByCode);
+    Member savedMember = saveMemberWithAgreements(member, command.agreements(), agreementsByCode);
+
+    // 회원 저장 중 가입 인증정보가 무효화되었는지 다시 확인합니다.
+    KakaoIdentity verifiedIdentity =
+        kakaoSignupTokenService.getVerifiedIdentity(command.signupToken());
+
+    if (!identity.providerUserId().equals(verifiedIdentity.providerUserId())) {
+      throw new BusinessException(MemberErrorCode.KAKAO_SIGNUP_TOKEN_INVALID);
+    }
+
+    return savedMember;
   }
 
   /**

@@ -107,6 +107,7 @@ public interface AuthApiDocs {
           "Google Authorization Code를 검증합니다. "
               + "가입된 Google 회원은 Access/Refresh Token을 발급받고, "
               + "신규 사용자는 30분 유효한 signupToken을 발급받습니다. "
+              + "탈퇴 이전에 발급된 signupToken은 사용할 수 없습니다. "
               + "같은 이메일의 로컬 계정과 자동으로 연결하지 않습니다.")
   @ApiResponses({
     @ApiResponse(
@@ -217,6 +218,7 @@ public interface AuthApiDocs {
           "Kakao Authorization Code로 Access Token을 발급받고 사용자 정보를 조회합니다. "
               + "가입된 Kakao 회원은 Access/Refresh Token을 발급받으며, "
               + "신규 사용자는 30분 유효한 signupToken을 발급받습니다. "
+              + "탈퇴 이전에 발급된 signupToken은 사용할 수 없습니다. "
               + "이메일이 없는 Kakao 계정도 가입할 수 있습니다. "
               + "같은 이메일의 LOCAL 또는 GOOGLE 계정과 자동 연결하지 않습니다.")
   @ApiResponses({
@@ -416,7 +418,9 @@ public interface AuthApiDocs {
               + "GOOGLE과 KAKAO는 이메일을 저장하지 않고 제공자의 고유 ID로 회원을 식별합니다. "
               + "필수 약관은 TOS, ACCOUNT_PRIVACY이며 동의값은 true여야 합니다. "
               + "PREFERENCE, PROFILE_IMAGE는 선택 약관입니다. "
-              + "프로필 이미지는 가입 후 별도 API에서 등록합니다.",
+              + "프로필 이미지는 가입 후 별도 API에서 등록합니다."
+              + "탈퇴 이전에 발급된 회원가입 인증 토큰은 사용할 수 없습니다. "
+              + "동일 계정으로 재가입하려면 새로운 인증 절차가 필요합니다. ",
       requestBody =
           @RequestBody(
               required = true,
@@ -785,7 +789,8 @@ public interface AuthApiDocs {
               + "PASSWORD_RESET은 현재 활성 LOCAL 회원과 인증번호 발급 당시의 회원이 일치해야 합니다. "
               + "탈퇴한 회원에게 발급된 인증번호는 동일 이메일로 재가입한 회원에게 사용할 수 없습니다. "
               + "재설정 대상 회원이 없거나 발급 대상이 일치하지 않으면 인증번호 만료 오류를 반환합니다. "
-              + "인증번호를 3회 잘못 입력하면 새 인증번호가 재발급되며 기존 재설정 대상 회원을 유지합니다.")
+              + "인증번호를 3회 잘못 입력하면 새 인증번호가 재발급되며 기존 재설정 대상 회원을 유지합니다."
+              + "회원 탈퇴 시 기존 회원가입 인증번호와 회원가입 인증 토큰은 무효화됩니다. ")
   @ApiResponses({
     @ApiResponse(
         responseCode = "200",

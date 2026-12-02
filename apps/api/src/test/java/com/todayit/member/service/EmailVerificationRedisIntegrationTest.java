@@ -13,8 +13,11 @@ import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
 
 import com.todayit.common.exception.BusinessException;
+import com.todayit.member.client.external.GoogleIdentity;
+import com.todayit.member.client.external.KakaoIdentity;
 import com.todayit.member.client.external.ResendEmailClient;
 import com.todayit.member.entity.EmailVerificationPurpose;
+import com.todayit.member.entity.MemberProvider;
 import com.todayit.member.exception.EmailVerificationCodeExpiredException;
 import com.todayit.member.exception.EmailVerificationResendTooSoonException;
 import com.todayit.member.exception.InvalidEmailVerificationCodeException;
@@ -37,6 +40,7 @@ import org.testcontainers.containers.GenericContainer;
 import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
 import org.testcontainers.utility.DockerImageName;
+import tools.jackson.databind.ObjectMapper;
 
 /** 실제 Redis에서 인증 목적 구분, 회원 식별자 검증, 최신 토큰 교체 및 일회성 소비를 검증합니다. */
 @Testcontainers
@@ -50,6 +54,7 @@ class EmailVerificationRedisIntegrationTest {
   private LettuceConnectionFactory connectionFactory;
   private StringRedisTemplate redisTemplate;
   private EmailVerificationService service;
+  private SignupProofService signupProofService;
   private ResendEmailClient resendEmailClient;
 
   @BeforeEach
@@ -62,10 +67,12 @@ class EmailVerificationRedisIntegrationTest {
 
     resendEmailClient = mock(ResendEmailClient.class);
 
+    signupProofService = new SignupProofService(redisTemplate);
     service =
         new EmailVerificationService(
             redisTemplate,
             resendEmailClient,
+            signupProofService,
             Duration.ofMinutes(30),
             Duration.ofMinutes(1),
             3L,
@@ -286,7 +293,9 @@ class EmailVerificationRedisIntegrationTest {
     assertThrows(BusinessException.class, () -> service.issueCode(email, purpose));
 
     // Then: 기존 인증번호와 발송 횟수 유지
-    assertEquals(originalCode, redisTemplate.opsForValue().get(codeKey));
+    assertEquals(
+        signupProofService.current(MemberProvider.LOCAL, email) + ":" + originalCode,
+        redisTemplate.opsForValue().get(codeKey));
     assertEquals("2", redisTemplate.opsForValue().get(sendCountKey));
 
     // 기존 번호로 인증 가능
@@ -314,7 +323,9 @@ class EmailVerificationRedisIntegrationTest {
 
     // Then
     assertNotEquals(firstCode, secondCode);
-    assertEquals(secondCode, redisTemplate.opsForValue().get(codeKey));
+    assertEquals(
+        signupProofService.current(MemberProvider.LOCAL, email) + ":" + secondCode,
+        redisTemplate.opsForValue().get(codeKey));
 
     // 이전 인증번호로는 인증할 수 없음
     assertThrows(
@@ -352,9 +363,11 @@ class EmailVerificationRedisIntegrationTest {
     // Then
     assertFalse(result.verified());
 
-    String reissuedCode = redisTemplate.opsForValue().get(codeKey);
-
-    assertNotNull(reissuedCode);
+    String storedCode = redisTemplate.opsForValue().get(codeKey);
+    assertNotNull(storedCode);
+    String prefix = signupProofService.current(MemberProvider.LOCAL, email) + ":";
+    assertTrue(storedCode.startsWith(prefix));
+    String reissuedCode = storedCode.substring(prefix.length());
     assertNotEquals(firstCode, reissuedCode);
 
     // 새 번호로 정상 인증 가능
@@ -385,7 +398,9 @@ class EmailVerificationRedisIntegrationTest {
         EmailVerificationResendTooSoonException.class, () -> service.issueCode(email, purpose));
 
     // Then: 기존 번호와 발송 횟수는 변경되지 않음
-    assertEquals(originalCode, redisTemplate.opsForValue().get(codeKey));
+    assertEquals(
+        signupProofService.current(MemberProvider.LOCAL, email) + ":" + originalCode,
+        redisTemplate.opsForValue().get(codeKey));
     assertEquals("1", redisTemplate.opsForValue().get(sendCountKey));
   }
 
@@ -557,5 +572,71 @@ class EmailVerificationRedisIntegrationTest {
     assertTrue(
         Boolean.TRUE.equals(
             redisTemplate.hasKey("auth:email-verification:resend:PASSWORD_RESET:" + email)));
+  }
+
+  @Test
+  @DisplayName("가입 인증 세대를 삭제하면 기존 가입 토큰과 미사용 인증번호가 모두 무효화된다")
+  void revokesSignupProofs() {
+    String email = UUID.randomUUID() + "@test.com";
+    EmailVerificationPurpose purpose = EmailVerificationPurpose.SIGNUP;
+    String first = service.issueCode(email, purpose);
+    String token = service.confirmCode(email, purpose, first).verificationToken();
+    String oldCode = service.issueCode(email, purpose);
+
+    signupProofService.revoke(MemberProvider.LOCAL, email);
+    // 코드를 일부러 Redis에 남겨 세대 검증 자체가 동작하는지도 확인합니다.
+    signupProofService.acquire(MemberProvider.LOCAL, email);
+
+    assertThrows(
+        InvalidEmailVerificationTokenException.class,
+        () -> service.validateVerificationToken(email, purpose, token));
+    assertThrows(
+        EmailVerificationCodeExpiredException.class,
+        () -> service.confirmCode(email, purpose, oldCode));
+
+    service.clearSignupVerification(email);
+    assertEquals(
+        "2", redisTemplate.opsForValue().get("auth:email-verification:send-count:" + email));
+    redisTemplate.delete("auth:email-verification:resend:SIGNUP:" + email);
+    String freshCode = service.issueCode(email, purpose);
+    String freshToken = service.confirmCode(email, purpose, freshCode).verificationToken();
+    service.validateVerificationToken(email, purpose, freshToken);
+  }
+
+  @Test
+  @DisplayName("동일 Google 계정의 모든 기존 가입 토큰은 세대 무효화 후 거부된다")
+  void revokesGoogleSignupTokens() {
+    GoogleSignupTokenService google =
+        new GoogleSignupTokenService(redisTemplate, new ObjectMapper(), signupProofService);
+    String id = UUID.randomUUID().toString();
+    GoogleIdentity identity = new GoogleIdentity(id, null, false);
+    String first = google.issue(identity);
+    String second = google.issue(identity);
+    assertEquals(identity, google.getVerifiedIdentity(first));
+
+    signupProofService.revoke(MemberProvider.GOOGLE, id);
+    assertThrows(BusinessException.class, () -> google.getVerifiedIdentity(first));
+    assertThrows(BusinessException.class, () -> google.getVerifiedIdentity(second));
+    assertEquals(identity, google.getVerifiedIdentity(google.issue(identity)));
+    assertThrows(BusinessException.class, () -> google.getVerifiedIdentity(first));
+  }
+
+  @Test
+  @DisplayName("Kakao 가입 인증 세대를 무효화해도 다른 가입 방식에는 영향을 주지 않는다")
+  void revokesKakaoSignupTokensIndependently() {
+    GoogleSignupTokenService google =
+        new GoogleSignupTokenService(redisTemplate, new ObjectMapper(), signupProofService);
+    KakaoSignupTokenService kakao =
+        new KakaoSignupTokenService(redisTemplate, new ObjectMapper(), signupProofService);
+    String id = UUID.randomUUID().toString();
+    KakaoIdentity identity = new KakaoIdentity(id, null, false);
+    String oldKakao = kakao.issue(identity);
+    GoogleIdentity googleIdentity = new GoogleIdentity(id, null, false);
+    String googleToken = google.issue(googleIdentity);
+
+    signupProofService.revoke(MemberProvider.KAKAO, id);
+    assertThrows(BusinessException.class, () -> kakao.getVerifiedIdentity(oldKakao));
+    assertEquals(googleIdentity, google.getVerifiedIdentity(googleToken));
+    assertEquals(identity, kakao.getVerifiedIdentity(kakao.issue(identity)));
   }
 }

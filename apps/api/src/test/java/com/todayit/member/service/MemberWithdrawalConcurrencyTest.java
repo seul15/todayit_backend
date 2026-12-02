@@ -11,21 +11,20 @@ import static org.mockito.Mockito.reset;
 import com.todayit.common.auth.jwt.JwtTokenProvider;
 import com.todayit.common.auth.token.RefreshTokenService;
 import com.todayit.common.exception.BusinessException;
-import com.todayit.common.exception.CommonErrorCode;
 import com.todayit.common.exception.InvalidRequestException;
-import com.todayit.course.entity.CourseTransport;
-import com.todayit.course.entity.CourseVisibility;
 import com.todayit.course.service.CourseCommandService;
-import com.todayit.course.service.command.CreateCourseCommand;
+import com.todayit.member.client.external.GoogleIdentity;
 import com.todayit.member.entity.Member;
+import com.todayit.member.entity.MemberProvider;
 import com.todayit.member.exception.LoginFailedException;
 import com.todayit.member.exception.MemberErrorCode;
 import com.todayit.member.repository.MemberRepository;
 import com.todayit.member.service.command.LoginCommand;
+import com.todayit.member.service.command.SignupCommand;
 import com.todayit.member.service.model.LoginResult;
 import com.todayit.member.service.model.MemberLoginResult;
-import java.time.LocalDateTime;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutionException;
@@ -40,7 +39,6 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.testcontainers.service.connection.ServiceConnection;
-import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.security.crypto.password.PasswordEncoder;
@@ -48,8 +46,6 @@ import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
-import org.springframework.transaction.PlatformTransactionManager;
-import org.springframework.transaction.support.TransactionTemplate;
 import org.testcontainers.containers.GenericContainer;
 import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
@@ -87,12 +83,15 @@ class MemberWithdrawalConcurrencyTest {
   @Autowired private MemberProfileFacade memberProfileFacade;
   @Autowired private MemberRepository memberRepository;
   @Autowired private JwtTokenProvider jwtTokenProvider;
-  @Autowired private PlatformTransactionManager transactionManager;
   @Autowired private PasswordEncoder passwordEncoder;
+  @Autowired private SignupProofService signupProofService;
+  @Autowired private GoogleSignupTokenService googleSignupTokenService;
+  @Autowired private SignupService signupService;
+  @Autowired private SignupFacade signupFacade;
 
   @MockitoSpyBean private RefreshTokenService refreshTokenService;
   @MockitoSpyBean private MemberLoginService memberLoginService;
-  @MockitoSpyBean private CourseCommandService courseCommandService;
+  @Autowired private CourseCommandService courseCommandService;
 
   private String memberId;
   private String otherMemberId;
@@ -123,7 +122,7 @@ class MemberWithdrawalConcurrencyTest {
   @AfterEach
   void tearDown() {
     // 테스트에서 설치한 Spy 동작을 해제하고 Redis 및 DB 데이터를 정리합니다.
-    reset(refreshTokenService, memberLoginService, courseCommandService);
+    reset(refreshTokenService, memberLoginService);
     refreshTokenService.deleteAll(memberId);
     deleteMemberFixture(memberId);
     if (otherMemberId != null) {
@@ -413,8 +412,8 @@ class MemberWithdrawalConcurrencyTest {
   }
 
   @Test
-  @DisplayName("회원 탈퇴 시 공개 확정 코스만 유지하고 개인 코스와 연관 데이터를 삭제한다")
-  void keepsPublicActiveCoursesAfterWithdrawal() {
+  @DisplayName("회원 탈퇴 시 기존 코스와 유효 반응을 유지한다")
+  void preservesExistingCoursesAfterWithdrawal() {
     // Given
     int publicCourseId = insertCourse(memberId, "ACTIVE", "PUBLIC");
     int privateCourseId = insertCourse(memberId, "ACTIVE", "PRIVATE");
@@ -492,24 +491,25 @@ class MemberWithdrawalConcurrencyTest {
 
     // Then
     assertInactiveMember();
-    assertThat(findCourseIds(memberId)).containsExactly(publicCourseId);
-    assertThat(findCourseIds(otherMemberId))
-        .containsExactlyInAnyOrder(otherCourseId, copiedCourseId);
-
-    for (int courseId :
-        List.of(
+    assertThat(findCourseIds(memberId))
+        .containsExactlyInAnyOrder(
+            publicCourseId,
             privateCourseId,
             draftCourseId,
             publicDraftCourseId,
             deletedCourseId,
-            deletedAtCourseId)) {
-      assertThat(countCourseRows("course", courseId)).isZero();
-      assertThat(countCourseRows("course_place", courseId)).isZero();
-      assertThat(countCourseRows("region_course", courseId)).isZero();
-      assertThat(countCourseRows("course_theme", courseId)).isZero();
-      assertThat(countCourseRows("course_member_like", courseId)).isZero();
-      assertThat(countCourseRows("course_scrap", courseId)).isZero();
+            deletedAtCourseId);
+    assertThat(findCourseIds(otherMemberId))
+        .containsExactlyInAnyOrder(otherCourseId, copiedCourseId);
+
+    for (int courseId : List.of(privateCourseId, draftCourseId)) {
+      assertThat(countCourseRows("course", courseId)).isEqualTo(1);
+      assertThat(countCourseRows("course_place", courseId)).isEqualTo(1);
+      assertThat(countCourseRows("region_course", courseId)).isEqualTo(1);
+      assertThat(countCourseRows("course_theme", courseId)).isEqualTo(1);
     }
+    assertThat(countCourseRows("course_member_like", privateCourseId)).isEqualTo(2);
+    assertThat(countCourseRows("course_scrap", privateCourseId)).isEqualTo(2);
     assertThat(countCourseRows("course_place", publicCourseId)).isEqualTo(1);
     assertThat(countCourseRows("region_course", publicCourseId)).isEqualTo(1);
     assertThat(countCourseRows("course_theme", publicCourseId)).isEqualTo(1);
@@ -532,139 +532,6 @@ class MemberWithdrawalConcurrencyTest {
   }
 
   @Test
-  @DisplayName("코스 생성이 먼저 완료되면 탈퇴 시 생성된 임시 코스도 삭제한다")
-  void withdrawalDeletesCourseCreatedBeforeWithdrawal() throws Exception {
-    CountDownLatch courseCreated = new CountDownLatch(1);
-    CountDownLatch continueCommit = new CountDownLatch(1);
-
-    try (ExecutorService executor = Executors.newFixedThreadPool(2)) {
-      Future<?> creation =
-          executor.submit(
-              () ->
-                  new TransactionTemplate(transactionManager)
-                      .executeWithoutResult(
-                          status -> {
-                            courseCommandService.createCourse(memberId, createCourseCommand());
-                            courseCreated.countDown();
-                            awaitRelease(continueCommit);
-                          }));
-      try {
-        assertThat(courseCreated.await(10, TimeUnit.SECONDS)).isTrue();
-        Future<?> withdrawal = executor.submit(() -> memberProfileFacade.withdraw(memberId));
-
-        // 코스 생성 트랜잭션이 회원 행을 잠근 상태에서 탈퇴 요청이 대기합니다.
-        awaitBlockedRequest();
-        continueCommit.countDown();
-
-        creation.get(20, TimeUnit.SECONDS);
-        withdrawal.get(20, TimeUnit.SECONDS);
-        assertInactiveMember();
-        assertThat(findCourseIds(memberId)).isEmpty();
-      } finally {
-        continueCommit.countDown();
-      }
-    }
-  }
-
-  @Test
-  @DisplayName("탈퇴가 먼저 회원 행을 잠그면 대기 중인 코스 생성을 거부한다")
-  void rejectsCourseCreationAfterWithdrawal() throws Exception {
-    assertCourseRequestRejectedAfterWithdrawal(
-        () -> courseCommandService.createCourse(memberId, createCourseCommand()));
-    assertThat(findCourseIds(memberId)).isEmpty();
-  }
-
-  @Test
-  @DisplayName("공개 범위 변경이 먼저 완료되면 최종 공개 범위에 따라 코스를 유지한다")
-  void withdrawalUsesCommittedCourseVisibility() throws Exception {
-    int courseId = insertCourse(memberId, "ACTIVE", "PRIVATE");
-    CountDownLatch visibilityChanged = new CountDownLatch(1);
-    CountDownLatch continueCommit = new CountDownLatch(1);
-
-    try (ExecutorService executor = Executors.newFixedThreadPool(2)) {
-      Future<?> change =
-          executor.submit(
-              () ->
-                  new TransactionTemplate(transactionManager)
-                      .executeWithoutResult(
-                          status -> {
-                            courseCommandService.updateCourseVisibility(
-                                memberId, courseId, CourseVisibility.PUBLIC);
-                            visibilityChanged.countDown();
-                            awaitRelease(continueCommit);
-                          }));
-      try {
-        assertThat(visibilityChanged.await(10, TimeUnit.SECONDS)).isTrue();
-        Future<?> withdrawal = executor.submit(() -> memberProfileFacade.withdraw(memberId));
-        awaitBlockedRequest();
-        continueCommit.countDown();
-
-        change.get(20, TimeUnit.SECONDS);
-        withdrawal.get(20, TimeUnit.SECONDS);
-        assertInactiveMember();
-        assertThat(findCourseIds(memberId)).containsExactly(courseId);
-        assertThat(
-                jdbc.queryForObject(
-                    "SELECT visibility FROM course WHERE course_id = ?", String.class, courseId))
-            .isEqualTo("PUBLIC");
-      } finally {
-        continueCommit.countDown();
-      }
-    }
-  }
-
-  @Test
-  @DisplayName("탈퇴가 먼저 완료되면 유지된 공개 코스의 공개 범위 변경도 거부한다")
-  void rejectsCourseVisibilityChangeAfterWithdrawal() throws Exception {
-    int courseId = insertCourse(memberId, "ACTIVE", "PUBLIC");
-
-    assertCourseRequestRejectedAfterWithdrawal(
-        () ->
-            courseCommandService.updateCourseVisibility(
-                memberId, courseId, CourseVisibility.PRIVATE));
-
-    assertThat(findCourseIds(memberId)).containsExactly(courseId);
-    assertThat(
-            jdbc.queryForObject(
-                "SELECT visibility FROM course WHERE course_id = ?", String.class, courseId))
-        .isEqualTo("PUBLIC");
-  }
-
-  @Test
-  @DisplayName("개인 코스 삭제 중 예외가 발생하면 개인정보와 권한 및 코스 삭제를 롤백한다")
-  void rollsBackWithdrawalWhenCourseDeletionFails() {
-    // Given
-    int courseId = insertCourse(memberId, "ACTIVE", "PRIVATE");
-
-    // MANDATORY 메서드의 Spy 설정도 트랜잭션 안에서 수행합니다.
-    new TransactionTemplate(transactionManager)
-        .executeWithoutResult(
-            status -> {
-              doAnswer(
-                      invocation -> {
-                        invocation.callRealMethod();
-                        assertThat(findCourseIds(memberId)).isEmpty();
-                        throw new DataIntegrityViolationException("테스트 코스 삭제 오류");
-                      })
-                  .when(courseCommandService)
-                  .deleteCoursesForWithdrawal(memberId);
-            });
-
-    // When
-    assertThrows(
-        DataIntegrityViolationException.class, () -> memberProfileFacade.withdraw(memberId));
-
-    // Then
-    Member member = memberRepository.findById(memberId).orElseThrow();
-
-    assertThat(member.isActive()).isTrue();
-    assertThat(member.getWithdrawnAt()).isNull();
-    assertThat(member.getNickname()).isEqualTo("동시성-" + memberId);
-    assertThat(memberRepository.findRoleNamesByMemberId(memberId)).contains("USER");
-    assertThat(findCourseIds(memberId)).containsExactly(courseId);
-  }
-
-  @Test
   @DisplayName("LOCAL 회원은 실제 비밀번호 인증에 성공하면 탈퇴한다")
   void withdrawsLocalMemberAfterPasswordVerification() {
     prepareLocalMember();
@@ -673,7 +540,7 @@ class MemberWithdrawalConcurrencyTest {
     memberProfileFacade.withdrawLocal(memberId, "CurrentPassword123!");
 
     assertInactiveMember();
-    assertThat(findCourseIds(memberId)).doesNotContain(courseId);
+    assertThat(findCourseIds(memberId)).containsExactly(courseId);
     assertThat(memberRepository.findById(memberId).orElseThrow().getPassword()).isNull();
     assertNoLoginSessions();
   }
@@ -721,62 +588,6 @@ class MemberWithdrawalConcurrencyTest {
 
     assertThat(exception.getErrorCode()).isEqualTo(MemberErrorCode.WITHDRAWAL_ACCOUNT_MISMATCH);
     assertLocalMemberUnchanged(courseId);
-  }
-
-  private void assertCourseRequestRejectedAfterWithdrawal(Runnable request) throws Exception {
-    CountDownLatch beforeDelete = new CountDownLatch(1);
-    CountDownLatch continueDelete = new CountDownLatch(1);
-    doAnswer(
-            invocation -> {
-              beforeDelete.countDown();
-              awaitRelease(continueDelete);
-              return invocation.callRealMethod();
-            })
-        .when(refreshTokenService)
-        .deleteAll(memberId);
-
-    try (ExecutorService executor = Executors.newFixedThreadPool(2)) {
-      Future<?> withdrawal = executor.submit(() -> memberProfileFacade.withdraw(memberId));
-      try {
-        assertThat(beforeDelete.await(10, TimeUnit.SECONDS)).isTrue();
-        Future<?> pendingRequest = executor.submit(request);
-        awaitBlockedRequest();
-        continueDelete.countDown();
-
-        withdrawal.get(20, TimeUnit.SECONDS);
-        ExecutionException failure =
-            assertThrows(ExecutionException.class, () -> pendingRequest.get(20, TimeUnit.SECONDS));
-        assertThat(failure.getCause())
-            .isInstanceOfSatisfying(
-                BusinessException.class,
-                exception ->
-                    assertThat(exception.getErrorCode())
-                        .isEqualTo(CommonErrorCode.AUTHENTICATION_REQUIRED));
-        assertInactiveMember();
-      } finally {
-        continueDelete.countDown();
-      }
-    }
-  }
-
-  private void awaitRelease(CountDownLatch latch) {
-    try {
-      if (!latch.await(15, TimeUnit.SECONDS)) {
-        throw new IllegalStateException("트랜잭션 재개 대기 시간 초과");
-      }
-    } catch (InterruptedException exception) {
-      Thread.currentThread().interrupt();
-      throw new IllegalStateException("트랜잭션 대기 중 인터럽트 발생", exception);
-    }
-  }
-
-  private CreateCourseCommand createCourseCommand() {
-    return new CreateCourseCommand(
-        "탈퇴 동시성 코스",
-        List.of("감성적"),
-        LocalDateTime.of(2026, 12, 1, 10, 0),
-        null,
-        CourseTransport.WALKING);
   }
 
   private String prepareLocalMember() {
@@ -845,6 +656,82 @@ class MemberWithdrawalConcurrencyTest {
     jdbc.update("DELETE FROM course WHERE member_id = ?", ownerId);
     jdbc.update("DELETE FROM place_scrap WHERE member_id = ?", ownerId);
     jdbc.update("DELETE FROM member_roles WHERE member_id = ?", ownerId);
+    jdbc.update("DELETE FROM member_agreement WHERE member_id = ?", ownerId);
     jdbc.update("DELETE FROM member WHERE member_id = ?", ownerId);
+  }
+
+  @Test
+  @DisplayName("탈퇴 전 발급된 가입 토큰은 사용할 수 없고 새 인증으로 재가입할 수 있다")
+  void allowsOnlyFreshSignupAfterWithdrawal() {
+    seedRequiredAgreements();
+
+    String providerId = "google-user-" + memberId;
+    jdbc.update("UPDATE member SET provider_user_id = ? WHERE member_id = ?", providerId, memberId);
+    GoogleIdentity identity = new GoogleIdentity(providerId, null, false);
+    String oldToken = googleSignupTokenService.issue(identity);
+    String otherOldToken = googleSignupTokenService.issue(identity);
+    assertThat(googleSignupTokenService.getVerifiedIdentity(oldToken)).isEqualTo(identity);
+
+    memberProfileFacade.withdraw(memberId);
+
+    assertThrows(
+        BusinessException.class, () -> googleSignupTokenService.getVerifiedIdentity(oldToken));
+    assertThrows(
+        BusinessException.class, () -> googleSignupTokenService.getVerifiedIdentity(otherOldToken));
+    String freshToken = googleSignupTokenService.issue(identity);
+    SignupCommand command =
+        new SignupCommand(
+            MemberProvider.GOOGLE,
+            null,
+            null,
+            null,
+            freshToken,
+            "재가입회원",
+            Map.of("TOS", true, "ACCOUNT_PRIVACY", true));
+    Member newMember = signupFacade.signup(command);
+    otherMemberId = newMember.getId();
+    assertThat(newMember.getId()).isNotEqualTo(memberId);
+    assertThat(newMember.getProviderUserId()).isEqualTo(providerId);
+  }
+
+  @Test
+  @DisplayName("가입 토큰이 회원 저장 전에 무효화되면 최종 검증에서 DB 저장을 롤백한다")
+  void rollsBackSignupWhenProofIsRevokedAfterInitialValidation() {
+    seedRequiredAgreements();
+
+    String providerId = "signup-" + memberId;
+    GoogleIdentity identity = new GoogleIdentity(providerId, null, false);
+    String token = googleSignupTokenService.issue(identity);
+    GoogleIdentity verified = googleSignupTokenService.getVerifiedIdentity(token);
+    signupProofService.revoke(MemberProvider.GOOGLE, providerId);
+    SignupCommand command =
+        new SignupCommand(
+            MemberProvider.GOOGLE,
+            null,
+            null,
+            null,
+            token,
+            "검증회원",
+            Map.of("TOS", true, "ACCOUNT_PRIVACY", true));
+
+    BusinessException failure =
+        assertThrows(
+            BusinessException.class, () -> signupService.createGoogleMember(command, verified));
+    assertThat(failure.getErrorCode()).isEqualTo(MemberErrorCode.GOOGLE_SIGNUP_TOKEN_INVALID);
+    assertThat(memberRepository.findByProviderAndProviderUserId(MemberProvider.GOOGLE, providerId))
+        .isEmpty();
+    assertThat(memberRepository.existsByNormalizedNickname("검증회원")).isFalse();
+  }
+
+  /** 회원가입 통합 테스트에 필요한 필수 약관 데이터를 준비합니다. */
+  private void seedRequiredAgreements() {
+    jdbc.update(
+        """
+            INSERT INTO agreement (code, title, content, version, is_required)
+            VALUES
+                ('TOS', '테스트 이용약관', '테스트 약관 내용', 'test', TRUE),
+                ('ACCOUNT_PRIVACY', '테스트 개인정보 동의', '테스트 동의 내용', 'test', TRUE)
+            ON CONFLICT DO NOTHING
+            """);
   }
 }

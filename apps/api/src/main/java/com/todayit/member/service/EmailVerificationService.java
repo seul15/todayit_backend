@@ -3,6 +3,7 @@ package com.todayit.member.service;
 import com.todayit.common.exception.BusinessException;
 import com.todayit.member.client.external.ResendEmailClient;
 import com.todayit.member.entity.EmailVerificationPurpose;
+import com.todayit.member.entity.MemberProvider;
 import com.todayit.member.exception.EmailVerificationCodeExpiredException;
 import com.todayit.member.exception.EmailVerificationResendTooSoonException;
 import com.todayit.member.exception.InvalidEmailVerificationCodeException;
@@ -178,7 +179,7 @@ redis.call('SET', KEYS[3], '1', 'PX', tonumber(ARGV[4]))
    *
    * <p>KEYS[1]: 인증번호 Key KEYS[2]: 입력 실패 횟수 Key KEYS[3]: 재발송 제한 Key KEYS[4]: 발급 진행 중 Key
    *
-   * <p>ARGV[1]: 사용자가 제출한 인증번호 ARGV[2]: 최대 입력 실패 횟수 ARGV[3]: 재설정 회원 식별자 접두사, 회원가입은 빈 문자열
+   * <p>ARGV[1]: 사용자가 제출한 인증번호 ARGV[2]: 최대 입력 실패 횟수 ARGV[3]: 가입 인증 세대 또는 비밀번호 재설정 회원 식별자 접두사
    *
    * <p>반환값: -1: 인증 성공 -2: 인증번호 없음, 만료 또는 인증 대상 불일치 -3: 최대 실패 횟수 도달, 기존 번호 무효화 양수: 현재 입력 실패 횟수
    */
@@ -191,7 +192,7 @@ redis.call('SET', KEYS[3], '1', 'PX', tonumber(ARGV[4]))
                     return -2
                   end
 
-                  -- 재설정 대상 회원이 다르면 기존 인증번호와 실패 기록을 변경하지 않음
+                  -- 인증번호 발급 당시의 인증정보가 다르면 기존 번호와 실패 기록을 변경하지 않음
                   if ARGV[3] ~= ''
                       and string.sub(currentCode, 1, string.len(ARGV[3])) ~= ARGV[3] then
                     return -2
@@ -280,12 +281,14 @@ redis.call('SET', KEYS[3], '1', 'PX', tonumber(ARGV[4]))
   private final Duration sendWindow;
   private final int maxSendCount;
   private final Duration sendBlockDuration;
+  private final SignupProofService signupProofService;
 
   /**
    * 이메일 인증 상태 저장소, 이메일 발송 Client와 인증 정책 설정값을 받습니다.
    *
    * @param redisTemplate 문자열 기반 Redis 접근 객체
    * @param resendEmailClient Resend 이메일 발송 Client
+   * @param signupProofService 가입 인증 세대 관리 서비스
    * @param codeTtl 인증번호 유효 시간
    * @param resendCooldown 인증번호 재발송 대기 시간
    * @param maxFailureCount 인증번호 입력 최대 실패 횟수
@@ -297,6 +300,7 @@ redis.call('SET', KEYS[3], '1', 'PX', tonumber(ARGV[4]))
   public EmailVerificationService(
       StringRedisTemplate redisTemplate,
       ResendEmailClient resendEmailClient,
+      SignupProofService signupProofService,
       @Value("${todayit.email.verification.code-ttl}") Duration codeTtl,
       @Value("${todayit.email.verification.resend-cooldown}") Duration resendCooldown,
       @Value("${todayit.email.verification.max-failure-count}") long maxFailureCount,
@@ -307,6 +311,7 @@ redis.call('SET', KEYS[3], '1', 'PX', tonumber(ARGV[4]))
 
     this.redisTemplate = redisTemplate;
     this.resendEmailClient = resendEmailClient;
+    this.signupProofService = signupProofService;
     this.codeTtl = codeTtl;
     this.resendCooldown = resendCooldown;
     this.maxFailureCount = maxFailureCount;
@@ -349,7 +354,10 @@ redis.call('SET', KEYS[3], '1', 'PX', tonumber(ARGV[4]))
 
     String normalizedEmail = EmailNormalizer.normalize(email);
     String keySuffix = createKeySuffix(normalizedEmail, purpose);
-    String codePrefix = createVerificationCodePrefix(purpose, memberId);
+    String codePrefix =
+        purpose == EmailVerificationPurpose.SIGNUP
+            ? signupProofService.acquire(MemberProvider.LOCAL, normalizedEmail) + ":"
+            : createVerificationCodePrefix(purpose, memberId);
 
     // 동일 이메일·목적의 중복 발급 방지
     String requestId = reservePendingIssuance(keySuffix);
@@ -411,7 +419,20 @@ redis.call('SET', KEYS[3], '1', 'PX', tonumber(ARGV[4]))
 
     String normalizedEmail = EmailNormalizer.normalize(email);
     String keySuffix = createKeySuffix(normalizedEmail, purpose);
-    String codePrefix = createVerificationCodePrefix(purpose, memberId);
+    String codePrefix;
+
+    if (purpose == EmailVerificationPurpose.SIGNUP) {
+      String generation = signupProofService.refresh(MemberProvider.LOCAL, normalizedEmail);
+
+      if (generation == null) {
+        throw new EmailVerificationCodeExpiredException();
+      }
+
+      codePrefix = generation + ":";
+
+    } else {
+      codePrefix = createVerificationCodePrefix(purpose, memberId);
+    }
 
     String codeKey = CODE_KEY_PREFIX + keySuffix;
     String attemptKey = ATTEMPT_KEY_PREFIX + keySuffix;
@@ -437,7 +458,8 @@ redis.call('SET', KEYS[3], '1', 'PX', tonumber(ARGV[4]))
     }
 
     if (result == -1L) {
-      String verificationToken = completeVerification(normalizedEmail, purpose, memberId);
+      String verificationToken =
+          completeVerification(normalizedEmail, purpose, memberId, codePrefix);
 
       return EmailVerificationConfirmResult.verified(verificationToken);
     }
@@ -490,23 +512,32 @@ redis.call('SET', KEYS[3], '1', 'PX', tonumber(ARGV[4]))
   }
 
   /**
-   * 이메일 인증 완료 토큰의 이메일과 인증 목적을 검증합니다.
+   * 이메일 인증 완료 토큰의 이메일, 인증 목적 및 발급 세대를 검증합니다.
    *
    * @param email 검증할 이메일
    * @param purpose 인증 목적
    * @param verificationToken 이메일 인증 완료 토큰
-   * @throws InvalidEmailVerificationTokenException 토큰이 없거나 인증 정보가 일치하지 않는 경우
+   * @throws InvalidEmailVerificationTokenException 토큰이 없거나 인증정보가 일치하지 않는 경우
    */
   public void validateVerificationToken(
       String email, EmailVerificationPurpose purpose, String verificationToken) {
+
+    if (purpose != EmailVerificationPurpose.SIGNUP) {
+      throw new InvalidEmailVerificationTokenException();
+    }
 
     String tokenKey = TOKEN_KEY_PREFIX + verificationToken;
 
     String storedVerification = redisTemplate.opsForValue().get(tokenKey);
 
-    String expectedVerification = createKeySuffix(email, purpose);
+    String generation = signupProofService.current(MemberProvider.LOCAL, email);
 
-    // Redis Key가 만료됐거나 토큰에 저장된 이메일·목적이 다르면 사용할 수 없다.
+    if (generation == null) {
+      throw new InvalidEmailVerificationTokenException();
+    }
+
+    String expectedVerification = generation + ":" + createKeySuffix(email, purpose);
+
     if (!expectedVerification.equals(storedVerification)) {
       throw new InvalidEmailVerificationTokenException();
     }
@@ -519,39 +550,6 @@ redis.call('SET', KEYS[3], '1', 'PX', tonumber(ARGV[4]))
    */
   public void invalidateVerificationToken(String verificationToken) {
     redisTemplate.delete(TOKEN_KEY_PREFIX + verificationToken);
-  }
-
-  /**
-   * 최대 실패 횟수에 도달한 인증번호를 자동 재발급합니다.
-   *
-   * <p>기존 인증번호는 검증 Lua 스크립트에서 이미 삭제되었습니다. 자동 재발급이 실패하더라도 해당 번호를 복구하지 않습니다.
-   *
-   * @param email 인증 대상 이메일
-   * @param keySuffix 인증 대상 Redis Key 접미사
-   * @param previousCode 무효화된 이전 인증번호
-   * @return 자동 재발급 결과
-   * @throws EmailVerificationResendTooSoonException 다른 발급 요청이 진행 중인 경우
-   * @throws BusinessException 발송 제한 또는 이메일 발송 실패
-   */
-  private EmailVerificationConfirmResult reissueAfterThreeFailures(
-      String email, String keySuffix, String previousCode) {
-
-    String requestId = reservePendingIssuance(keySuffix);
-
-    try {
-      // 자동 재발급은 기존 1분 재발송 제한 검사 제외
-      recordEmailSendAttempt(email, keySuffix, false);
-
-      String verificationCode = generateVerificationCode(previousCode);
-
-      sendVerificationEmail(email, verificationCode, keySuffix, requestId);
-
-      activateSentCode(keySuffix, verificationCode, requestId);
-
-      return EmailVerificationConfirmResult.reissued();
-    } finally {
-      releasePendingIssuance(keySuffix, requestId);
-    }
   }
 
   /**
@@ -637,18 +635,19 @@ redis.call('SET', KEYS[3], '1', 'PX', tonumber(ARGV[4]))
   /**
    * 인증 목적에 맞는 이메일 인증 완료 토큰을 발급합니다.
    *
-   * <p>SIGNUP은 기존 이메일 기반 저장 방식을 유지합니다. PASSWORD_RESET은 회원 식별자를 저장하고 회원별 최신 토큰 하나만 유지합니다.
+   * <p>SIGNUP은 이메일과 가입 인증 세대를 저장하고, PASSWORD_RESET은 기존 회원 식별자 기반 저장 방식을 유지합니다.
    *
    * <p>새 인증번호 발송만으로 기존 resetToken을 무효화하지 않으며, 새로운 인증번호 확인이 완료됐을 때 기존 토큰을 교체합니다.
    *
    * @param email 인증이 완료된 이메일
    * @param purpose 이메일 인증 목적
    * @param memberId 비밀번호 재설정 대상 회원 식별자, 회원가입은 null
+   * @param codePrefix 인증번호 발급 시 연결된 인증정보 접두사
    * @return 인증 완료 토큰
    * @throws IllegalStateException 재설정 토큰 발급 결과를 확인하지 못한 경우
    */
   private String completeVerification(
-      String email, EmailVerificationPurpose purpose, String memberId) {
+      String email, EmailVerificationPurpose purpose, String memberId, String codePrefix) {
 
     String verificationToken = generateVerificationToken();
     String tokenKey = TOKEN_KEY_PREFIX + verificationToken;
@@ -671,10 +670,10 @@ redis.call('SET', KEYS[3], '1', 'PX', tonumber(ARGV[4]))
       }
 
     } else {
-      // 회원가입 인증 토큰은 기존 저장 방식 유지
+      // 회원가입 인증번호에 연결된 세대를 가입 토큰에도 유지합니다.
       redisTemplate
           .opsForValue()
-          .set(tokenKey, createKeySuffix(email, purpose), verificationTokenTtl);
+          .set(tokenKey, codePrefix + createKeySuffix(email, purpose), verificationTokenTtl);
     }
 
     return verificationToken;
@@ -928,5 +927,22 @@ redis.call('SET', KEYS[3], '1', 'PX', tonumber(ARGV[4]))
     if (!Long.valueOf(1L).equals(result)) {
       throw new IllegalStateException("비밀번호 재설정 인증정보 정리 결과를 확인할 수 없습니다.");
     }
+  }
+
+  /**
+   * 탈퇴 회원의 기존 회원가입 인증번호와 발급 상태를 제거합니다.
+   *
+   * <p>이메일 발송 횟수와 재발송 제한은 기존 만료 정책을 유지합니다.
+   *
+   * @param email 탈퇴 회원 이메일
+   */
+  public void clearSignupVerification(String email) {
+    String keySuffix = createKeySuffix(email, EmailVerificationPurpose.SIGNUP);
+
+    redisTemplate.delete(
+        List.of(
+            CODE_KEY_PREFIX + keySuffix,
+            ATTEMPT_KEY_PREFIX + keySuffix,
+            PENDING_KEY_PREFIX + keySuffix));
   }
 }

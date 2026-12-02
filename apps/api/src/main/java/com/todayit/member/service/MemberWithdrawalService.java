@@ -66,6 +66,9 @@ public class MemberWithdrawalService {
     // LOCAL 회원은 인증부터 탈퇴까지 동일한 트랜잭션에서 처리합니다.
     if (provider == MemberProvider.LOCAL) {
       memberProfileFacade.withdrawLocal(memberId, command.password());
+
+      // DB 탈퇴 트랜잭션이 완료된 이후 외부 파일을 정리합니다.
+      memberProfileFacade.cleanupWithdrawnProfileImages(memberId);
       return;
     }
 
@@ -95,6 +98,8 @@ public class MemberWithdrawalService {
 
       throw exception;
     }
+
+    memberProfileFacade.cleanupWithdrawnProfileImages(memberId);
   }
 
   /**

@@ -2,6 +2,7 @@ package com.todayit.member.service;
 
 import com.todayit.common.exception.BusinessException;
 import com.todayit.member.client.external.GoogleIdentity;
+import com.todayit.member.entity.MemberProvider;
 import com.todayit.member.exception.MemberErrorCode;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
@@ -25,22 +26,31 @@ public class GoogleSignupTokenService {
   private final StringRedisTemplate redisTemplate;
   private final ObjectMapper objectMapper;
   private final SecureRandom secureRandom = new SecureRandom();
+  private final SignupProofService signupProofService;
 
   /**
    * 임시 토큰 저장에 필요한 객체를 주입받습니다.
    *
    * @param redisTemplate Redis 접근 객체
-   * @param objectMapper Google 인증 정보 직렬화 객체
+   * @param objectMapper Google 인증정보 직렬화 객체
+   * @param signupProofService 가입 인증 세대 관리 서비스
    */
-  public GoogleSignupTokenService(StringRedisTemplate redisTemplate, ObjectMapper objectMapper) {
+  public GoogleSignupTokenService(
+      StringRedisTemplate redisTemplate,
+      ObjectMapper objectMapper,
+      SignupProofService signupProofService) {
+
     this.redisTemplate = redisTemplate;
     this.objectMapper = objectMapper;
+    this.signupProofService = signupProofService;
   }
 
   /**
    * 신규 Google 사용자에게 회원가입용 임시 토큰을 발급합니다.
    *
    * <p>토큰 원문은 Redis에 저장하지 않고 해시값을 Key로 사용합니다. Google 계정 정보는 JSON으로 저장하며 30분 후 자동 만료됩니다.
+   *
+   * <p>발급 당시의 가입 인증 세대를 함께 저장하며, 회원 탈퇴로 인증 세대가 변경된 경우 기존 토큰은 사용할 수 없습니다.
    *
    * @param identity 검증된 Google 계정 정보
    * @return 회원가입용 임시 토큰 원문
@@ -52,6 +62,9 @@ public class GoogleSignupTokenService {
     if (!isValidIdentity(identity)) {
       throw new IllegalArgumentException("유효한 Google 인증 정보가 필요합니다.");
     }
+
+    String generation =
+        signupProofService.acquire(MemberProvider.GOOGLE, identity.providerUserId());
 
     byte[] tokenBytes = new byte[TOKEN_BYTE_LENGTH];
     secureRandom.nextBytes(tokenBytes);
@@ -71,44 +84,49 @@ public class GoogleSignupTokenService {
       throw new IllegalStateException("Google 회원가입 정보 직렬화에 실패했습니다.", exception);
     }
 
-    redisTemplate.opsForValue().set(redisKey, payload, TOKEN_TTL);
+    redisTemplate.opsForValue().set(redisKey, generation + "\n" + payload, TOKEN_TTL);
 
     return token;
   }
 
   /**
-   * Google 회원가입용 임시 토큰을 검증하고 사용자 정보를 조회합니다.
+   * Google 회원가입용 임시 토큰과 발급 세대를 검증합니다.
    *
-   * <p>토큰 조회 시 Redis 데이터를 삭제하지 않습니다. 실제 회원가입 DB 트랜잭션이 성공한 뒤 별도로 무효화해야 합니다.
+   * <p>실제 회원가입이 완료되기 전에는 토큰을 삭제하지 않습니다.
    *
-   * @param signupToken Google 로그인에서 발급한 임시 가입 토큰
-   * @return Google에서 인증된 사용자 정보
+   * @param signupToken Google 회원가입 임시 토큰
+   * @return 검증된 Google 사용자 정보
    * @throws BusinessException 토큰이 만료되었거나 유효하지 않은 경우
    */
   public GoogleIdentity getVerifiedIdentity(String signupToken) {
 
-    // 토큰 원문이 아닌 SHA-256 해시를 사용해 Redis Key 생성
     String redisKey = keyOf(signupToken);
-
-    // Redis에서 Google 사용자 인증 정보 조회
     String payload = redisTemplate.opsForValue().get(redisKey);
 
-    // 토큰이 없으면 만료되었거나 이미 삭제된 상태
     if (payload == null || payload.isBlank()) {
       throw new BusinessException(MemberErrorCode.GOOGLE_SIGNUP_TOKEN_INVALID);
     }
 
+    int separator = payload.indexOf('\n');
+
+    if (separator <= 0) {
+      throw new BusinessException(MemberErrorCode.GOOGLE_SIGNUP_TOKEN_INVALID);
+    }
+
+    String generation = payload.substring(0, separator);
     GoogleIdentity identity;
 
     try {
-      // JSON으로 저장했던 Google 계정 정보를 다시 객체로 변환
-      identity = objectMapper.readValue(payload, GoogleIdentity.class);
+      identity = objectMapper.readValue(payload.substring(separator + 1), GoogleIdentity.class);
+
     } catch (JacksonException exception) {
       throw new BusinessException(MemberErrorCode.GOOGLE_SIGNUP_TOKEN_INVALID);
     }
 
-    // 복원한 데이터가 정상적인 Google 인증 정보인지 재확인
-    if (!isValidIdentity(identity)) {
+    if (!isValidIdentity(identity)
+        || !generation.equals(
+            signupProofService.current(MemberProvider.GOOGLE, identity.providerUserId()))) {
+
       throw new BusinessException(MemberErrorCode.GOOGLE_SIGNUP_TOKEN_INVALID);
     }
 

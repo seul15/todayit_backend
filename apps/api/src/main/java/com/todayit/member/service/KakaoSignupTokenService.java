@@ -2,6 +2,7 @@ package com.todayit.member.service;
 
 import com.todayit.common.exception.BusinessException;
 import com.todayit.member.client.external.KakaoIdentity;
+import com.todayit.member.entity.MemberProvider;
 import com.todayit.member.exception.MemberErrorCode;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
@@ -24,22 +25,31 @@ public class KakaoSignupTokenService {
   private final StringRedisTemplate redisTemplate;
   private final ObjectMapper objectMapper;
   private final SecureRandom secureRandom = new SecureRandom();
+  private final SignupProofService signupProofService;
 
   /**
-   * 임시 토큰 관리에 필요한 객체를 주입받습니다.
+   * 임시 토큰 저장에 필요한 객체를 주입받습니다.
    *
    * @param redisTemplate Redis 접근 객체
-   * @param objectMapper Kakao 인증 정보 직렬화 객체
+   * @param objectMapper Kakao 인증정보 직렬화 객체
+   * @param signupProofService 가입 인증 세대 관리 서비스
    */
-  public KakaoSignupTokenService(StringRedisTemplate redisTemplate, ObjectMapper objectMapper) {
+  public KakaoSignupTokenService(
+      StringRedisTemplate redisTemplate,
+      ObjectMapper objectMapper,
+      SignupProofService signupProofService) {
+
     this.redisTemplate = redisTemplate;
     this.objectMapper = objectMapper;
+    this.signupProofService = signupProofService;
   }
 
   /**
    * 신규 Kakao 사용자에게 회원가입용 임시 토큰을 발급합니다.
    *
    * <p>토큰 원문은 Redis에 저장하지 않고 SHA-256 해시값을 Key로 사용합니다. Kakao 인증 정보는 JSON으로 저장하며 30분 후 자동 만료됩니다.
+   *
+   * <p>발급 당시의 가입 인증 세대를 함께 저장하며, 회원 탈퇴로 인증 세대가 변경된 경우 기존 토큰은 사용할 수 없습니다.
    *
    * @param identity Kakao에서 조회한 사용자 정보
    * @return 회원가입용 임시 토큰 원문
@@ -49,6 +59,9 @@ public class KakaoSignupTokenService {
   public String issue(KakaoIdentity identity) {
     // 사용자 ID를 검증하고 이메일 정보를 정리
     KakaoIdentity verifiedIdentity = normalizeIdentity(identity);
+
+    String generation =
+        signupProofService.acquire(MemberProvider.KAKAO, verifiedIdentity.providerUserId());
 
     // 32바이트 보안 난수 생성
     byte[] tokenBytes = new byte[TOKEN_BYTE_LENGTH];
@@ -64,43 +77,49 @@ public class KakaoSignupTokenService {
     String payload = objectMapper.writeValueAsString(verifiedIdentity);
 
     // Redis에 인증 정보를 30분간 저장
-    redisTemplate.opsForValue().set(redisKey, payload, TOKEN_TTL);
+    redisTemplate.opsForValue().set(redisKey, generation + "\n" + payload, TOKEN_TTL);
 
     return token;
   }
 
   /**
-   * Kakao 회원가입 임시 토큰을 검증하고 인증 정보를 조회합니다.
+   * Kakao 회원가입용 임시 토큰과 발급 세대를 검증합니다.
    *
-   * <p>조회 시에는 Redis 데이터를 삭제하지 않습니다. 실제 DB 회원가입이 성공한 후 별도로 무효화해야 합니다.
+   * <p>실제 회원가입이 완료되기 전에는 토큰을 삭제하지 않습니다.
    *
-   * @param signupToken Kakao 로그인에서 발급한 임시 가입 토큰
+   * @param signupToken Kakao 회원가입 임시 토큰
    * @return 검증된 Kakao 사용자 정보
-   * @throws BusinessException 가입 토큰 또는 인증 정보가 유효하지 않은 경우
+   * @throws BusinessException 토큰이 만료되었거나 유효하지 않은 경우
    */
   public KakaoIdentity getVerifiedIdentity(String signupToken) {
-    // 임시 토큰을 해싱해 Redis Key 생성
-    String redisKey = keyOf(signupToken);
 
-    // Redis에 저장된 Kakao 인증 정보 조회
+    String redisKey = keyOf(signupToken);
     String payload = redisTemplate.opsForValue().get(redisKey);
 
-    // 토큰이 존재하지 않거나 만료된 경우
     if (payload == null || payload.isBlank()) {
       throw invalidSignupToken();
     }
 
-    // JSON을 Kakao 사용자 정보로 복원
+    int separator = payload.indexOf('\n');
+
+    if (separator <= 0) {
+      throw invalidSignupToken();
+    }
+
+    String generation = payload.substring(0, separator);
     KakaoIdentity identity;
 
     try {
-      identity = objectMapper.readValue(payload, KakaoIdentity.class);
+      identity = objectMapper.readValue(payload.substring(separator + 1), KakaoIdentity.class);
+
     } catch (JacksonException exception) {
       throw invalidSignupToken();
     }
 
-    // Redis에서 복원한 인증 정보의 유효성 재검증
-    if (!isValidIdentity(identity)) {
+    if (!isValidIdentity(identity)
+        || !generation.equals(
+            signupProofService.current(MemberProvider.KAKAO, identity.providerUserId()))) {
+
       throw invalidSignupToken();
     }
 

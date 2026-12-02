@@ -65,6 +65,7 @@ class MemberWithdrawalServiceTest {
 
     // Then
     verify(memberProfileFacade).withdrawLocal(MEMBER_ID, "password123!");
+    verify(memberProfileFacade).cleanupWithdrawnProfileImages(MEMBER_ID);
     verify(memberProfileFacade, never()).withdraw(MEMBER_ID);
     verify(memberRepository, never()).findById(MEMBER_ID);
     verifyNoInteractions(googleOAuthClient, kakaoOAuthClient);
@@ -88,6 +89,7 @@ class MemberWithdrawalServiceTest {
     verify(memberProfileFacade).withdrawLocal(MEMBER_ID, "wrong-password");
     verify(memberProfileFacade, never()).withdraw(MEMBER_ID);
     verifyNoInteractions(googleOAuthClient, kakaoOAuthClient);
+    verify(memberProfileFacade, never()).cleanupWithdrawnProfileImages(any());
   }
 
   @Test
@@ -111,6 +113,7 @@ class MemberWithdrawalServiceTest {
     verify(memberProfileFacade).withdrawLocal(MEMBER_ID, null);
     verify(memberProfileFacade, never()).withdraw(MEMBER_ID);
     verifyNoInteractions(googleOAuthClient, kakaoOAuthClient);
+    verify(memberProfileFacade, never()).cleanupWithdrawnProfileImages(any());
   }
 
   @Test
@@ -135,6 +138,7 @@ class MemberWithdrawalServiceTest {
     order.verify(kakaoOAuthClient).getUserInfo("kakao-access");
     order.verify(kakaoOAuthClient).unlink("kakao-access");
     order.verify(memberProfileFacade).withdraw(MEMBER_ID);
+    order.verify(memberProfileFacade).cleanupWithdrawnProfileImages(MEMBER_ID);
 
     verify(memberProfileFacade, never()).withdrawLocal(any(), any());
   }
@@ -214,6 +218,7 @@ class MemberWithdrawalServiceTest {
     order.verify(googleOAuthClient).authenticateForWithdrawal("code", REDIRECT_URI);
     order.verify(googleOAuthClient).revoke("google-access");
     order.verify(memberProfileFacade).withdraw(MEMBER_ID);
+    order.verify(memberProfileFacade).cleanupWithdrawnProfileImages(MEMBER_ID);
 
     verify(memberProfileFacade, never()).withdrawLocal(any(), any());
   }
@@ -342,6 +347,7 @@ class MemberWithdrawalServiceTest {
     verify(memberProfileFacade).withdrawLocal(MEMBER_ID, "password123!");
     verify(memberProfileFacade, never()).withdraw(MEMBER_ID);
     verifyNoInteractions(googleOAuthClient, kakaoOAuthClient);
+    verify(memberProfileFacade, never()).cleanupWithdrawnProfileImages(any());
   }
 
   @Test
@@ -391,6 +397,7 @@ class MemberWithdrawalServiceTest {
     // Then
     verify(kakaoOAuthClient).unlink("kakao-access");
     verify(memberProfileFacade).withdraw(MEMBER_ID);
+    verify(memberProfileFacade, never()).cleanupWithdrawnProfileImages(any());
   }
 
   @Test

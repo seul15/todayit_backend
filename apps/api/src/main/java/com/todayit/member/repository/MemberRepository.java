@@ -314,4 +314,37 @@ public interface MemberRepository extends JpaRepository<Member, String> {
       @Param("memberId") String memberId,
       @Param("encodedPassword") String encodedPassword,
       @Param("updatedAt") LocalDateTime updatedAt);
+
+  /**
+   * 실제 탈퇴가 완료된 회원인지 확인합니다.
+   *
+   * @param id 회원 식별자
+   * @return 탈퇴 완료 여부
+   */
+  boolean existsByIdAndWithdrawnAtIsNotNull(String id);
+
+  /**
+   * 프로필 파일 정보가 남아 있는 탈퇴 회원을 조회합니다.
+   *
+   * @param afterId 직전에 조회한 마지막 회원 식별자
+   * @return 프로필 파일 정리 대상 회원 식별자 목록
+   */
+  @Query(
+      value =
+          """
+                  SELECT m.member_id
+                  FROM member m
+                  WHERE m.withdrawn_at IS NOT NULL
+                    AND m.member_id > :afterId
+                    AND EXISTS (
+                        SELECT 1
+                        FROM file f
+                        WHERE f.related_type = 'MEMBER_PROFILE'
+                          AND f.related_id = m.member_id
+                    )
+                  ORDER BY m.member_id
+                  LIMIT 100
+                  """,
+      nativeQuery = true)
+  List<String> findWithdrawnMemberIdsWithProfileFiles(@Param("afterId") String afterId);
 }

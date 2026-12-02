@@ -4,15 +4,12 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
-import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
-import com.todayit.common.exception.BusinessException;
-import com.todayit.common.exception.CommonErrorCode;
 import com.todayit.course.entity.Course;
 import com.todayit.course.entity.CoursePlace;
 import com.todayit.course.entity.CourseStatus;
@@ -54,7 +51,6 @@ class CourseCommandServiceTest {
   @Mock private CourseRepository courses;
   @Mock private CourseMemberLikeRepository courseMemberLikeRepository;
   @Mock private RegionQueryService regionQueryService;
-  @Mock private CourseMemberQueryService courseMemberQueryService;
   @InjectMocks private CourseCommandService service;
 
   @Test
@@ -1406,61 +1402,5 @@ class CourseCommandServiceTest {
     // then
     assertThat(updated).isNotNull();
     verify(regionQueryService).findRegionIds("11", "110");
-  }
-
-  @Test
-  @DisplayName("회원 탈퇴 시 조회된 개인 코스만 삭제한다")
-  void deletesCoursesForWithdrawal() {
-    // Given
-    String memberId = "member-1";
-    Course privateCourse = mock(Course.class);
-    Course draftCourse = mock(Course.class);
-
-    List<Course> coursesToDelete = List.of(privateCourse, draftCourse);
-
-    when(courses.findAllForWithdrawal(memberId)).thenReturn(coursesToDelete);
-
-    // When
-    service.deleteCoursesForWithdrawal(memberId);
-
-    // Then
-    verify(courses).deleteAll(coursesToDelete);
-    verify(courses).flush();
-  }
-
-  @Test
-  @DisplayName("삭제할 개인 코스가 없으면 삭제 처리를 수행하지 않는다")
-  void skipsDeletionWhenNoCoursesExist() {
-    // Given
-    String memberId = "member-1";
-
-    when(courses.findAllForWithdrawal(memberId)).thenReturn(List.of());
-
-    // When
-    service.deleteCoursesForWithdrawal(memberId);
-
-    // Then
-    verify(courses, never()).deleteAll(any());
-    verify(courses, never()).flush();
-  }
-
-  @Test
-  @DisplayName("탈퇴한 회원은 새로운 코스를 생성할 수 없다")
-  void rejectsCourseCreationForInactiveMember() {
-    // Given
-    String memberId = "member-1";
-
-    doThrow(new BusinessException(CommonErrorCode.AUTHENTICATION_REQUIRED))
-        .when(courseMemberQueryService)
-        .validateActiveMemberForUpdate(memberId);
-
-    // When
-    BusinessException exception =
-        assertThrows(BusinessException.class, () -> service.createCourse(memberId, command()));
-
-    // Then
-    assertThat(exception.getErrorCode()).isEqualTo(CommonErrorCode.AUTHENTICATION_REQUIRED);
-
-    verifyNoInteractions(courses);
   }
 }

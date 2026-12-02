@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
@@ -11,6 +12,7 @@ import static org.mockito.Mockito.when;
 
 import com.todayit.common.exception.BusinessException;
 import com.todayit.member.client.external.KakaoIdentity;
+import com.todayit.member.entity.MemberProvider;
 import com.todayit.member.exception.MemberErrorCode;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
@@ -30,6 +32,8 @@ import tools.jackson.databind.ObjectMapper;
 @ExtendWith(MockitoExtension.class)
 class KakaoSignupTokenServiceTest {
   @Mock private StringRedisTemplate redisTemplate;
+  @Mock private SignupProofService signupProofService;
+  private static final String GENERATION = "test-generation";
 
   @Mock private ValueOperations<String, String> valueOperations;
 
@@ -40,7 +44,13 @@ class KakaoSignupTokenServiceTest {
   void setUp() {
     objectMapper = new ObjectMapper();
 
-    service = new KakaoSignupTokenService(redisTemplate, objectMapper);
+    service = new KakaoSignupTokenService(redisTemplate, objectMapper, signupProofService);
+    lenient()
+        .when(signupProofService.acquire(eq(MemberProvider.KAKAO), anyString()))
+        .thenReturn(GENERATION);
+    lenient()
+        .when(signupProofService.current(eq(MemberProvider.KAKAO), anyString()))
+        .thenReturn(GENERATION);
   }
 
   @Test
@@ -66,10 +76,12 @@ class KakaoSignupTokenServiceTest {
 
     // 토큰 원문이 아니라 해시된 Key로 저장되었는지 확인
     assertThat(keyCaptor.getValue()).isEqualTo(expectedRedisKey(token));
+    assertThat(valueCaptor.getValue()).startsWith(GENERATION + "\n");
 
     // Redis에 저장된 사용자 정보 확인
     KakaoIdentity savedIdentity =
-        objectMapper.readValue(valueCaptor.getValue(), KakaoIdentity.class);
+        objectMapper.readValue(
+            valueCaptor.getValue().substring(GENERATION.length() + 1), KakaoIdentity.class);
 
     assertThat(savedIdentity).isEqualTo(identity);
   }
@@ -91,7 +103,8 @@ class KakaoSignupTokenServiceTest {
     verify(valueOperations).set(anyString(), payloadCaptor.capture(), eq(Duration.ofMinutes(30)));
 
     KakaoIdentity savedIdentity =
-        objectMapper.readValue(payloadCaptor.getValue(), KakaoIdentity.class);
+        objectMapper.readValue(
+            payloadCaptor.getValue().substring(GENERATION.length() + 1), KakaoIdentity.class);
 
     assertThat(savedIdentity).isEqualTo(new KakaoIdentity("123456789", null, false));
   }
@@ -119,7 +132,8 @@ class KakaoSignupTokenServiceTest {
 
     when(redisTemplate.opsForValue()).thenReturn(valueOperations);
 
-    when(valueOperations.get(anyString())).thenReturn(objectMapper.writeValueAsString(identity));
+    when(valueOperations.get(anyString()))
+        .thenReturn(GENERATION + "\n" + objectMapper.writeValueAsString(identity));
 
     // When
     KakaoIdentity result = service.getVerifiedIdentity(signupToken);
@@ -177,7 +191,7 @@ class KakaoSignupTokenServiceTest {
     when(redisTemplate.opsForValue()).thenReturn(valueOperations);
 
     when(valueOperations.get(anyString()))
-        .thenReturn(objectMapper.writeValueAsString(invalidIdentity));
+        .thenReturn(GENERATION + "\n" + objectMapper.writeValueAsString(invalidIdentity));
 
     // When & Then
     assertThatThrownBy(() -> service.getVerifiedIdentity(signupToken))
@@ -214,5 +228,23 @@ class KakaoSignupTokenServiceTest {
 
     return "auth:oauth-signup:kakao:"
         + Base64.getUrlEncoder().withoutPadding().encodeToString(hash);
+  }
+
+  @Test
+  @DisplayName("탈퇴 이전 발급 세대의 Kakao 가입 토큰은 거부한다")
+  void rejectsRevokedSignupToken() {
+    String token = "a".repeat(43);
+    KakaoIdentity identity = new KakaoIdentity("123456789", null, false);
+    when(redisTemplate.opsForValue()).thenReturn(valueOperations);
+    when(valueOperations.get(anyString()))
+        .thenReturn(GENERATION + "\n" + objectMapper.writeValueAsString(identity));
+    when(signupProofService.current(MemberProvider.KAKAO, "123456789"))
+        .thenReturn("new-generation");
+    assertThatThrownBy(() -> service.getVerifiedIdentity(token))
+        .isInstanceOfSatisfying(
+            BusinessException.class,
+            exception ->
+                assertThat(exception.getErrorCode())
+                    .isEqualTo(MemberErrorCode.KAKAO_SIGNUP_TOKEN_INVALID));
   }
 }

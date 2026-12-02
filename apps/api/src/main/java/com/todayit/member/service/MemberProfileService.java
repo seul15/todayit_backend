@@ -2,12 +2,10 @@ package com.todayit.member.service;
 
 import com.todayit.common.auth.service.LoginAttemptService;
 import com.todayit.common.exception.BusinessException;
-import com.todayit.common.exception.CommonErrorCode;
 import com.todayit.common.exception.InvalidRequestException;
 import com.todayit.course.entity.Region;
 import com.todayit.course.exception.InvalidRegionPathException;
 import com.todayit.course.repository.RegionRepository;
-import com.todayit.course.service.CourseMemberQueryService;
 import com.todayit.member.entity.Member;
 import com.todayit.member.entity.MemberProvider;
 import com.todayit.member.entity.PreferredRegionCode;
@@ -26,12 +24,11 @@ import java.util.Set;
 import org.hibernate.exception.ConstraintViolationException;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.stereotype.Service;
-import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
 /** 회원 프로필 변경과 약관 동의 검증을 처리합니다. */
 @Service
-public class MemberProfileService implements CourseMemberQueryService {
+public class MemberProfileService {
 
   private static final String PROFILE_IMAGE_AGREEMENT_CODE = "PROFILE_IMAGE";
   private static final String PREFERENCE_AGREEMENT_CODE = "PREFERENCE";
@@ -89,6 +86,7 @@ public class MemberProfileService implements CourseMemberQueryService {
   private final MemberRoleRepository memberRoleRepository;
   private final EmailVerificationService emailVerificationService;
   private final LoginAttemptService loginAttemptService;
+  private final SignupProofService signupProofService;
 
   /**
    * 회원 프로필 변경 및 탈퇴 처리에 필요한 저장소와 서비스를 주입받습니다.
@@ -100,6 +98,7 @@ public class MemberProfileService implements CourseMemberQueryService {
    * @param memberRoleRepository 회원 권한 Repository
    * @param emailVerificationService 이메일 인증 서비스
    * @param loginAttemptService 로그인 실패 횟수 관리 서비스
+   * @param signupProofService 가입 인증 세대 관리 서비스
    */
   public MemberProfileService(
       MemberRepository memberRepository,
@@ -108,7 +107,8 @@ public class MemberProfileService implements CourseMemberQueryService {
       RegionRepository regionRepository,
       MemberRoleRepository memberRoleRepository,
       EmailVerificationService emailVerificationService,
-      LoginAttemptService loginAttemptService) {
+      LoginAttemptService loginAttemptService,
+      SignupProofService signupProofService) {
 
     this.memberRepository = memberRepository;
     this.memberAgreementRepository = memberAgreementRepository;
@@ -117,6 +117,7 @@ public class MemberProfileService implements CourseMemberQueryService {
     this.memberRoleRepository = memberRoleRepository;
     this.emailVerificationService = emailVerificationService;
     this.loginAttemptService = loginAttemptService;
+    this.signupProofService = signupProofService;
   }
 
   /**
@@ -287,17 +288,6 @@ public class MemberProfileService implements CourseMemberQueryService {
     findActiveMember(memberId);
   }
 
-  /** {@inheritDoc} */
-  @Override
-  @Transactional(propagation = Propagation.MANDATORY)
-  public void validateActiveMemberForUpdate(String memberId) {
-    boolean active = memberRepository.findActiveStatusForUpdate(memberId).orElse(false);
-
-    if (!active) {
-      throw new BusinessException(CommonErrorCode.AUTHENTICATION_REQUIRED);
-    }
-  }
-
   private Member findActiveMember(String memberId) {
     return memberRepository
         .findById(memberId)
@@ -410,9 +400,9 @@ public class MemberProfileService implements CourseMemberQueryService {
   /**
    * 회원을 탈퇴 상태로 변경하고 개인정보 및 이용 권한을 제거합니다.
    *
-   * <p>회원 행을 잠근 뒤 개인정보를 파기하여 로그인, 비밀번호 재설정 및 프로필 변경과 동시에 수행되는 경우에도 탈퇴 상태가 유지되도록 합니다.
+   * <p>기존 서비스 데이터의 참조 관계를 유지하기 위해 회원 행은 보존합니다.
    *
-   * <p>코스 및 반응 데이터의 참조 관계를 위해 회원 행은 유지합니다. LOCAL 회원의 비밀번호 재설정 인증정보와 로그인 실패 기록은 함께 제거합니다.
+   * <p>LOCAL 회원의 이메일 인증정보와 로그인 실패 기록을 제거하고, 모든 가입 방식에서 기존 회원가입 인증정보를 무효화합니다.
    *
    * @param memberId 탈퇴할 회원 식별자
    * @throws BusinessException 회원이 없거나 이미 비활성 상태인 경우
@@ -420,11 +410,13 @@ public class MemberProfileService implements CourseMemberQueryService {
   @Transactional
   public void withdraw(String memberId) {
 
-    // 개인정보 파기 전에 기존 회원 정보와 행 잠금을 확보합니다.
     Member member = findActiveMemberForUpdate(memberId);
 
     String email = member.getEmail();
     MemberProvider provider = member.getProvider();
+
+    // 개인정보 파기 전에 기존 가입 식별자를 확보합니다.
+    String signupIdentifier = provider == MemberProvider.LOCAL ? email : member.getProviderUserId();
 
     LocalDateTime now = LocalDateTime.now();
 
@@ -434,12 +426,40 @@ public class MemberProfileService implements CourseMemberQueryService {
       throw new BusinessException(MemberErrorCode.MEMBER_NOT_FOUND);
     }
 
-    // 약관 동의 이력은 보존하고 서비스 이용 권한만 제거합니다.
+    // 약관 동의 이력은 유지하고 서비스 이용 권한만 제거합니다.
     memberRoleRepository.deleteByMemberId(memberId);
+
+    // 탈퇴 이전에 발급된 모든 가입 인증정보를 무효화합니다.
+    if (signupIdentifier != null && !signupIdentifier.isBlank()) {
+      signupProofService.revoke(provider, signupIdentifier);
+    }
 
     if (provider == MemberProvider.LOCAL && email != null) {
       emailVerificationService.clearPasswordReset(email, memberId);
+      emailVerificationService.clearSignupVerification(email);
       loginAttemptService.resetFailures(email);
     }
+  }
+
+  /**
+   * 실제 탈퇴가 완료된 회원인지 확인합니다.
+   *
+   * @param memberId 회원 식별자
+   * @return 탈퇴 완료 여부
+   */
+  @Transactional(readOnly = true)
+  public boolean isWithdrawn(String memberId) {
+    return memberRepository.existsByIdAndWithdrawnAtIsNotNull(memberId);
+  }
+
+  /**
+   * 프로필 파일 정리가 필요한 탈퇴 회원을 조회합니다.
+   *
+   * @param afterId 직전에 조회한 마지막 회원 식별자
+   * @return 정리 대상 회원 식별자 목록
+   */
+  @Transactional(readOnly = true)
+  public List<String> findWithdrawnMembersWithProfileFiles(String afterId) {
+    return memberRepository.findWithdrawnMemberIdsWithProfileFiles(afterId);
   }
 }

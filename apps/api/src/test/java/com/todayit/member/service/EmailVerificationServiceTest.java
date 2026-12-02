@@ -18,6 +18,7 @@ import static org.mockito.Mockito.when;
 import com.todayit.common.exception.BusinessException;
 import com.todayit.member.client.external.ResendEmailClient;
 import com.todayit.member.entity.EmailVerificationPurpose;
+import com.todayit.member.entity.MemberProvider;
 import com.todayit.member.exception.EmailVerificationCodeExpiredException;
 import com.todayit.member.exception.EmailVerificationResendTooSoonException;
 import com.todayit.member.exception.InvalidEmailVerificationCodeException;
@@ -44,6 +45,8 @@ public class EmailVerificationServiceTest {
   @Mock private StringRedisTemplate redisTemplate;
   @Mock private ValueOperations<String, String> valueOperations;
   @Mock private ResendEmailClient resendEmailClient;
+  @Mock private SignupProofService signupProofService;
+  private static final String GENERATION = "test-generation";
   private EmailVerificationService emailVerificationService;
 
   private void mockSendLimitResult(
@@ -105,13 +108,25 @@ public class EmailVerificationServiceTest {
                     "auth:email-verification:pending:" + suffix)),
             eq(submittedCode),
             eq("3"),
-            eq(purpose == EmailVerificationPurpose.PASSWORD_RESET ? MEMBER_ID + ":" : "")))
+            eq(
+                purpose == EmailVerificationPurpose.PASSWORD_RESET
+                    ? MEMBER_ID + ":"
+                    : GENERATION + ":")))
         .thenReturn(result);
   }
 
   @BeforeEach
   void setUp() {
     lenient().when(redisTemplate.opsForValue()).thenReturn(valueOperations);
+    lenient()
+        .when(signupProofService.acquire(eq(MemberProvider.LOCAL), anyString()))
+        .thenReturn(GENERATION);
+    lenient()
+        .when(signupProofService.refresh(eq(MemberProvider.LOCAL), anyString()))
+        .thenReturn(GENERATION);
+    lenient()
+        .when(signupProofService.current(eq(MemberProvider.LOCAL), anyString()))
+        .thenReturn(GENERATION);
 
     // 인증번호 발급 진행 상태 선점에 성공한 상황
     lenient()
@@ -126,6 +141,7 @@ public class EmailVerificationServiceTest {
         new EmailVerificationService(
             redisTemplate,
             resendEmailClient,
+            signupProofService,
             Duration.ofMinutes(30),
             Duration.ofMinutes(1),
             3L,
@@ -136,7 +152,7 @@ public class EmailVerificationServiceTest {
   }
 
   @Test
-  @DisplayName("이메일 인증번호를 발급하면 6자리 번호를 Redis에 30분 동안 저장한다")
+  @DisplayName("이메일 인증번호를 발급하면 가입 인증 세대와 6자리 번호를 30분 동안 저장한다")
   void issuesVerificationCode() {
     // Given
     String email = "test@test.com";
@@ -163,7 +179,7 @@ public class EmailVerificationServiceTest {
             eq(
                 List.of(
                     codeKey, attemptKey, "auth:email-verification:pending:SIGNUP:test@test.com")),
-            eq(verificationCode),
+            eq(GENERATION + ":" + verificationCode),
             eq("1800000"),
             anyString());
 
@@ -208,7 +224,7 @@ public class EmailVerificationServiceTest {
     String resendKey = "auth:email-verification:resend:" + keySuffix;
     String pendingKey = "auth:email-verification:pending:" + keySuffix;
 
-    when(valueOperations.get(codeKey)).thenReturn(verificationCode);
+    when(valueOperations.get(codeKey)).thenReturn(GENERATION + ":" + verificationCode);
 
     // Lua에서 인증 성공(-1)을 반환
     mockVerificationResult(email, purpose, verificationCode, -1L);
@@ -229,9 +245,9 @@ public class EmailVerificationServiceTest {
             eq(List.of(codeKey, attemptKey, resendKey, pendingKey)),
             eq(verificationCode),
             eq("3"),
-            eq(""));
+            eq(GENERATION + ":"));
 
-    verify(valueOperations).set(tokenKey, keySuffix, Duration.ofMinutes(30));
+    verify(valueOperations).set(tokenKey, GENERATION + ":" + keySuffix, Duration.ofMinutes(30));
   }
 
   @Test
@@ -263,7 +279,7 @@ public class EmailVerificationServiceTest {
 
     String codeKey = "auth:email-verification:code:SIGNUP:" + email;
 
-    when(valueOperations.get(codeKey)).thenReturn("123456");
+    when(valueOperations.get(codeKey)).thenReturn(GENERATION + ":123456");
 
     // 첫 번째 인증 실패
     mockVerificationResult(email, purpose, "999999", 1L);
@@ -292,7 +308,7 @@ public class EmailVerificationServiceTest {
     String attemptKey = "auth:email-verification:attempt:" + keySuffix;
     String pendingKey = "auth:email-verification:pending:" + keySuffix;
 
-    when(valueOperations.get(codeKey)).thenReturn("123456");
+    when(valueOperations.get(codeKey)).thenReturn(GENERATION + ":123456");
 
     // 세 번째 인증 실패로 자동 재발급 필요
     mockVerificationResult(email, purpose, "999999", -3L);
@@ -322,7 +338,8 @@ public class EmailVerificationServiceTest {
             eq("1800000"),
             anyString());
 
-    String reissuedCode = codeCaptor.getValue();
+    assertTrue(codeCaptor.getValue().startsWith(GENERATION + ":"));
+    String reissuedCode = codeCaptor.getValue().substring(GENERATION.length() + 1);
 
     assertTrue(reissuedCode.matches("[0-9]{6}"));
     assertFalse("123456".equals(reissuedCode));
@@ -339,7 +356,7 @@ public class EmailVerificationServiceTest {
 
     String codeKey = "auth:email-verification:code:SIGNUP:" + email;
 
-    when(valueOperations.get(codeKey)).thenReturn("123456");
+    when(valueOperations.get(codeKey)).thenReturn(GENERATION + ":123456");
 
     // 세 번째 실패로 기존 인증번호 무효화
     mockVerificationResult(email, purpose, "999999", -3L);
@@ -370,7 +387,7 @@ public class EmailVerificationServiceTest {
 
     String tokenKey = "auth:email-verification:token:" + verificationToken;
 
-    when(valueOperations.get(tokenKey)).thenReturn("SIGNUP:test@test.com");
+    when(valueOperations.get(tokenKey)).thenReturn(GENERATION + ":SIGNUP:test@test.com");
 
     // When
     emailVerificationService.validateVerificationToken(email, purpose, verificationToken);
@@ -413,7 +430,7 @@ public class EmailVerificationServiceTest {
 
     String tokenKey = "auth:email-verification:token:" + verificationToken;
 
-    when(valueOperations.get(tokenKey)).thenReturn("SIGNUP:test@test.com");
+    when(valueOperations.get(tokenKey)).thenReturn(GENERATION + ":SIGNUP:test@test.com");
 
     // When
     InvalidEmailVerificationTokenException exception =
@@ -558,5 +575,28 @@ public class EmailVerificationServiceTest {
     assertThrows(
         InvalidEmailVerificationTokenException.class,
         () -> emailVerificationService.findPasswordResetMemberId("legacy-token"));
+  }
+
+  @Test
+  @DisplayName("이전 세대의 가입 인증 토큰은 사용할 수 없다")
+  void rejectsRevokedSignupVerificationToken() {
+    when(valueOperations.get("auth:email-verification:token:old-token"))
+        .thenReturn("old-generation:SIGNUP:test@test.com");
+    assertThrows(
+        InvalidEmailVerificationTokenException.class,
+        () ->
+            emailVerificationService.validateVerificationToken(
+                "test@test.com", EmailVerificationPurpose.SIGNUP, "old-token"));
+  }
+
+  @Test
+  @DisplayName("가입 인증 세대가 사라졌으면 인증번호를 소비하지 않는다")
+  void rejectsCodeWithoutSignupGeneration() {
+    when(signupProofService.refresh(MemberProvider.LOCAL, "test@test.com")).thenReturn(null);
+    assertThrows(
+        EmailVerificationCodeExpiredException.class,
+        () ->
+            emailVerificationService.confirmCode(
+                "test@test.com", EmailVerificationPurpose.SIGNUP, "123456"));
   }
 }

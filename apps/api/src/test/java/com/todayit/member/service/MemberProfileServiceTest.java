@@ -13,11 +13,11 @@ import static org.mockito.Mockito.when;
 
 import com.todayit.common.auth.service.LoginAttemptService;
 import com.todayit.common.exception.BusinessException;
-import com.todayit.common.exception.CommonErrorCode;
 import com.todayit.course.entity.Region;
 import com.todayit.course.exception.InvalidRegionPathException;
 import com.todayit.course.repository.RegionRepository;
 import com.todayit.member.entity.Member;
+import com.todayit.member.entity.MemberProvider;
 import com.todayit.member.entity.PreferredRegionCode;
 import com.todayit.member.exception.MemberErrorCode;
 import com.todayit.member.repository.MemberAgreementRepository;
@@ -53,6 +53,7 @@ class MemberProfileServiceTest {
   @Mock private MemberRoleRepository memberRoleRepository;
   @Mock private EmailVerificationService emailVerificationService;
   @Mock private LoginAttemptService loginAttemptService;
+  @Mock private SignupProofService signupProofService;
 
   private MemberProfileService service;
 
@@ -66,7 +67,8 @@ class MemberProfileServiceTest {
             regionRepository,
             memberRoleRepository,
             emailVerificationService,
-            loginAttemptService);
+            loginAttemptService,
+            signupProofService);
   }
 
   @Test
@@ -431,6 +433,8 @@ class MemberProfileServiceTest {
 
     verify(memberRoleRepository).deleteByMemberId(memberId);
     verify(emailVerificationService).clearPasswordReset(email, memberId);
+    verify(emailVerificationService).clearSignupVerification(email);
+    verify(signupProofService).revoke(MemberProvider.LOCAL, email);
     verify(loginAttemptService).resetFailures(email);
   }
 
@@ -480,6 +484,7 @@ class MemberProfileServiceTest {
     verify(emailVerificationService, never()).clearPasswordReset(anyString(), anyString());
 
     verify(loginAttemptService, never()).resetFailures(anyString());
+    verify(signupProofService).revoke(MemberProvider.GOOGLE, "google-user-1");
   }
 
   @Test
@@ -506,35 +511,37 @@ class MemberProfileServiceTest {
     verify(emailVerificationService, never()).clearPasswordReset(anyString(), anyString());
 
     verify(loginAttemptService, never()).resetFailures(anyString());
+    verify(signupProofService, never()).revoke(any(), anyString());
   }
 
   @Test
-  @DisplayName("활성 회원의 코스 변경 요청은 회원 행 잠금을 획득한다")
-  void validatesActiveMemberForCourseUpdate() {
-    // Given
-    String memberId = "member-1";
+  @DisplayName("Kakao 탈퇴 시 해당 계정의 가입 인증을 무효화한다")
+  void revokesKakaoSignupProof() {
+    Member member = Member.createKakao("123456789", "테스트");
+    String memberId = member.getId();
+    when(memberRepository.findByIdForUpdate(memberId)).thenReturn(Optional.of(member));
+    when(memberRepository.deactivate(eq(memberId), any(LocalDateTime.class))).thenReturn(1);
 
-    when(memberRepository.findActiveStatusForUpdate(memberId)).thenReturn(Optional.of(true));
+    service.withdraw(memberId);
 
-    // When & Then
-    assertThatCode(() -> service.validateActiveMemberForUpdate(memberId))
-        .doesNotThrowAnyException();
+    verify(signupProofService).revoke(MemberProvider.KAKAO, "123456789");
+    verify(emailVerificationService, never()).clearSignupVerification(anyString());
   }
 
   @Test
-  @DisplayName("비활성 회원의 코스 변경 요청은 인증 오류로 처리한다")
-  void rejectsInactiveMemberForCourseUpdate() {
-    // Given
-    String memberId = "member-1";
+  @DisplayName("탈퇴 여부는 기존 활성 상태와 별개로 확인한다")
+  void checksWithdrawnStatus() {
+    when(memberRepository.existsByIdAndWithdrawnAtIsNotNull("member-1")).thenReturn(true);
+    assertThat(service.isWithdrawn("member-1")).isTrue();
+    assertThat(service.isWithdrawn("member-2")).isFalse();
+  }
 
-    when(memberRepository.findActiveStatusForUpdate(memberId)).thenReturn(Optional.of(false));
-
-    // When & Then
-    assertThatThrownBy(() -> service.validateActiveMemberForUpdate(memberId))
-        .isInstanceOfSatisfying(
-            BusinessException.class,
-            exception ->
-                assertThat(exception.getErrorCode())
-                    .isEqualTo(CommonErrorCode.AUTHENTICATION_REQUIRED));
+  @Test
+  @DisplayName("탈퇴 회원의 잔존 프로필 파일 정리 대상 조회를 위임한다")
+  void findsWithdrawnMembersWithProfileFiles() {
+    when(memberRepository.findWithdrawnMemberIdsWithProfileFiles("member-1"))
+        .thenReturn(List.of("member-2"));
+    assertThat(service.findWithdrawnMembersWithProfileFiles("member-1"))
+        .containsExactly("member-2");
   }
 }
