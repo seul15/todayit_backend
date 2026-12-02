@@ -2,10 +2,12 @@ package com.todayit.member.service;
 
 import com.todayit.common.auth.service.LoginAttemptService;
 import com.todayit.common.exception.BusinessException;
+import com.todayit.common.exception.CommonErrorCode;
 import com.todayit.common.exception.InvalidRequestException;
 import com.todayit.course.entity.Region;
 import com.todayit.course.exception.InvalidRegionPathException;
 import com.todayit.course.repository.RegionRepository;
+import com.todayit.course.service.CourseMemberQueryService;
 import com.todayit.member.entity.Member;
 import com.todayit.member.entity.MemberProvider;
 import com.todayit.member.entity.PreferredRegionCode;
@@ -24,11 +26,12 @@ import java.util.Set;
 import org.hibernate.exception.ConstraintViolationException;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
 /** 회원 프로필 변경과 약관 동의 검증을 처리합니다. */
 @Service
-public class MemberProfileService {
+public class MemberProfileService implements CourseMemberQueryService {
 
   private static final String PROFILE_IMAGE_AGREEMENT_CODE = "PROFILE_IMAGE";
   private static final String PREFERENCE_AGREEMENT_CODE = "PREFERENCE";
@@ -284,6 +287,17 @@ public class MemberProfileService {
     findActiveMember(memberId);
   }
 
+  /** {@inheritDoc} */
+  @Override
+  @Transactional(propagation = Propagation.MANDATORY)
+  public void validateActiveMemberForUpdate(String memberId) {
+    boolean active = memberRepository.findActiveStatusForUpdate(memberId).orElse(false);
+
+    if (!active) {
+      throw new BusinessException(CommonErrorCode.AUTHENTICATION_REQUIRED);
+    }
+  }
+
   private Member findActiveMember(String memberId) {
     return memberRepository
         .findById(memberId)
@@ -291,7 +305,14 @@ public class MemberProfileService {
         .orElseThrow(() -> new BusinessException(MemberErrorCode.MEMBER_NOT_FOUND));
   }
 
-  private Member findActiveMemberForUpdate(String memberId) {
+  /**
+   * 회원 행을 잠그고 활성 상태인 회원을 조회합니다.
+   *
+   * @param memberId 회원 식별자
+   * @return 활성 회원 정보
+   * @throws BusinessException 회원이 없거나 비활성 상태인 경우
+   */
+  Member findActiveMemberForUpdate(String memberId) {
     return memberRepository
         .findByIdForUpdate(memberId)
         .filter(Member::isActive)

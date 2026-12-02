@@ -1,5 +1,6 @@
 package com.todayit.common.auth.handler;
 
+import com.todayit.common.exception.CommonErrorCode;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import java.io.IOException;
@@ -17,11 +18,6 @@ import tools.jackson.databind.json.JsonMapper;
  */
 @Component
 public class RestAuthenticationEntryPoint implements AuthenticationEntryPoint {
-
-  // 임시 오류 코드 입니다.
-  private static final String ERROR_CODE = "AUTHENTICATION_REQUIRED";
-  private static final String ERROR_MESSAGE = "인증이 필요합니다.";
-
   // 클라이언트에게 전달되는 인증 실패 메세지
   private final JsonMapper jsonMapper;
 
@@ -47,8 +43,8 @@ public class RestAuthenticationEntryPoint implements AuthenticationEntryPoint {
     Map<String, Object> errorResponse =
         Map.of(
             "success", false,
-            "code", ERROR_CODE,
-            "message", ERROR_MESSAGE);
+            "code", CommonErrorCode.AUTHENTICATION_REQUIRED.code(),
+            "message", CommonErrorCode.AUTHENTICATION_REQUIRED.message());
 
     jsonMapper.writeValue(response.getOutputStream(), errorResponse);
   }

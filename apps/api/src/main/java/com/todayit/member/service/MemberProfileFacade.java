@@ -6,6 +6,12 @@ import com.todayit.common.exception.InvalidRequestException;
 import com.todayit.common.file.entity.FileRelatedType;
 import com.todayit.common.file.service.FileManagementService;
 import com.todayit.common.file.service.model.FileResult;
+import com.todayit.course.service.CourseCommandService;
+import com.todayit.member.entity.Member;
+import com.todayit.member.entity.MemberProvider;
+import com.todayit.member.exception.MemberErrorCode;
+import com.todayit.member.service.command.LoginCommand;
+import com.todayit.member.service.model.MemberLoginResult;
 import com.todayit.member.service.model.MemberProfileResult;
 import java.util.List;
 import java.util.concurrent.atomic.AtomicReference;
@@ -28,6 +34,8 @@ public class MemberProfileFacade {
   private final MemberProfileService memberProfileService;
   private final FileManagementService fileManagementService;
   private final RefreshTokenService refreshTokenService;
+  private final MemberLoginService memberLoginService;
+  private final CourseCommandService courseCommandService;
 
   /**
    * 회원 프로필 관리와 탈퇴 처리에 필요한 서비스를 주입받습니다.
@@ -35,14 +43,21 @@ public class MemberProfileFacade {
    * @param memberProfileService 회원 프로필 변경 및 탈퇴 처리 서비스
    * @param fileManagementService 공용 파일 관리 서비스
    * @param refreshTokenService 로그인 세션 관리 서비스
+   * @param memberLoginService LOCAL 회원 인증 서비스
+   * @param courseCommandService 코스 변경 및 삭제 서비스
    */
   public MemberProfileFacade(
       MemberProfileService memberProfileService,
       FileManagementService fileManagementService,
-      RefreshTokenService refreshTokenService) {
+      RefreshTokenService refreshTokenService,
+      MemberLoginService memberLoginService,
+      CourseCommandService courseCommandService) {
+
     this.memberProfileService = memberProfileService;
     this.fileManagementService = fileManagementService;
     this.refreshTokenService = refreshTokenService;
+    this.memberLoginService = memberLoginService;
+    this.courseCommandService = courseCommandService;
   }
 
   /**
@@ -115,20 +130,66 @@ public class MemberProfileFacade {
   }
 
   /**
-   * 회원 개인정보와 이용 권한을 제거하고 모든 로그인 세션을 종료합니다.
+   * LOCAL 회원의 현재 비밀번호를 확인하고 탈퇴 처리합니다.
    *
-   * <p>회원 행은 코스 및 반응 데이터의 참조 관계를 유지하기 위해 보존합니다. 회원 개인정보 파기와 권한 삭제 이후 Redis의 모든 로그인 세션 및 Refresh
-   * Token을 제거합니다.
+   * <p>회원 행을 잠근 상태에서 기존 로그인 인증을 수행하고 탈퇴까지 완료합니다. 인증 이후 비밀번호가 변경되거나 다른 계정이 동일 이메일을 사용하는 상황을 방지합니다.
    *
-   * <p>Redis 처리 중 예외가 발생하면 회원 탈퇴와 권한 삭제에 대한 DB 트랜잭션은 롤백됩니다. 이미 삭제된 Redis 인증정보 및 세션은 복구되지 않으므로 두
-   * 저장소의 완전한 원자성은 보장하지 않습니다.
+   * @param memberId 탈퇴할 회원 식별자
+   * @param password 현재 비밀번호
+   * @throws InvalidRequestException 현재 비밀번호가 누락된 경우
+   * @throws BusinessException 회원 조회 또는 본인 확인에 실패한 경우
+   */
+  @Transactional
+  public void withdrawLocal(String memberId, String password) {
+    if (password == null) {
+      throw new InvalidRequestException("LOCAL 회원은 현재 비밀번호를 입력해 주세요.");
+    }
+
+    Member member = memberProfileService.findActiveMemberForUpdate(memberId);
+
+    if (member.getProvider() != MemberProvider.LOCAL) {
+      throw new BusinessException(MemberErrorCode.MEMBER_NOT_FOUND);
+    }
+
+    // 기존 비밀번호 검증과 로그인 실패 횟수 관리 로직을 재사용합니다.
+    MemberLoginResult authenticated =
+        memberLoginService.login(new LoginCommand(member.getEmail(), password));
+
+    if (!memberId.equals(authenticated.memberId())) {
+      throw new BusinessException(MemberErrorCode.WITHDRAWAL_ACCOUNT_MISMATCH);
+    }
+
+    withdrawMember(memberId);
+  }
+
+  /**
+   * 회원 개인정보와 이용 권한을 제거하고 개인 코스 및 로그인 세션을 정리합니다.
+   *
+   * <p>외부 OAuth 인증 및 연결 해제가 완료된 소셜 회원의 탈퇴 처리에 사용합니다.
+   *
+   * <p>공개 확정 코스와 유지 코스의 유효 반응은 보존합니다. DB 변경 또는 Redis 처리에 실패하면 DB 트랜잭션은 롤백됩니다. 이미 삭제된 Redis 데이터는
+   * 복구되지 않습니다.
    *
    * @param memberId 탈퇴할 회원 식별자
    * @throws BusinessException 회원이 존재하지 않거나 비활성 상태인 경우
    */
   @Transactional
   public void withdraw(String memberId) {
+    withdrawMember(memberId);
+  }
+
+  /**
+   * 가입 방식에 관계없이 공통 회원 탈퇴 처리를 수행합니다.
+   *
+   * @param memberId 탈퇴할 회원 식별자
+   */
+  private void withdrawMember(String memberId) {
     memberProfileService.withdraw(memberId);
+
+    // 공개 확정 코스를 제외한 회원 개인 코스를 정리합니다.
+    courseCommandService.deleteCoursesForWithdrawal(memberId);
+
+    // 탈퇴 회원의 모든 로그인 세션을 종료합니다.
     refreshTokenService.deleteAll(memberId);
   }
 

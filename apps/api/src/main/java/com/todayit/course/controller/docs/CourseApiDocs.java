@@ -108,7 +108,7 @@ public interface CourseApiDocs {
                 })),
     @ApiResponse(
         responseCode = "401",
-        description = "인증 실패",
+        description = "인증 실패 또는 회원 비활성화",
         content =
             @Content(
                 mediaType = MediaType.APPLICATION_JSON_VALUE,
@@ -117,7 +117,7 @@ public interface CourseApiDocs {
                     @ExampleObject(
                         value =
                             """
-                    {"success":false,"code":"UNAUTHORIZED","message":"인증이 필요합니다."}
+                    {"success":false,"code":"AUTHENTICATION_REQUIRED","message":"인증이 필요합니다."}
                     """))),
     @ApiResponse(
         responseCode = "500",
@@ -348,7 +348,7 @@ public interface CourseApiDocs {
                 })),
     @ApiResponse(
         responseCode = "401",
-        description = "인증 실패",
+        description = "인증 실패 또는 회원 비활성화",
         content =
             @Content(
                 mediaType = MediaType.APPLICATION_JSON_VALUE,
@@ -357,7 +357,7 @@ public interface CourseApiDocs {
                     @ExampleObject(
                         value =
                             """
-                    {"success":false,"code":"UNAUTHORIZED","message":"인증이 필요합니다."}
+                    {"success":false,"code":"AUTHENTICATION_REQUIRED","message":"인증이 필요합니다."}
                     """))),
     @ApiResponse(
         responseCode = "404",
@@ -470,7 +470,7 @@ public interface CourseApiDocs {
                     """))),
     @ApiResponse(
         responseCode = "401",
-        description = "인증 실패",
+        description = "인증 실패 또는 회원 비활성화",
         content =
             @Content(
                 mediaType = MediaType.APPLICATION_JSON_VALUE,
@@ -479,7 +479,7 @@ public interface CourseApiDocs {
                     @ExampleObject(
                         value =
                             """
-                    {"success":false,"code":"UNAUTHORIZED","message":"인증이 필요합니다."}
+                    {"success":false,"code":"AUTHENTICATION_REQUIRED","message":"인증이 필요합니다."}
                     """))),
     @ApiResponse(
         responseCode = "404",
@@ -560,7 +560,7 @@ public interface CourseApiDocs {
                     """))),
     @ApiResponse(
         responseCode = "401",
-        description = "인증 실패",
+        description = "인증 실패 또는 회원 비활성화",
         content =
             @Content(
                 mediaType = MediaType.APPLICATION_JSON_VALUE,
@@ -569,7 +569,7 @@ public interface CourseApiDocs {
                     @ExampleObject(
                         value =
                             """
-                    {"success":false,"code":"UNAUTHORIZED","message":"인증이 필요합니다."}
+                    {"success":false,"code":"AUTHENTICATION_REQUIRED","message":"인증이 필요합니다."}
                     """))),
     @ApiResponse(
         responseCode = "404",
@@ -627,7 +627,7 @@ public interface CourseApiDocs {
     @ApiResponse(responseCode = "204", description = "코스 영구 삭제 성공"),
     @ApiResponse(
         responseCode = "401",
-        description = "인증 실패",
+        description = "인증 실패 또는 회원 비활성화",
         content =
             @Content(
                 mediaType = MediaType.APPLICATION_JSON_VALUE,
@@ -636,7 +636,7 @@ public interface CourseApiDocs {
                     @ExampleObject(
                         value =
                             """
-                    {"success":false,"code":"UNAUTHORIZED","message":"인증이 필요합니다."}
+                    {"success":false,"code":"AUTHENTICATION_REQUIRED","message":"인증이 필요합니다."}
                     """))),
     @ApiResponse(
         responseCode = "404",
@@ -733,7 +733,7 @@ public interface CourseApiDocs {
                     """))),
     @ApiResponse(
         responseCode = "401",
-        description = "인증 실패",
+        description = "인증 실패 또는 회원 비활성화",
         content =
             @Content(
                 mediaType = MediaType.APPLICATION_JSON_VALUE,
@@ -742,7 +742,7 @@ public interface CourseApiDocs {
                     @ExampleObject(
                         value =
                             """
-                    {"success":false,"code":"UNAUTHORIZED","message":"인증이 필요합니다."}
+                    {"success":false,"code":"AUTHENTICATION_REQUIRED","message":"인증이 필요합니다."}
                     """))),
     @ApiResponse(
         responseCode = "404",
@@ -809,7 +809,7 @@ public interface CourseApiDocs {
                     """))),
     @ApiResponse(
         responseCode = "401",
-        description = "인증 실패",
+        description = "인증 실패 또는 회원 비활성화",
         content =
             @Content(
                 mediaType = MediaType.APPLICATION_JSON_VALUE,
@@ -818,7 +818,7 @@ public interface CourseApiDocs {
                     @ExampleObject(
                         value =
                             """
-                    {"success":false,"code":"UNAUTHORIZED","message":"인증이 필요합니다."}
+                    {"success":false,"code":"AUTHENTICATION_REQUIRED","message":"인증이 필요합니다."}
                     """))),
     @ApiResponse(
         responseCode = "404",
@@ -919,7 +919,7 @@ public interface CourseApiDocs {
                 })),
     @ApiResponse(
         responseCode = "401",
-        description = "인증 실패",
+        description = "인증 실패 또는 회원 비활성화",
         content =
             @Content(
                 mediaType = MediaType.APPLICATION_JSON_VALUE,
@@ -928,7 +928,7 @@ public interface CourseApiDocs {
                     @ExampleObject(
                         value =
                             """
-                    {"success":false,"code":"UNAUTHORIZED","message":"인증이 필요합니다."}
+                    {"success":false,"code":"AUTHENTICATION_REQUIRED","message":"인증이 필요합니다."}
                     """))),
     @ApiResponse(
         responseCode = "404",
@@ -1034,7 +1034,7 @@ public interface CourseApiDocs {
                 })),
     @ApiResponse(
         responseCode = "401",
-        description = "인증 실패",
+        description = "인증 실패 또는 회원 비활성화",
         content =
             @Content(
                 mediaType = MediaType.APPLICATION_JSON_VALUE,
@@ -1043,7 +1043,7 @@ public interface CourseApiDocs {
                     @ExampleObject(
                         value =
                             """
-                    {"success":false,"code":"UNAUTHORIZED","message":"인증이 필요합니다."}
+                    {"success":false,"code":"AUTHENTICATION_REQUIRED","message":"인증이 필요합니다."}
                     """))),
     @ApiResponse(
         responseCode = "404",
@@ -1130,7 +1130,7 @@ public interface CourseApiDocs {
                 })),
     @ApiResponse(
         responseCode = "401",
-        description = "인증 실패",
+        description = "인증 실패 또는 회원 비활성화",
         content =
             @Content(
                 mediaType = MediaType.APPLICATION_JSON_VALUE,
@@ -1139,7 +1139,7 @@ public interface CourseApiDocs {
                     @ExampleObject(
                         value =
                             """
-                    {"success":false,"code":"UNAUTHORIZED","message":"인증이 필요합니다."}
+                    {"success":false,"code":"AUTHENTICATION_REQUIRED","message":"인증이 필요합니다."}
                     """))),
     @ApiResponse(
         responseCode = "404",

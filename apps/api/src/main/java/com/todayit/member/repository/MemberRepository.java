@@ -91,6 +91,23 @@ public interface MemberRepository extends JpaRepository<Member, String> {
   Optional<Member> findByIdForUpdate(@Param("memberId") String memberId);
 
   /**
+   * 활성 회원의 가입 방식을 조회합니다.
+   *
+   * <p>탈퇴 인증 방식을 결정할 때 회원 엔티티 전체를 적재하지 않고 가입 방식만 확인합니다.
+   *
+   * @param memberId 회원 식별자
+   * @return 활성 회원의 가입 방식, 존재하지 않거나 비활성 상태이면 empty
+   */
+  @Query(
+      """
+          SELECT m.provider
+          FROM Member m
+          WHERE m.id = :memberId
+            AND m.active = true
+          """)
+  Optional<MemberProvider> findActiveProviderById(@Param("memberId") String memberId);
+
+  /**
    * 프로필 이미지 URL과 수정 시각을 변경합니다.
    *
    * @param memberId 회원 식별자
@@ -257,7 +274,9 @@ public interface MemberRepository extends JpaRepository<Member, String> {
   boolean existsByIdAndActiveTrue(String id);
 
   /**
-   * 비밀번호 변경을 위해 회원 행을 잠그고 조회합니다.
+   * 로그인 인증을 위해 이메일과 가입 방식으로 회원 행을 잠그고 조회합니다.
+   *
+   * <p>회원 탈퇴 및 비밀번호 재설정과 동시에 처리되는 경우 인증 정보의 일관성을 유지합니다.
    *
    * @param email 회원 이메일
    * @param provider 로그인 제공자

@@ -23,10 +23,7 @@ import com.todayit.member.entity.MemberProvider;
 import com.todayit.member.exception.LoginFailedException;
 import com.todayit.member.exception.MemberErrorCode;
 import com.todayit.member.repository.MemberRepository;
-import com.todayit.member.service.command.LoginCommand;
 import com.todayit.member.service.command.MemberWithdrawalCommand;
-import com.todayit.member.service.model.MemberLoginResult;
-import java.util.List;
 import java.util.Optional;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -43,7 +40,6 @@ class MemberWithdrawalServiceTest {
   private static final String REDIRECT_URI = "http://localhost:3000/oauth/google/callback";
 
   @Mock private MemberRepository memberRepository;
-  @Mock private MemberLoginService memberLoginService;
   @Mock private GoogleOAuthClient googleOAuthClient;
   @Mock private KakaoOAuthClient kakaoOAuthClient;
   @Mock private MemberProfileFacade memberProfileFacade;
@@ -55,66 +51,66 @@ class MemberWithdrawalServiceTest {
   void setUp() {
     service =
         new MemberWithdrawalService(
-            memberRepository,
-            memberLoginService,
-            googleOAuthClient,
-            kakaoOAuthClient,
-            memberProfileFacade);
+            memberRepository, googleOAuthClient, kakaoOAuthClient, memberProfileFacade);
   }
 
   @Test
-  @DisplayName("LOCAL 회원은 기존 로그인 검증에 성공하면 탈퇴한다")
+  @DisplayName("LOCAL 회원은 비밀번호 인증과 탈퇴를 Facade에 위임한다")
   void withdrawsLocalMember() {
     // Given
     givenActiveMember(MemberProvider.LOCAL);
-
-    when(member.getId()).thenReturn(MEMBER_ID);
-    when(member.getEmail()).thenReturn("user@test.com");
-
-    when(memberLoginService.login(new LoginCommand("user@test.com", "password123!")))
-        .thenReturn(new MemberLoginResult(MEMBER_ID, "테스트", false, List.of("USER")));
 
     // When
     service.withdraw(MEMBER_ID, new MemberWithdrawalCommand("password123!", null, null));
 
     // Then
-    verify(memberLoginService).login(new LoginCommand("user@test.com", "password123!"));
-    verify(memberProfileFacade).withdraw(MEMBER_ID);
+    verify(memberProfileFacade).withdrawLocal(MEMBER_ID, "password123!");
+    verify(memberProfileFacade, never()).withdraw(MEMBER_ID);
+    verify(memberRepository, never()).findById(MEMBER_ID);
     verifyNoInteractions(googleOAuthClient, kakaoOAuthClient);
   }
 
   @Test
-  @DisplayName("LOCAL 회원의 비밀번호가 틀리면 탈퇴하지 않는다")
+  @DisplayName("LOCAL 탈퇴 인증 실패를 전파한다")
   void rejectsInvalidLocalPassword() {
     // Given
     givenActiveMember(MemberProvider.LOCAL);
+    doThrow(new LoginFailedException())
+        .when(memberProfileFacade)
+        .withdrawLocal(MEMBER_ID, "wrong-password");
 
-    when(member.getEmail()).thenReturn("user@test.com");
-    when(memberLoginService.login(any(LoginCommand.class))).thenThrow(new LoginFailedException());
-
-    // When
+    // When & Then
     assertThrows(
         LoginFailedException.class,
         () ->
             service.withdraw(MEMBER_ID, new MemberWithdrawalCommand("wrong-password", null, null)));
 
-    // Then
-    verifyNoInteractions(memberProfileFacade, googleOAuthClient, kakaoOAuthClient);
+    verify(memberProfileFacade).withdrawLocal(MEMBER_ID, "wrong-password");
+    verify(memberProfileFacade, never()).withdraw(MEMBER_ID);
+    verifyNoInteractions(googleOAuthClient, kakaoOAuthClient);
   }
 
   @Test
-  @DisplayName("LOCAL 회원에게 소셜 인증 정보만 전달하면 탈퇴를 거부한다")
+  @DisplayName("LOCAL 회원에게 비밀번호가 없으면 Facade의 요청 오류를 전파한다")
   void rejectsSocialAuthenticationForLocalMember() {
     // Given
     givenActiveMember(MemberProvider.LOCAL);
+    doThrow(new InvalidRequestException("LOCAL 회원은 현재 비밀번호를 입력해 주세요."))
+        .when(memberProfileFacade)
+        .withdrawLocal(MEMBER_ID, null);
 
-    // When
-    assertThrows(
-        InvalidRequestException.class,
-        () -> service.withdraw(MEMBER_ID, new MemberWithdrawalCommand(null, "code", REDIRECT_URI)));
+    // When & Then
+    InvalidRequestException exception =
+        assertThrows(
+            InvalidRequestException.class,
+            () ->
+                service.withdraw(
+                    MEMBER_ID, new MemberWithdrawalCommand(null, "code", REDIRECT_URI)));
 
-    // Then
-    verifyNoInteractions(memberLoginService, memberProfileFacade);
+    assertEquals("LOCAL 회원은 현재 비밀번호를 입력해 주세요.", exception.getMessage());
+    verify(memberProfileFacade).withdrawLocal(MEMBER_ID, null);
+    verify(memberProfileFacade, never()).withdraw(MEMBER_ID);
+    verifyNoInteractions(googleOAuthClient, kakaoOAuthClient);
   }
 
   @Test
@@ -140,7 +136,7 @@ class MemberWithdrawalServiceTest {
     order.verify(kakaoOAuthClient).unlink("kakao-access");
     order.verify(memberProfileFacade).withdraw(MEMBER_ID);
 
-    verifyNoInteractions(memberLoginService);
+    verify(memberProfileFacade, never()).withdrawLocal(any(), any());
   }
 
   @Test
@@ -219,7 +215,7 @@ class MemberWithdrawalServiceTest {
     order.verify(googleOAuthClient).revoke("google-access");
     order.verify(memberProfileFacade).withdraw(MEMBER_ID);
 
-    verifyNoInteractions(memberLoginService);
+    verify(memberProfileFacade, never()).withdrawLocal(any(), any());
   }
 
   @Test
@@ -306,11 +302,10 @@ class MemberWithdrawalServiceTest {
   }
 
   @Test
-  @DisplayName("이미 비활성화된 회원은 탈퇴를 다시 처리하지 않는다")
+  @DisplayName("존재하지 않거나 비활성화된 회원은 탈퇴를 처리하지 않는다")
   void rejectsInactiveMember() {
     // Given
-    when(memberRepository.findById(MEMBER_ID)).thenReturn(Optional.of(member));
-    when(member.isActive()).thenReturn(false);
+    when(memberRepository.findActiveProviderById(MEMBER_ID)).thenReturn(Optional.empty());
 
     // When
     BusinessException exception =
@@ -322,22 +317,17 @@ class MemberWithdrawalServiceTest {
 
     // Then
     assertEquals(MemberErrorCode.MEMBER_NOT_FOUND, exception.getErrorCode());
-
-    verifyNoInteractions(
-        memberLoginService, googleOAuthClient, kakaoOAuthClient, memberProfileFacade);
+    verifyNoInteractions(googleOAuthClient, kakaoOAuthClient, memberProfileFacade);
   }
 
   @Test
-  @DisplayName("LOCAL 인증 결과가 현재 회원과 다르면 탈퇴를 거부한다")
+  @DisplayName("LOCAL 탈퇴 인증의 회원 식별자 불일치 오류를 전파한다")
   void rejectsDifferentLocalMember() {
     // Given
     givenActiveMember(MemberProvider.LOCAL);
-
-    when(member.getId()).thenReturn(MEMBER_ID);
-    when(member.getEmail()).thenReturn("user@test.com");
-
-    when(memberLoginService.login(new LoginCommand("user@test.com", "password123!")))
-        .thenReturn(new MemberLoginResult("other-member", "다른회원", false, List.of("USER")));
+    doThrow(new BusinessException(MemberErrorCode.WITHDRAWAL_ACCOUNT_MISMATCH))
+        .when(memberProfileFacade)
+        .withdrawLocal(MEMBER_ID, "password123!");
 
     // When
     BusinessException exception =
@@ -349,7 +339,9 @@ class MemberWithdrawalServiceTest {
 
     // Then
     assertEquals(MemberErrorCode.WITHDRAWAL_ACCOUNT_MISMATCH, exception.getErrorCode());
-    verifyNoInteractions(memberProfileFacade);
+    verify(memberProfileFacade).withdrawLocal(MEMBER_ID, "password123!");
+    verify(memberProfileFacade, never()).withdraw(MEMBER_ID);
+    verifyNoInteractions(googleOAuthClient, kakaoOAuthClient);
   }
 
   @Test
@@ -401,9 +393,35 @@ class MemberWithdrawalServiceTest {
     verify(memberProfileFacade).withdraw(MEMBER_ID);
   }
 
-  private void givenActiveMember(MemberProvider provider) {
+  @Test
+  @DisplayName("가입 방식 조회 후 회원이 비활성화되면 OAuth 인증을 수행하지 않는다")
+  void rejectsMemberDeactivatedAfterProviderLookup() {
+    // Given
+    when(memberRepository.findActiveProviderById(MEMBER_ID))
+        .thenReturn(Optional.of(MemberProvider.GOOGLE));
     when(memberRepository.findById(MEMBER_ID)).thenReturn(Optional.of(member));
-    when(member.isActive()).thenReturn(true);
-    when(member.getProvider()).thenReturn(provider);
+    when(member.isActive()).thenReturn(false);
+
+    // When
+    BusinessException exception =
+        assertThrows(
+            BusinessException.class,
+            () ->
+                service.withdraw(
+                    MEMBER_ID, new MemberWithdrawalCommand(null, "code", REDIRECT_URI)));
+
+    // Then
+    assertEquals(MemberErrorCode.MEMBER_NOT_FOUND, exception.getErrorCode());
+    verifyNoInteractions(googleOAuthClient, kakaoOAuthClient, memberProfileFacade);
+  }
+
+  private void givenActiveMember(MemberProvider provider) {
+    when(memberRepository.findActiveProviderById(MEMBER_ID)).thenReturn(Optional.of(provider));
+
+    if (provider != MemberProvider.LOCAL) {
+      when(memberRepository.findById(MEMBER_ID)).thenReturn(Optional.of(member));
+
+      when(member.isActive()).thenReturn(true);
+    }
   }
 }

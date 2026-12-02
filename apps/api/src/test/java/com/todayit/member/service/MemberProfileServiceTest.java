@@ -13,6 +13,7 @@ import static org.mockito.Mockito.when;
 
 import com.todayit.common.auth.service.LoginAttemptService;
 import com.todayit.common.exception.BusinessException;
+import com.todayit.common.exception.CommonErrorCode;
 import com.todayit.course.entity.Region;
 import com.todayit.course.exception.InvalidRegionPathException;
 import com.todayit.course.repository.RegionRepository;
@@ -505,5 +506,35 @@ class MemberProfileServiceTest {
     verify(emailVerificationService, never()).clearPasswordReset(anyString(), anyString());
 
     verify(loginAttemptService, never()).resetFailures(anyString());
+  }
+
+  @Test
+  @DisplayName("활성 회원의 코스 변경 요청은 회원 행 잠금을 획득한다")
+  void validatesActiveMemberForCourseUpdate() {
+    // Given
+    String memberId = "member-1";
+
+    when(memberRepository.findActiveStatusForUpdate(memberId)).thenReturn(Optional.of(true));
+
+    // When & Then
+    assertThatCode(() -> service.validateActiveMemberForUpdate(memberId))
+        .doesNotThrowAnyException();
+  }
+
+  @Test
+  @DisplayName("비활성 회원의 코스 변경 요청은 인증 오류로 처리한다")
+  void rejectsInactiveMemberForCourseUpdate() {
+    // Given
+    String memberId = "member-1";
+
+    when(memberRepository.findActiveStatusForUpdate(memberId)).thenReturn(Optional.of(false));
+
+    // When & Then
+    assertThatThrownBy(() -> service.validateActiveMemberForUpdate(memberId))
+        .isInstanceOfSatisfying(
+            BusinessException.class,
+            exception ->
+                assertThat(exception.getErrorCode())
+                    .isEqualTo(CommonErrorCode.AUTHENTICATION_REQUIRED));
   }
 }

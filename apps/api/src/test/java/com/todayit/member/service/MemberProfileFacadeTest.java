@@ -21,7 +21,11 @@ import com.todayit.common.file.exception.FileException;
 import com.todayit.common.file.exception.FileStorageException;
 import com.todayit.common.file.service.FileManagementService;
 import com.todayit.common.file.service.model.FileResult;
+import com.todayit.course.service.CourseCommandService;
+import com.todayit.member.entity.Member;
 import com.todayit.member.exception.MemberErrorCode;
+import com.todayit.member.service.command.LoginCommand;
+import com.todayit.member.service.model.MemberLoginResult;
 import com.todayit.member.service.model.MemberProfileResult;
 import java.time.LocalDateTime;
 import java.util.List;
@@ -47,12 +51,21 @@ class MemberProfileFacadeTest {
 
   @Mock private RefreshTokenService refreshTokenService;
 
+  @Mock private MemberLoginService memberLoginService;
+
+  @Mock private CourseCommandService courseCommandService;
+
   private MemberProfileFacade facade;
 
   @BeforeEach
   void setUp() {
     facade =
-        new MemberProfileFacade(memberProfileService, fileManagementService, refreshTokenService);
+        new MemberProfileFacade(
+            memberProfileService,
+            fileManagementService,
+            refreshTokenService,
+            memberLoginService,
+            courseCommandService);
   }
 
   @Test
@@ -286,14 +299,15 @@ class MemberProfileFacadeTest {
   }
 
   @Test
-  @DisplayName("회원 탈퇴 시 회원을 비활성화한 후 모든 세션을 삭제한다")
+  @DisplayName("회원 탈퇴 시 개인정보와 개인 코스를 정리하고 모든 세션을 삭제한다")
   void withdrawsMember() {
+    // When
     facade.withdraw(MEMBER_ID);
 
-    InOrder order = inOrder(memberProfileService, refreshTokenService);
-
-    order.verify(memberProfileService).withdraw(MEMBER_ID);
-    order.verify(refreshTokenService).deleteAll(MEMBER_ID);
+    // Then
+    verify(memberProfileService).withdraw(MEMBER_ID);
+    verify(courseCommandService).deleteCoursesForWithdrawal(MEMBER_ID);
+    verify(refreshTokenService).deleteAll(MEMBER_ID);
   }
 
   @Test
@@ -312,5 +326,41 @@ class MemberProfileFacadeTest {
 
     order.verify(memberProfileService).withdraw(MEMBER_ID);
     order.verify(refreshTokenService).deleteAll(MEMBER_ID);
+  }
+
+  @Test
+  @DisplayName("개인 코스 삭제에 실패하면 전체 세션 삭제를 진행하지 않는다")
+  void rejectsWithdrawalWhenCourseDeletionFails() {
+    // Given
+    doThrow(new IllegalStateException("코스 삭제 실패"))
+        .when(courseCommandService)
+        .deleteCoursesForWithdrawal(MEMBER_ID);
+
+    // When & Then
+    assertThatThrownBy(() -> facade.withdraw(MEMBER_ID)).isInstanceOf(IllegalStateException.class);
+
+    verify(refreshTokenService, never()).deleteAll(MEMBER_ID);
+  }
+
+  @Test
+  @DisplayName("LOCAL 회원은 기존 비밀번호 인증 성공 후 탈퇴한다")
+  void withdrawsLocalMember() {
+    // Given
+    Member member = Member.createLocal("user@test.com", "encoded-password", "테스트");
+
+    String memberId = member.getId();
+
+    when(memberProfileService.findActiveMemberForUpdate(memberId)).thenReturn(member);
+
+    when(memberLoginService.login(new LoginCommand("user@test.com", "password123!")))
+        .thenReturn(new MemberLoginResult(memberId, "테스트", false, List.of("USER")));
+
+    // When
+    facade.withdrawLocal(memberId, "password123!");
+
+    // Then
+    verify(memberProfileService).withdraw(memberId);
+    verify(courseCommandService).deleteCoursesForWithdrawal(memberId);
+    verify(refreshTokenService).deleteAll(memberId);
   }
 }

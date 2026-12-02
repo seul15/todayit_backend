@@ -12,9 +12,7 @@ import com.todayit.member.entity.Member;
 import com.todayit.member.entity.MemberProvider;
 import com.todayit.member.exception.MemberErrorCode;
 import com.todayit.member.repository.MemberRepository;
-import com.todayit.member.service.command.LoginCommand;
 import com.todayit.member.service.command.MemberWithdrawalCommand;
-import com.todayit.member.service.model.MemberLoginResult;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
@@ -25,7 +23,6 @@ public class MemberWithdrawalService {
   private static final Logger LOG = LoggerFactory.getLogger(MemberWithdrawalService.class);
 
   private final MemberRepository memberRepository;
-  private final MemberLoginService memberLoginService;
   private final GoogleOAuthClient googleOAuthClient;
   private final KakaoOAuthClient kakaoOAuthClient;
   private final MemberProfileFacade memberProfileFacade;
@@ -34,19 +31,16 @@ public class MemberWithdrawalService {
    * 회원 탈퇴 처리에 필요한 기존 서비스와 OAuth 클라이언트를 주입받습니다.
    *
    * @param memberRepository 회원 조회 Repository
-   * @param memberLoginService LOCAL 회원 비밀번호 인증 서비스
    * @param googleOAuthClient Google OAuth 인증 및 권한 철회 클라이언트
    * @param kakaoOAuthClient Kakao OAuth 인증 및 연결 해제 클라이언트
    * @param memberProfileFacade 회원 비활성화 및 로그인 세션 삭제 Facade
    */
   public MemberWithdrawalService(
       MemberRepository memberRepository,
-      MemberLoginService memberLoginService,
       GoogleOAuthClient googleOAuthClient,
       KakaoOAuthClient kakaoOAuthClient,
       MemberProfileFacade memberProfileFacade) {
     this.memberRepository = memberRepository;
-    this.memberLoginService = memberLoginService;
     this.googleOAuthClient = googleOAuthClient;
     this.kakaoOAuthClient = kakaoOAuthClient;
     this.memberProfileFacade = memberProfileFacade;
@@ -55,9 +49,8 @@ public class MemberWithdrawalService {
   /**
    * 회원의 가입 방식에 맞게 본인을 확인한 후 탈퇴 처리합니다.
    *
-   * <p>LOCAL 회원은 기존 로그인 인증 정책을 재사용합니다. GOOGLE·KAKAO 회원은 OAuth 인증 결과의 고유 ID와 현재 회원의 고유 ID를 비교합니다.
-   *
-   * <p>소셜 연결 해제는 DB 트랜잭션 밖에서 수행하며, 연결 해제에 성공한 경우에만 기존 회원 탈퇴 Facade를 호출합니다.
+   * <p>LOCAL 회원은 비밀번호 인증과 탈퇴를 동일한 DB 트랜잭션에서 처리합니다. GOOGLE·KAKAO 회원은 외부 OAuth 인증 및 연결 해제에 성공한 뒤 탈퇴
+   * 처리합니다.
    *
    * @param memberId Today-it Access Token으로 인증된 회원 식별자
    * @param command 가입 방식에 따른 탈퇴 인증 정보
@@ -65,62 +58,42 @@ public class MemberWithdrawalService {
    * @throws BusinessException 회원 조회, 인증 또는 소셜 연결 해제에 실패한 경우
    */
   public void withdraw(String memberId, MemberWithdrawalCommand command) {
+    MemberProvider provider =
+        memberRepository
+            .findActiveProviderById(memberId)
+            .orElseThrow(() -> new BusinessException(MemberErrorCode.MEMBER_NOT_FOUND));
+
+    // LOCAL 회원은 인증부터 탈퇴까지 동일한 트랜잭션에서 처리합니다.
+    if (provider == MemberProvider.LOCAL) {
+      memberProfileFacade.withdrawLocal(memberId, command.password());
+      return;
+    }
+
     Member member =
         memberRepository
             .findById(memberId)
             .filter(Member::isActive)
             .orElseThrow(() -> new BusinessException(MemberErrorCode.MEMBER_NOT_FOUND));
 
-    // 요청값이 아닌 DB의 가입 방식을 기준으로 본인 확인 방법을 결정합니다.
-    if (member.getProvider() == MemberProvider.LOCAL) {
-      verifyLocal(member, command);
-
-    } else if (member.getProvider() == MemberProvider.KAKAO) {
+    // 외부 OAuth 연동은 DB 트랜잭션 밖에서 수행합니다.
+    if (provider == MemberProvider.KAKAO) {
       verifyAndUnlinkKakao(member, command);
 
-    } else if (member.getProvider() == MemberProvider.GOOGLE) {
+    } else if (provider == MemberProvider.GOOGLE) {
       verifyAndRevokeGoogle(member, command);
 
     } else {
       throw new BusinessException(MemberErrorCode.MEMBER_NOT_FOUND);
     }
 
-    // 본인 확인 및 소셜 연결 해제 이후 기존 탈퇴 처리 재사용
     try {
       memberProfileFacade.withdraw(memberId);
 
     } catch (RuntimeException exception) {
       // 외부 소셜 연결 해제는 DB 트랜잭션 롤백으로 복구할 수 없습니다.
-      if (member.getProvider() != MemberProvider.LOCAL) {
-        LOG.error(
-            "소셜 연결 해제 후 자체 회원 탈퇴 실패. memberId={}, provider={}",
-            memberId,
-            member.getProvider(),
-            exception);
-      }
+      LOG.error("소셜 연결 해제 후 자체 회원 탈퇴 실패. memberId={}, provider={}", memberId, provider, exception);
 
       throw exception;
-    }
-  }
-
-  /**
-   * 기존 LOCAL 로그인 검증을 이용해 현재 비밀번호와 회원 식별자를 확인합니다.
-   *
-   * <p>기존 로그인 실패 횟수, 잠금 및 비밀번호 검증 정책을 그대로 사용합니다. 새로운 로그인 토큰은 발급하지 않습니다.
-   *
-   * @param member 현재 로그인한 LOCAL 회원
-   * @param command 탈퇴 인증 정보
-   */
-  private void verifyLocal(Member member, MemberWithdrawalCommand command) {
-    if (command.password() == null) {
-      throw new InvalidRequestException("LOCAL 회원은 현재 비밀번호를 입력해 주세요.");
-    }
-
-    MemberLoginResult authenticated =
-        memberLoginService.login(new LoginCommand(member.getEmail(), command.password()));
-
-    if (!member.getId().equals(authenticated.memberId())) {
-      throw new BusinessException(MemberErrorCode.WITHDRAWAL_ACCOUNT_MISMATCH);
     }
   }
 

@@ -28,8 +28,6 @@ public class MemberLoginService {
   /**
    * 로그인에 필요한 회원 저장소, 비밀번호 검증기, 로그인 시도 관리 서비스를 받습니다.
    *
-   * <p>회원 행 잠금을 사용하여 회원 탈퇴 및 비밀번호 재설정과 로그인 인증이 동시에 진행되지 않도록 합니다.
-   *
    * @param memberRepository 회원 조회 Repository
    * @param passwordEncoder 비밀번호 검증기
    * @param loginAttemptService 로그인 실패 횟수와 잠금 상태 관리 Service

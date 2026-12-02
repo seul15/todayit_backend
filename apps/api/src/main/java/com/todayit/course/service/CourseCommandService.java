@@ -29,6 +29,7 @@ import java.util.function.Function;
 import java.util.stream.Collectors;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
 /** 코스의 생성 조건과 분류 관계를 저장합니다. */
@@ -41,21 +42,26 @@ public class CourseCommandService {
   private final CourseRepository courseRepository;
   private final CourseMemberLikeRepository courseMemberLikeRepository;
   private final RegionQueryService regionQueryService;
+  private final CourseMemberQueryService courseMemberQueryService;
 
   /**
-   * 코스 저장소와 지역 조회 서비스를 받습니다.
+   * 코스 저장소와 필요한 조회 서비스를 받습니다.
    *
    * @param courseRepository 코스 저장소
    * @param courseMemberLikeRepository 코스 회원 좋아요 저장소
    * @param regionQueryService 행정 지역 조회 서비스
+   * @param courseMemberQueryService 코스 요청 회원의 활성 상태 확인 서비스
    */
   public CourseCommandService(
       CourseRepository courseRepository,
       CourseMemberLikeRepository courseMemberLikeRepository,
-      RegionQueryService regionQueryService) {
+      RegionQueryService regionQueryService,
+      CourseMemberQueryService courseMemberQueryService) {
+
     this.courseRepository = courseRepository;
     this.courseMemberLikeRepository = courseMemberLikeRepository;
     this.regionQueryService = regionQueryService;
+    this.courseMemberQueryService = courseMemberQueryService;
   }
 
   /**
@@ -68,6 +74,8 @@ public class CourseCommandService {
    */
   @Transactional
   public CreateCourseResult createCourse(String memberId, CreateCourseCommand command) {
+    courseMemberQueryService.validateActiveMemberForUpdate(memberId);
+
     List<Theme> themes = courseRepository.findThemesByNames(command.themes());
     if (themes.size() != command.themes().size()) {
       throw new CourseException(CourseErrorCode.UNSUPPORTED_THEME);
@@ -94,6 +102,8 @@ public class CourseCommandService {
    */
   @Transactional
   public AddCoursePlaceEntities addPlace(String memberId, AddCoursePlaceCommand command) {
+    courseMemberQueryService.validateActiveMemberForUpdate(memberId);
+
     Course course =
         courseRepository
             .findByIdAndMemberIdForUpdate(command.courseId(), memberId)
@@ -138,6 +148,8 @@ public class CourseCommandService {
   @Transactional
   public List<CoursePlace> updatePlaceOrders(
       String memberId, UpdateCoursePlaceOrdersCommand command) {
+    courseMemberQueryService.validateActiveMemberForUpdate(memberId);
+
     Course course =
         courseRepository
             .findByIdAndMemberIdForUpdate(command.courseId(), memberId)
@@ -165,6 +177,8 @@ public class CourseCommandService {
    */
   @Transactional
   public List<CoursePlace> removePlace(String memberId, int courseId, int coursePlaceId) {
+    courseMemberQueryService.validateActiveMemberForUpdate(memberId);
+
     Course course =
         courseRepository
             .findByIdAndMemberIdForUpdate(courseId, memberId)
@@ -199,6 +213,8 @@ public class CourseCommandService {
    */
   @Transactional
   public void deleteCourse(String memberId, int courseId) {
+    courseMemberQueryService.validateActiveMemberForUpdate(memberId);
+
     Course course =
         courseRepository
             .findByIdAndMemberIdForUpdate(courseId, memberId)
@@ -213,6 +229,25 @@ public class CourseCommandService {
   }
 
   /**
+   * 회원 탈퇴 시 공개 확정 코스를 제외한 모든 코스를 영구 삭제합니다.
+   *
+   * <p>호출하는 탈퇴 트랜잭션에서 회원 행을 먼저 잠근 상태여야 합니다. 코스의 장소, 지역, 테마 및 반응 데이터는 기존 Cascade 삭제를 활용합니다.
+   *
+   * @param memberId 탈퇴할 회원 식별자
+   */
+  @Transactional(propagation = Propagation.MANDATORY)
+  public void deleteCoursesForWithdrawal(String memberId) {
+    List<Course> courses = courseRepository.findAllForWithdrawal(memberId);
+
+    if (courses.isEmpty()) {
+      return;
+    }
+
+    courseRepository.deleteAll(courses);
+    courseRepository.flush();
+  }
+
+  /**
    * 확정된 원본 코스를 복사하여 새로운 DRAFT 코스를 생성합니다.
    *
    * @param memberId 인증된 요청 회원 식별자
@@ -222,6 +257,8 @@ public class CourseCommandService {
    */
   @Transactional
   public Course copyCourse(String memberId, int courseId) {
+    courseMemberQueryService.validateActiveMemberForUpdate(memberId);
+
     Course sourceCourse =
         courseRepository
             .findByIdWithPlaces(courseId)
@@ -397,6 +434,7 @@ public class CourseCommandService {
    */
   @Transactional
   public CourseLikeResult likeCourse(int courseId, String memberId) {
+    courseMemberQueryService.validateActiveMemberForUpdate(memberId);
     Course course =
         courseRepository
             .findById(courseId)
@@ -432,6 +470,8 @@ public class CourseCommandService {
   @Transactional
   public UpdateCourseVisibilityResult updateCourseVisibility(
       String memberId, int courseId, CourseVisibility visibility) {
+    courseMemberQueryService.validateActiveMemberForUpdate(memberId);
+
     Course course =
         courseRepository
             .findByIdAndMemberIdForUpdate(courseId, memberId)
@@ -468,6 +508,8 @@ public class CourseCommandService {
    */
   @Transactional
   public Course updateCourseConditions(String memberId, UpdateCourseConditionsCommand command) {
+    courseMemberQueryService.validateActiveMemberForUpdate(memberId);
+
     Course course =
         courseRepository
             .findByIdAndMemberIdForUpdate(command.courseId(), memberId)
@@ -543,6 +585,8 @@ public class CourseCommandService {
   @Transactional
   public UpdateCourseTransportResult updateCourseTransport(
       String memberId, int courseId, CourseTransport transport) {
+    courseMemberQueryService.validateActiveMemberForUpdate(memberId);
+
     Course course =
         courseRepository
             .findByIdAndMemberIdForUpdate(courseId, memberId)

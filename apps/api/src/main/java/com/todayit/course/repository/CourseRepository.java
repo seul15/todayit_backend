@@ -34,6 +34,31 @@ public interface CourseRepository extends JpaRepository<Course, Integer> {
       @Param("courseId") int courseId, @Param("memberId") String memberId);
 
   /**
+   * 회원 탈퇴 시 삭제할 코스를 잠그고 조회합니다.
+   *
+   * <p>삭제되지 않은 공개 확정 코스만 보존합니다. 다른 요청의 코스 변경 및 연관 데이터 등록과 충돌하지 않도록 삭제 대상 코스 행을 잠급니다.
+   *
+   * @param memberId 탈퇴할 회원 식별자
+   * @return 삭제할 코스 목록
+   */
+  @Query(
+      value =
+          """
+                  SELECT *
+                  FROM course
+                  WHERE member_id = :memberId
+                    AND (
+                        status <> 'ACTIVE'
+                        OR visibility <> 'PUBLIC'
+                        OR deleted_at IS NOT NULL
+                    )
+                  ORDER BY course_id
+                  FOR UPDATE
+                  """,
+      nativeQuery = true)
+  List<Course> findAllForWithdrawal(@Param("memberId") String memberId);
+
+  /**
    * 원본 코스와 포함된 장소 목록을 한 번에 즉시 적재하여 상태 확인과 장소 조회가 동일한 스냅샷을 사용하도록 조회합니다.
    *
    * @param courseId 코스 식별자

@@ -43,6 +43,7 @@ class CoursePlaceConcurrencyTest {
   private int courseId;
   private int firstPlaceId;
   private int secondPlaceId;
+  private String otherMemberId;
 
   @BeforeEach
   void setUp() {
@@ -51,6 +52,12 @@ class CoursePlaceConcurrencyTest {
         "insert into member (member_id, nickname, provider) values (?, ?, 'GOOGLE')",
         memberId,
         "concurrency-" + memberId);
+    otherMemberId = UUID.randomUUID().toString();
+
+    jdbc.update(
+        "insert into member (member_id, nickname, provider) values (?, ?, 'GOOGLE')",
+        otherMemberId,
+        "other-" + otherMemberId);
     courseId =
         jdbc.queryForObject(
             """
@@ -84,6 +91,7 @@ class CoursePlaceConcurrencyTest {
     jdbc.update("delete from course where course_id = ?", courseId);
     jdbc.update("delete from place where place_id in (?, ?)", firstPlaceId, secondPlaceId);
     jdbc.update("delete from member where member_id = ?", memberId);
+    jdbc.update("delete from member where member_id = ?", otherMemberId);
   }
 
   @Test
@@ -219,16 +227,16 @@ class CoursePlaceConcurrencyTest {
                 () -> {
                   if (reorder) {
                     service.updatePlaceOrders(
-                        "other-member", new UpdateCoursePlaceOrdersCommand(courseId, List.of(1)));
+                        otherMemberId, new UpdateCoursePlaceOrdersCommand(courseId, List.of(1)));
                   } else {
                     service.addPlace(
-                        "other-member",
-                        new AddCoursePlaceCommand(courseId, firstPlaceId, null, 30));
+                        otherMemberId, new AddCoursePlaceCommand(courseId, firstPlaceId, null, 30));
                   }
                 });
 
         ExecutionException exception =
             assertThrows(ExecutionException.class, () -> request.get(5, TimeUnit.SECONDS));
+
         assertThat(exception.getCause())
             .isInstanceOf(CourseException.class)
             .extracting("errorCode")
@@ -237,6 +245,7 @@ class CoursePlaceConcurrencyTest {
         blocker.rollback();
       }
     }
+
     assertThat(
             jdbc.queryForObject(
                 "select count(*) from course_place where course_id = ?", Integer.class, courseId))

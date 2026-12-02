@@ -6,7 +6,10 @@ public enum CommonErrorCode implements ErrorCode {
   INVALID_REQUEST("INVALID_REQUEST", "요청값이 올바르지 않습니다.", ErrorStatus.BAD_REQUEST),
 
   /** 페이지 번호 또는 크기가 올바르지 않은 경우입니다. */
-  INVALID_PAGINATION("INVALID_PAGINATION", "페이지 요청값이 올바르지 않습니다.", ErrorStatus.BAD_REQUEST);
+  INVALID_PAGINATION("INVALID_PAGINATION", "페이지 요청값이 올바르지 않습니다.", ErrorStatus.BAD_REQUEST),
+
+  /** 인증된 회원 정보가 없거나 더 이상 유효하지 않은 경우입니다. */
+  AUTHENTICATION_REQUIRED("AUTHENTICATION_REQUIRED", "인증이 필요합니다.", ErrorStatus.UNAUTHORIZED);
 
   /** 클라이언트에 전달할 오류 코드입니다. */
   private final String code;

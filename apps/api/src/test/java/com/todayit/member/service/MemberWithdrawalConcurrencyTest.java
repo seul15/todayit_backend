@@ -4,18 +4,27 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.doAnswer;
+import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.reset;
 
 import com.todayit.common.auth.jwt.JwtTokenProvider;
 import com.todayit.common.auth.token.RefreshTokenService;
 import com.todayit.common.exception.BusinessException;
+import com.todayit.common.exception.CommonErrorCode;
+import com.todayit.common.exception.InvalidRequestException;
+import com.todayit.course.entity.CourseTransport;
+import com.todayit.course.entity.CourseVisibility;
+import com.todayit.course.service.CourseCommandService;
+import com.todayit.course.service.command.CreateCourseCommand;
 import com.todayit.member.entity.Member;
+import com.todayit.member.exception.LoginFailedException;
 import com.todayit.member.exception.MemberErrorCode;
 import com.todayit.member.repository.MemberRepository;
 import com.todayit.member.service.command.LoginCommand;
 import com.todayit.member.service.model.LoginResult;
 import com.todayit.member.service.model.MemberLoginResult;
+import java.time.LocalDateTime;
 import java.util.List;
 import java.util.UUID;
 import java.util.concurrent.CountDownLatch;
@@ -31,12 +40,16 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.testcontainers.service.connection.ServiceConnection;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.TransactionTemplate;
 import org.testcontainers.containers.GenericContainer;
 import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
@@ -74,15 +87,24 @@ class MemberWithdrawalConcurrencyTest {
   @Autowired private MemberProfileFacade memberProfileFacade;
   @Autowired private MemberRepository memberRepository;
   @Autowired private JwtTokenProvider jwtTokenProvider;
+  @Autowired private PlatformTransactionManager transactionManager;
+  @Autowired private PasswordEncoder passwordEncoder;
 
   @MockitoSpyBean private RefreshTokenService refreshTokenService;
   @MockitoSpyBean private MemberLoginService memberLoginService;
+  @MockitoSpyBean private CourseCommandService courseCommandService;
 
   private String memberId;
+  private String otherMemberId;
+  private Integer placeId;
+  private Integer regionId;
 
   @BeforeEach
   void setUp() {
     memberId = UUID.randomUUID().toString();
+    otherMemberId = null;
+    placeId = null;
+    regionId = null;
     jdbc.update(
         "INSERT INTO member (member_id, nickname, provider) VALUES (?, ?, 'GOOGLE')",
         memberId,
@@ -90,21 +112,29 @@ class MemberWithdrawalConcurrencyTest {
 
     jdbc.update(
         """
-            INSERT INTO member_roles (member_id, roles_id)
-            SELECT ?, roles_id
-            FROM roles
-            WHERE name = 'USER'
-            """,
+                INSERT INTO member_roles (member_id, roles_id)
+                SELECT ?, roles_id
+                FROM roles
+                WHERE name = 'USER'
+                """,
         memberId);
   }
 
   @AfterEach
   void tearDown() {
     // 테스트에서 설치한 Spy 동작을 해제하고 Redis 및 DB 데이터를 정리합니다.
-    reset(refreshTokenService, memberLoginService);
+    reset(refreshTokenService, memberLoginService, courseCommandService);
     refreshTokenService.deleteAll(memberId);
-    jdbc.update("DELETE FROM member_roles WHERE member_id = ?", memberId);
-    jdbc.update("DELETE FROM member WHERE member_id = ?", memberId);
+    deleteMemberFixture(memberId);
+    if (otherMemberId != null) {
+      deleteMemberFixture(otherMemberId);
+    }
+    if (placeId != null) {
+      jdbc.update("DELETE FROM place WHERE place_id = ?", placeId);
+    }
+    if (regionId != null) {
+      jdbc.update("DELETE FROM region WHERE region_id = ?", regionId);
+    }
   }
 
   @Test
@@ -243,7 +273,8 @@ class MemberWithdrawalConcurrencyTest {
   @Test
   @DisplayName("Redis 전체 세션 삭제 실패 시 회원 탈퇴 DB 변경을 롤백한다")
   void rollsBackWithdrawalWhenSessionDeletionFails() {
-    // Given: Redis 세션 삭제 중 오류 발생
+    // Given: 개인 코스가 존재하고 Redis 세션 삭제 중 오류 발생
+    int privateCourseId = insertCourse(memberId, "ACTIVE", "PRIVATE");
     doThrow(new IllegalStateException("테스트 Redis 오류"))
         .when(refreshTokenService)
         .deleteAll(memberId);
@@ -265,6 +296,7 @@ class MemberWithdrawalConcurrencyTest {
     assertThat(member.getNickname()).isEqualTo("동시성-" + memberId);
 
     assertThat(memberRepository.findRoleNamesByMemberId(memberId)).contains("USER");
+    assertThat(findCourseIds(memberId)).containsExactly(privateCourseId);
   }
 
   private MemberLoginResult authenticatedMember() {
@@ -299,11 +331,11 @@ class MemberWithdrawalConcurrencyTest {
       Integer blocked =
           jdbc.queryForObject(
               """
-                            SELECT COUNT(*)
-                            FROM pg_stat_activity
-                            WHERE datname = current_database()
-                              AND cardinality(pg_blocking_pids(pid)) > 0
-                            """,
+                                    SELECT COUNT(*)
+                                    FROM pg_stat_activity
+                                    WHERE datname = current_database()
+                                      AND cardinality(pg_blocking_pids(pid)) > 0
+                                    """,
               Integer.class);
       if (blocked != null && blocked >= 1) {
         return;
@@ -321,14 +353,14 @@ class MemberWithdrawalConcurrencyTest {
 
     jdbc.update(
         """
-            UPDATE member
-            SET provider = 'LOCAL',
-                email = ?,
-                password = 'encoded-password',
-                preferred_theme = ARRAY['QUIET']::varchar(20)[],
-                nickname_updated_at = CURRENT_TIMESTAMP
-            WHERE member_id = ?
-            """,
+                UPDATE member
+                SET provider = 'LOCAL',
+                    email = ?,
+                    password = 'encoded-password',
+                    preferred_theme = ARRAY['QUIET']::varchar(20)[],
+                    nickname_updated_at = CURRENT_TIMESTAMP
+                WHERE member_id = ?
+                """,
         email,
         memberId);
 
@@ -360,10 +392,10 @@ class MemberWithdrawalConcurrencyTest {
     // Given
     jdbc.update(
         """
-            UPDATE member
-            SET provider_user_id = ?
-            WHERE member_id = ?
-            """,
+                UPDATE member
+                SET provider_user_id = ?
+                WHERE member_id = ?
+                """,
         "google-user-" + memberId,
         memberId);
 
@@ -378,5 +410,441 @@ class MemberWithdrawalConcurrencyTest {
     assertThat(member.getWithdrawnAt()).isNotNull();
 
     assertThat(memberRepository.findRoleNamesByMemberId(memberId)).isEmpty();
+  }
+
+  @Test
+  @DisplayName("회원 탈퇴 시 공개 확정 코스만 유지하고 개인 코스와 연관 데이터를 삭제한다")
+  void keepsPublicActiveCoursesAfterWithdrawal() {
+    // Given
+    int publicCourseId = insertCourse(memberId, "ACTIVE", "PUBLIC");
+    int privateCourseId = insertCourse(memberId, "ACTIVE", "PRIVATE");
+    int draftCourseId = insertCourse(memberId, "DRAFT", "PRIVATE");
+    int publicDraftCourseId = insertCourse(memberId, "DRAFT", "PUBLIC");
+    int deletedCourseId = insertCourse(memberId, "DELETED", "PUBLIC");
+    int deletedAtCourseId = insertCourse(memberId, "ACTIVE", "PUBLIC");
+    jdbc.update(
+        "UPDATE course SET deleted_at = CURRENT_TIMESTAMP WHERE course_id = ?", deletedAtCourseId);
+
+    otherMemberId = UUID.randomUUID().toString();
+    jdbc.update(
+        "INSERT INTO member (member_id, nickname, provider) VALUES (?, ?, 'GOOGLE')",
+        otherMemberId,
+        "복사본-" + otherMemberId);
+    int otherCourseId = insertCourse(otherMemberId, "ACTIVE", "PUBLIC");
+
+    placeId =
+        jdbc.queryForObject(
+            """
+                    INSERT INTO place (name, latitude, longitude, address, category, is_active, is_deleted)
+                    VALUES ('탈퇴 테스트 장소', 37.5, 127.0, '테스트 주소', 'CAFE_DESSERT', TRUE, FALSE)
+                    RETURNING place_id
+                    """,
+            Integer.class);
+    regionId =
+        jdbc.queryForObject(
+            """
+                    INSERT INTO region (sido_code, sigungu_code, sido_name, sigungu_name)
+                    VALUES ('99', '999', '테스트시', '테스트구')
+                    RETURNING region_id
+                    """,
+            Integer.class);
+    int themeId =
+        jdbc.queryForObject("SELECT MIN(theme_id) FROM theme WHERE name = '감성적'", Integer.class);
+
+    for (int courseId : List.of(publicCourseId, privateCourseId, draftCourseId)) {
+      jdbc.update(
+          "INSERT INTO course_place (course_id, place_id, \"order\", stay_minute) VALUES (?, ?, 1, 30)",
+          courseId,
+          placeId);
+      jdbc.update(
+          "INSERT INTO region_course (course_id, region_id) VALUES (?, ?)", courseId, regionId);
+      jdbc.update(
+          "INSERT INTO course_theme (course_id, theme_id) VALUES (?, ?)", courseId, themeId);
+    }
+
+    int copiedCourseId =
+        courseCommandService.copyCourse(otherMemberId, publicCourseId).getCourseId();
+
+    for (int courseId : List.of(publicCourseId, privateCourseId, otherCourseId)) {
+      jdbc.update(
+          "INSERT INTO course_member_like (member_id, course_id) VALUES (?, ?), (?, ?)",
+          memberId,
+          courseId,
+          otherMemberId,
+          courseId);
+      jdbc.update(
+          """
+              INSERT INTO course_scrap (member_id, course_id, is_active, is_delete)
+              VALUES (?, ?, TRUE, FALSE), (?, ?, TRUE, FALSE)
+              """,
+          memberId,
+          courseId,
+          otherMemberId,
+          courseId);
+    }
+    jdbc.update(
+        "INSERT INTO place_scrap (member_id, place_id, is_deleted) VALUES (?, ?, FALSE)",
+        memberId,
+        placeId);
+
+    // When: 테스트 자체에는 트랜잭션을 걸지 않아 실제 탈퇴 커밋을 확인합니다.
+    memberProfileFacade.withdraw(memberId);
+
+    // Then
+    assertInactiveMember();
+    assertThat(findCourseIds(memberId)).containsExactly(publicCourseId);
+    assertThat(findCourseIds(otherMemberId))
+        .containsExactlyInAnyOrder(otherCourseId, copiedCourseId);
+
+    for (int courseId :
+        List.of(
+            privateCourseId,
+            draftCourseId,
+            publicDraftCourseId,
+            deletedCourseId,
+            deletedAtCourseId)) {
+      assertThat(countCourseRows("course", courseId)).isZero();
+      assertThat(countCourseRows("course_place", courseId)).isZero();
+      assertThat(countCourseRows("region_course", courseId)).isZero();
+      assertThat(countCourseRows("course_theme", courseId)).isZero();
+      assertThat(countCourseRows("course_member_like", courseId)).isZero();
+      assertThat(countCourseRows("course_scrap", courseId)).isZero();
+    }
+    assertThat(countCourseRows("course_place", publicCourseId)).isEqualTo(1);
+    assertThat(countCourseRows("region_course", publicCourseId)).isEqualTo(1);
+    assertThat(countCourseRows("course_theme", publicCourseId)).isEqualTo(1);
+    assertThat(countCourseRows("course_place", copiedCourseId)).isEqualTo(1);
+    assertThat(countCourseRows("course_member_like", publicCourseId)).isEqualTo(2);
+    assertThat(countCourseRows("course_scrap", publicCourseId)).isEqualTo(2);
+    assertThat(countCourseRows("course_member_like", otherCourseId)).isEqualTo(2);
+    assertThat(countCourseRows("course_scrap", otherCourseId)).isEqualTo(2);
+    assertThat(
+            jdbc.queryForObject(
+                "SELECT COUNT(*) FROM place_scrap WHERE member_id = ? AND place_id = ?",
+                Integer.class,
+                memberId,
+                placeId))
+        .isEqualTo(1);
+    assertThat(
+            jdbc.queryForObject(
+                "SELECT COUNT(*) FROM place WHERE place_id = ?", Integer.class, placeId))
+        .isEqualTo(1);
+  }
+
+  @Test
+  @DisplayName("코스 생성이 먼저 완료되면 탈퇴 시 생성된 임시 코스도 삭제한다")
+  void withdrawalDeletesCourseCreatedBeforeWithdrawal() throws Exception {
+    CountDownLatch courseCreated = new CountDownLatch(1);
+    CountDownLatch continueCommit = new CountDownLatch(1);
+
+    try (ExecutorService executor = Executors.newFixedThreadPool(2)) {
+      Future<?> creation =
+          executor.submit(
+              () ->
+                  new TransactionTemplate(transactionManager)
+                      .executeWithoutResult(
+                          status -> {
+                            courseCommandService.createCourse(memberId, createCourseCommand());
+                            courseCreated.countDown();
+                            awaitRelease(continueCommit);
+                          }));
+      try {
+        assertThat(courseCreated.await(10, TimeUnit.SECONDS)).isTrue();
+        Future<?> withdrawal = executor.submit(() -> memberProfileFacade.withdraw(memberId));
+
+        // 코스 생성 트랜잭션이 회원 행을 잠근 상태에서 탈퇴 요청이 대기합니다.
+        awaitBlockedRequest();
+        continueCommit.countDown();
+
+        creation.get(20, TimeUnit.SECONDS);
+        withdrawal.get(20, TimeUnit.SECONDS);
+        assertInactiveMember();
+        assertThat(findCourseIds(memberId)).isEmpty();
+      } finally {
+        continueCommit.countDown();
+      }
+    }
+  }
+
+  @Test
+  @DisplayName("탈퇴가 먼저 회원 행을 잠그면 대기 중인 코스 생성을 거부한다")
+  void rejectsCourseCreationAfterWithdrawal() throws Exception {
+    assertCourseRequestRejectedAfterWithdrawal(
+        () -> courseCommandService.createCourse(memberId, createCourseCommand()));
+    assertThat(findCourseIds(memberId)).isEmpty();
+  }
+
+  @Test
+  @DisplayName("공개 범위 변경이 먼저 완료되면 최종 공개 범위에 따라 코스를 유지한다")
+  void withdrawalUsesCommittedCourseVisibility() throws Exception {
+    int courseId = insertCourse(memberId, "ACTIVE", "PRIVATE");
+    CountDownLatch visibilityChanged = new CountDownLatch(1);
+    CountDownLatch continueCommit = new CountDownLatch(1);
+
+    try (ExecutorService executor = Executors.newFixedThreadPool(2)) {
+      Future<?> change =
+          executor.submit(
+              () ->
+                  new TransactionTemplate(transactionManager)
+                      .executeWithoutResult(
+                          status -> {
+                            courseCommandService.updateCourseVisibility(
+                                memberId, courseId, CourseVisibility.PUBLIC);
+                            visibilityChanged.countDown();
+                            awaitRelease(continueCommit);
+                          }));
+      try {
+        assertThat(visibilityChanged.await(10, TimeUnit.SECONDS)).isTrue();
+        Future<?> withdrawal = executor.submit(() -> memberProfileFacade.withdraw(memberId));
+        awaitBlockedRequest();
+        continueCommit.countDown();
+
+        change.get(20, TimeUnit.SECONDS);
+        withdrawal.get(20, TimeUnit.SECONDS);
+        assertInactiveMember();
+        assertThat(findCourseIds(memberId)).containsExactly(courseId);
+        assertThat(
+                jdbc.queryForObject(
+                    "SELECT visibility FROM course WHERE course_id = ?", String.class, courseId))
+            .isEqualTo("PUBLIC");
+      } finally {
+        continueCommit.countDown();
+      }
+    }
+  }
+
+  @Test
+  @DisplayName("탈퇴가 먼저 완료되면 유지된 공개 코스의 공개 범위 변경도 거부한다")
+  void rejectsCourseVisibilityChangeAfterWithdrawal() throws Exception {
+    int courseId = insertCourse(memberId, "ACTIVE", "PUBLIC");
+
+    assertCourseRequestRejectedAfterWithdrawal(
+        () ->
+            courseCommandService.updateCourseVisibility(
+                memberId, courseId, CourseVisibility.PRIVATE));
+
+    assertThat(findCourseIds(memberId)).containsExactly(courseId);
+    assertThat(
+            jdbc.queryForObject(
+                "SELECT visibility FROM course WHERE course_id = ?", String.class, courseId))
+        .isEqualTo("PUBLIC");
+  }
+
+  @Test
+  @DisplayName("개인 코스 삭제 중 예외가 발생하면 개인정보와 권한 및 코스 삭제를 롤백한다")
+  void rollsBackWithdrawalWhenCourseDeletionFails() {
+    // Given
+    int courseId = insertCourse(memberId, "ACTIVE", "PRIVATE");
+
+    // MANDATORY 메서드의 Spy 설정도 트랜잭션 안에서 수행합니다.
+    new TransactionTemplate(transactionManager)
+        .executeWithoutResult(
+            status -> {
+              doAnswer(
+                      invocation -> {
+                        invocation.callRealMethod();
+                        assertThat(findCourseIds(memberId)).isEmpty();
+                        throw new DataIntegrityViolationException("테스트 코스 삭제 오류");
+                      })
+                  .when(courseCommandService)
+                  .deleteCoursesForWithdrawal(memberId);
+            });
+
+    // When
+    assertThrows(
+        DataIntegrityViolationException.class, () -> memberProfileFacade.withdraw(memberId));
+
+    // Then
+    Member member = memberRepository.findById(memberId).orElseThrow();
+
+    assertThat(member.isActive()).isTrue();
+    assertThat(member.getWithdrawnAt()).isNull();
+    assertThat(member.getNickname()).isEqualTo("동시성-" + memberId);
+    assertThat(memberRepository.findRoleNamesByMemberId(memberId)).contains("USER");
+    assertThat(findCourseIds(memberId)).containsExactly(courseId);
+  }
+
+  @Test
+  @DisplayName("LOCAL 회원은 실제 비밀번호 인증에 성공하면 탈퇴한다")
+  void withdrawsLocalMemberAfterPasswordVerification() {
+    prepareLocalMember();
+    int courseId = insertCourse(memberId, "DRAFT", "PRIVATE");
+
+    memberProfileFacade.withdrawLocal(memberId, "CurrentPassword123!");
+
+    assertInactiveMember();
+    assertThat(findCourseIds(memberId)).doesNotContain(courseId);
+    assertThat(memberRepository.findById(memberId).orElseThrow().getPassword()).isNull();
+    assertNoLoginSessions();
+  }
+
+  @Test
+  @DisplayName("LOCAL 탈퇴 비밀번호가 틀리면 개인정보와 개인 코스를 유지한다")
+  void rejectsWithdrawalWithWrongLocalPassword() {
+    prepareLocalMember();
+    int courseId = insertCourse(memberId, "DRAFT", "PRIVATE");
+
+    assertThrows(
+        LoginFailedException.class,
+        () -> memberProfileFacade.withdrawLocal(memberId, "wrong-password"));
+
+    assertLocalMemberUnchanged(courseId);
+  }
+
+  @Test
+  @DisplayName("LOCAL 탈퇴 비밀번호가 누락되면 회원 탈퇴를 수행하지 않는다")
+  void rejectsWithdrawalWithoutLocalPassword() {
+    prepareLocalMember();
+    int courseId = insertCourse(memberId, "DRAFT", "PRIVATE");
+
+    InvalidRequestException exception =
+        assertThrows(
+            InvalidRequestException.class, () -> memberProfileFacade.withdrawLocal(memberId, null));
+
+    assertThat(exception.getMessage()).isEqualTo("LOCAL 회원은 현재 비밀번호를 입력해 주세요.");
+    assertLocalMemberUnchanged(courseId);
+  }
+
+  @Test
+  @DisplayName("LOCAL 탈퇴 인증 결과의 회원 식별자가 다르면 탈퇴하지 않는다")
+  void rejectsWithdrawalWithDifferentLocalMember() {
+    String email = prepareLocalMember();
+    int courseId = insertCourse(memberId, "DRAFT", "PRIVATE");
+    doReturn(new MemberLoginResult("other-member", "다른회원", false, List.of("USER")))
+        .when(memberLoginService)
+        .login(new LoginCommand(email, "CurrentPassword123!"));
+
+    BusinessException exception =
+        assertThrows(
+            BusinessException.class,
+            () -> memberProfileFacade.withdrawLocal(memberId, "CurrentPassword123!"));
+
+    assertThat(exception.getErrorCode()).isEqualTo(MemberErrorCode.WITHDRAWAL_ACCOUNT_MISMATCH);
+    assertLocalMemberUnchanged(courseId);
+  }
+
+  private void assertCourseRequestRejectedAfterWithdrawal(Runnable request) throws Exception {
+    CountDownLatch beforeDelete = new CountDownLatch(1);
+    CountDownLatch continueDelete = new CountDownLatch(1);
+    doAnswer(
+            invocation -> {
+              beforeDelete.countDown();
+              awaitRelease(continueDelete);
+              return invocation.callRealMethod();
+            })
+        .when(refreshTokenService)
+        .deleteAll(memberId);
+
+    try (ExecutorService executor = Executors.newFixedThreadPool(2)) {
+      Future<?> withdrawal = executor.submit(() -> memberProfileFacade.withdraw(memberId));
+      try {
+        assertThat(beforeDelete.await(10, TimeUnit.SECONDS)).isTrue();
+        Future<?> pendingRequest = executor.submit(request);
+        awaitBlockedRequest();
+        continueDelete.countDown();
+
+        withdrawal.get(20, TimeUnit.SECONDS);
+        ExecutionException failure =
+            assertThrows(ExecutionException.class, () -> pendingRequest.get(20, TimeUnit.SECONDS));
+        assertThat(failure.getCause())
+            .isInstanceOfSatisfying(
+                BusinessException.class,
+                exception ->
+                    assertThat(exception.getErrorCode())
+                        .isEqualTo(CommonErrorCode.AUTHENTICATION_REQUIRED));
+        assertInactiveMember();
+      } finally {
+        continueDelete.countDown();
+      }
+    }
+  }
+
+  private void awaitRelease(CountDownLatch latch) {
+    try {
+      if (!latch.await(15, TimeUnit.SECONDS)) {
+        throw new IllegalStateException("트랜잭션 재개 대기 시간 초과");
+      }
+    } catch (InterruptedException exception) {
+      Thread.currentThread().interrupt();
+      throw new IllegalStateException("트랜잭션 대기 중 인터럽트 발생", exception);
+    }
+  }
+
+  private CreateCourseCommand createCourseCommand() {
+    return new CreateCourseCommand(
+        "탈퇴 동시성 코스",
+        List.of("감성적"),
+        LocalDateTime.of(2026, 12, 1, 10, 0),
+        null,
+        CourseTransport.WALKING);
+  }
+
+  private String prepareLocalMember() {
+    String email = "withdraw-" + memberId + "@test.com";
+    jdbc.update(
+        "UPDATE member SET provider = 'LOCAL', email = ?, password = ? WHERE member_id = ?",
+        email,
+        passwordEncoder.encode("CurrentPassword123!"),
+        memberId);
+    return email;
+  }
+
+  private void assertLocalMemberUnchanged(int courseId) {
+    Member member = memberRepository.findById(memberId).orElseThrow();
+    assertThat(member.isActive()).isTrue();
+    assertThat(member.getWithdrawnAt()).isNull();
+    assertThat(member.getEmail()).isNotNull();
+    assertThat(passwordEncoder.matches("CurrentPassword123!", member.getPassword())).isTrue();
+    assertThat(memberRepository.findRoleNamesByMemberId(memberId)).contains("USER");
+    assertThat(findCourseIds(memberId)).containsExactly(courseId);
+  }
+
+  private int insertCourse(String ownerId, String status, String visibility) {
+    return jdbc.queryForObject(
+        """
+            INSERT INTO course (member_id, title, transport, start_at, status, visibility)
+            VALUES (?, '탈퇴 테스트 코스', 'WALKING', CURRENT_TIMESTAMP, ?, ?)
+            RETURNING course_id
+            """,
+        Integer.class,
+        ownerId,
+        status,
+        visibility);
+  }
+
+  private List<Integer> findCourseIds(String ownerId) {
+    return jdbc.queryForList(
+        "SELECT course_id FROM course WHERE member_id = ? ORDER BY course_id",
+        Integer.class,
+        ownerId);
+  }
+
+  private int countCourseRows(String table, int courseId) {
+    // 테이블 이름은 이 테스트의 고정된 내부 상수만 전달합니다.
+    return jdbc.queryForObject(
+        "SELECT COUNT(*) FROM " + table + " WHERE course_id = ?", Integer.class, courseId);
+  }
+
+  private void deleteMemberFixture(String ownerId) {
+    // 실패한 테스트에서도 FK 순서에 맞춰 테스트 회원의 데이터만 정리합니다.
+    jdbc.update(
+        "DELETE FROM course_member_like WHERE member_id = ? OR course_id IN (SELECT course_id FROM course WHERE member_id = ?)",
+        ownerId,
+        ownerId);
+    jdbc.update(
+        "DELETE FROM course_scrap WHERE member_id = ? OR course_id IN (SELECT course_id FROM course WHERE member_id = ?)",
+        ownerId,
+        ownerId);
+    for (String table : List.of("course_place", "region_course", "course_theme")) {
+      jdbc.update(
+          "DELETE FROM "
+              + table
+              + " WHERE course_id IN (SELECT course_id FROM course WHERE member_id = ?)",
+          ownerId);
+    }
+    jdbc.update("DELETE FROM course WHERE member_id = ?", ownerId);
+    jdbc.update("DELETE FROM place_scrap WHERE member_id = ?", ownerId);
+    jdbc.update("DELETE FROM member_roles WHERE member_id = ?", ownerId);
+    jdbc.update("DELETE FROM member WHERE member_id = ?", ownerId);
   }
 }
