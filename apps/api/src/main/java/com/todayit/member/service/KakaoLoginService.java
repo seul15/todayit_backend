@@ -99,8 +99,12 @@ public class KakaoLoginService {
     // 기존 Kakao 회원의 권한 조회
     List<String> roles = memberRepository.findRoleNamesByMemberId(member.getId());
 
-    // 권한 정보가 없는 회원에게는 로그인 토큰을 발급하지 않음
     if (roles.isEmpty()) {
+      // 회원 조회 이후 탈퇴가 완료되어 권한이 제거된 경우입니다.
+      if (!memberRepository.existsByIdAndActiveTrue(member.getId())) {
+        throw new BusinessException(MemberErrorCode.KAKAO_AUTHENTICATION_FAILED);
+      }
+
       throw new IllegalStateException("회원 권한 정보가 없습니다.");
     }
 

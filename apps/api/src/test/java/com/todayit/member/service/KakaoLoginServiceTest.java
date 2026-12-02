@@ -190,6 +190,8 @@ class KakaoLoginServiceTest {
 
     when(memberRepository.findRoleNamesByMemberId("member-1")).thenReturn(List.of());
 
+    when(memberRepository.existsByIdAndActiveTrue("member-1")).thenReturn(true);
+
     // When
     IllegalStateException exception =
         assertThrows(IllegalStateException.class, () -> service.login("code", "redirect-uri"));

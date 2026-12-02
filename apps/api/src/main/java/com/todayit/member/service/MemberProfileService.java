@@ -1,15 +1,18 @@
 package com.todayit.member.service;
 
+import com.todayit.common.auth.service.LoginAttemptService;
 import com.todayit.common.exception.BusinessException;
 import com.todayit.common.exception.InvalidRequestException;
 import com.todayit.course.entity.Region;
 import com.todayit.course.exception.InvalidRegionPathException;
 import com.todayit.course.repository.RegionRepository;
 import com.todayit.member.entity.Member;
+import com.todayit.member.entity.MemberProvider;
 import com.todayit.member.entity.PreferredRegionCode;
 import com.todayit.member.exception.MemberErrorCode;
 import com.todayit.member.repository.MemberAgreementRepository;
 import com.todayit.member.repository.MemberRepository;
+import com.todayit.member.repository.MemberRoleRepository;
 import com.todayit.member.service.command.MemberProfileCommand;
 import com.todayit.member.service.model.MemberProfileDetailsResult;
 import com.todayit.member.service.model.MemberProfileResult;
@@ -80,24 +83,37 @@ public class MemberProfileService {
   private final MemberAgreementRepository memberAgreementRepository;
   private final SignupService signupService;
   private final RegionRepository regionRepository;
+  private final MemberRoleRepository memberRoleRepository;
+  private final EmailVerificationService emailVerificationService;
+  private final LoginAttemptService loginAttemptService;
 
   /**
-   * 회원 프로필 변경에 필요한 서비스를 주입받습니다.
+   * 회원 프로필 변경 및 탈퇴 처리에 필요한 저장소와 서비스를 주입받습니다.
    *
    * @param memberRepository 회원 Repository
    * @param memberAgreementRepository 회원 약관 동의 Repository
    * @param signupService 닉네임 검증 서비스
    * @param regionRepository 기존 지역 Repository
+   * @param memberRoleRepository 회원 권한 Repository
+   * @param emailVerificationService 이메일 인증 서비스
+   * @param loginAttemptService 로그인 실패 횟수 관리 서비스
    */
   public MemberProfileService(
       MemberRepository memberRepository,
       MemberAgreementRepository memberAgreementRepository,
       SignupService signupService,
-      RegionRepository regionRepository) {
+      RegionRepository regionRepository,
+      MemberRoleRepository memberRoleRepository,
+      EmailVerificationService emailVerificationService,
+      LoginAttemptService loginAttemptService) {
+
     this.memberRepository = memberRepository;
     this.memberAgreementRepository = memberAgreementRepository;
     this.signupService = signupService;
     this.regionRepository = regionRepository;
+    this.memberRoleRepository = memberRoleRepository;
+    this.emailVerificationService = emailVerificationService;
+    this.loginAttemptService = loginAttemptService;
   }
 
   /**
@@ -371,17 +387,38 @@ public class MemberProfileService {
   }
 
   /**
-   * 회원을 탈퇴 상태로 변경합니다.
+   * 회원을 탈퇴 상태로 변경하고 개인정보 및 이용 권한을 제거합니다.
+   *
+   * <p>회원 행을 잠근 뒤 개인정보를 파기하여 로그인, 비밀번호 재설정 및 프로필 변경과 동시에 수행되는 경우에도 탈퇴 상태가 유지되도록 합니다.
+   *
+   * <p>코스 및 반응 데이터의 참조 관계를 위해 회원 행은 유지합니다. LOCAL 회원의 비밀번호 재설정 인증정보와 로그인 실패 기록은 함께 제거합니다.
    *
    * @param memberId 탈퇴할 회원 식별자
-   * @throws BusinessException 회원이 없거나 이미 탈퇴한 경우
+   * @throws BusinessException 회원이 없거나 이미 비활성 상태인 경우
    */
   @Transactional
   public void withdraw(String memberId) {
-    int updated = memberRepository.deactivate(memberId, LocalDateTime.now());
+
+    // 개인정보 파기 전에 기존 회원 정보와 행 잠금을 확보합니다.
+    Member member = findActiveMemberForUpdate(memberId);
+
+    String email = member.getEmail();
+    MemberProvider provider = member.getProvider();
+
+    LocalDateTime now = LocalDateTime.now();
+
+    int updated = memberRepository.deactivate(memberId, now);
 
     if (updated != 1) {
       throw new BusinessException(MemberErrorCode.MEMBER_NOT_FOUND);
+    }
+
+    // 약관 동의 이력은 보존하고 서비스 이용 권한만 제거합니다.
+    memberRoleRepository.deleteByMemberId(memberId);
+
+    if (provider == MemberProvider.LOCAL && email != null) {
+      emailVerificationService.clearPasswordReset(email, memberId);
+      loginAttemptService.resetFailures(email);
     }
   }
 }

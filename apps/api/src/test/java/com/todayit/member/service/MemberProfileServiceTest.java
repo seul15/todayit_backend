@@ -11,6 +11,7 @@ import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import com.todayit.common.auth.service.LoginAttemptService;
 import com.todayit.common.exception.BusinessException;
 import com.todayit.course.entity.Region;
 import com.todayit.course.exception.InvalidRegionPathException;
@@ -20,6 +21,7 @@ import com.todayit.member.entity.PreferredRegionCode;
 import com.todayit.member.exception.MemberErrorCode;
 import com.todayit.member.repository.MemberAgreementRepository;
 import com.todayit.member.repository.MemberRepository;
+import com.todayit.member.repository.MemberRoleRepository;
 import com.todayit.member.service.command.MemberProfileCommand;
 import com.todayit.member.service.model.MemberProfileDetailsResult;
 import com.todayit.member.service.model.MemberProfileResult;
@@ -47,6 +49,9 @@ class MemberProfileServiceTest {
   @Mock private MemberAgreementRepository memberAgreementRepository;
   @Mock private SignupService signupService;
   @Mock private RegionRepository regionRepository;
+  @Mock private MemberRoleRepository memberRoleRepository;
+  @Mock private EmailVerificationService emailVerificationService;
+  @Mock private LoginAttemptService loginAttemptService;
 
   private MemberProfileService service;
 
@@ -54,7 +59,13 @@ class MemberProfileServiceTest {
   void setUp() {
     service =
         new MemberProfileService(
-            memberRepository, memberAgreementRepository, signupService, regionRepository);
+            memberRepository,
+            memberAgreementRepository,
+            signupService,
+            regionRepository,
+            memberRoleRepository,
+            emailVerificationService,
+            loginAttemptService);
   }
 
   @Test
@@ -399,28 +410,100 @@ class MemberProfileServiceTest {
   }
 
   @Test
-  @DisplayName("활성 회원을 탈퇴 상태로 변경한다")
+  @DisplayName("활성 LOCAL 회원을 탈퇴 처리하고 권한과 인증정보를 제거한다")
   void withdrawsActiveMember() {
-    String memberId = "member-1";
+    // Given
+    String email = "user@test.com";
+    Member member = Member.createLocal(email, "encoded-password", "테스트");
+
+    String memberId = member.getId();
+
+    when(memberRepository.findByIdForUpdate(memberId)).thenReturn(Optional.of(member));
 
     when(memberRepository.deactivate(eq(memberId), any(LocalDateTime.class))).thenReturn(1);
 
-    assertThatCode(() -> service.withdraw(memberId)).doesNotThrowAnyException();
+    // When
+    service.withdraw(memberId);
 
+    // Then
     verify(memberRepository).deactivate(eq(memberId), any(LocalDateTime.class));
+
+    verify(memberRoleRepository).deleteByMemberId(memberId);
+    verify(emailVerificationService).clearPasswordReset(email, memberId);
+    verify(loginAttemptService).resetFailures(email);
   }
 
   @Test
-  @DisplayName("이미 탈퇴한 회원은 탈퇴할 수 없다")
+  @DisplayName("이미 비활성 상태인 회원은 탈퇴할 수 없다")
   void rejectsAlreadyWithdrawnMember() {
+    // Given
     String memberId = "member-1";
 
-    when(memberRepository.deactivate(eq(memberId), any(LocalDateTime.class))).thenReturn(0);
+    Member member = mock(Member.class);
+    when(member.isActive()).thenReturn(false);
 
+    when(memberRepository.findByIdForUpdate(memberId)).thenReturn(Optional.of(member));
+
+    // When & Then
     assertThatThrownBy(() -> service.withdraw(memberId))
         .isInstanceOfSatisfying(
             BusinessException.class,
             exception ->
                 assertThat(exception.getErrorCode()).isEqualTo(MemberErrorCode.MEMBER_NOT_FOUND));
+
+    verify(memberRepository, never()).deactivate(anyString(), any(LocalDateTime.class));
+
+    verify(memberRoleRepository, never()).deleteByMemberId(anyString());
+  }
+
+  @Test
+  @DisplayName("소셜 회원 탈퇴 시 권한을 제거하고 LOCAL 인증정보는 정리하지 않는다")
+  void withdrawsSocialMember() {
+    // Given
+    Member member = Member.createGoogle("google-user-1", "테스트");
+
+    String memberId = member.getId();
+
+    when(memberRepository.findByIdForUpdate(memberId)).thenReturn(Optional.of(member));
+
+    when(memberRepository.deactivate(eq(memberId), any(LocalDateTime.class))).thenReturn(1);
+
+    // When
+    service.withdraw(memberId);
+
+    // Then
+    verify(memberRepository).deactivate(eq(memberId), any(LocalDateTime.class));
+
+    verify(memberRoleRepository).deleteByMemberId(memberId);
+
+    verify(emailVerificationService, never()).clearPasswordReset(anyString(), anyString());
+
+    verify(loginAttemptService, never()).resetFailures(anyString());
+  }
+
+  @Test
+  @DisplayName("회원 탈퇴 UPDATE에 실패하면 권한과 인증정보를 제거하지 않는다")
+  void rejectsFailedWithdrawalUpdate() {
+    // Given
+    Member member = Member.createLocal("user@test.com", "encoded-password", "테스트");
+
+    String memberId = member.getId();
+
+    when(memberRepository.findByIdForUpdate(memberId)).thenReturn(Optional.of(member));
+
+    when(memberRepository.deactivate(eq(memberId), any(LocalDateTime.class))).thenReturn(0);
+
+    // When & Then
+    assertThatThrownBy(() -> service.withdraw(memberId))
+        .isInstanceOfSatisfying(
+            BusinessException.class,
+            exception ->
+                assertThat(exception.getErrorCode()).isEqualTo(MemberErrorCode.MEMBER_NOT_FOUND));
+
+    verify(memberRoleRepository, never()).deleteByMemberId(anyString());
+
+    verify(emailVerificationService, never()).clearPasswordReset(anyString(), anyString());
+
+    verify(loginAttemptService, never()).resetFailures(anyString());
   }
 }

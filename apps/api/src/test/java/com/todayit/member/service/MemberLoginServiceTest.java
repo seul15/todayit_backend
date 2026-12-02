@@ -57,7 +57,7 @@ class MemberLoginServiceTest {
     List<String> roles = List.of("DEV", "USER");
     LoginCommand command = new LoginCommand(email, password);
 
-    when(memberRepository.findByEmailAndProvider(email, MemberProvider.LOCAL))
+    when(memberRepository.findByEmailAndProviderForUpdate(email, MemberProvider.LOCAL))
         .thenReturn(Optional.of(member));
     when(member.isActive()).thenReturn(true);
     when(loginAttemptService.isLocked(email)).thenReturn(false);
@@ -88,7 +88,7 @@ class MemberLoginServiceTest {
     String password = "password1234";
     LoginCommand command = new LoginCommand(email, password);
 
-    when(memberRepository.findByEmailAndProvider(email, MemberProvider.LOCAL))
+    when(memberRepository.findByEmailAndProviderForUpdate(email, MemberProvider.LOCAL))
         .thenReturn(Optional.of(member));
     when(member.isActive()).thenReturn(true);
     when(loginAttemptService.isLocked(email)).thenReturn(true);
@@ -113,7 +113,7 @@ class MemberLoginServiceTest {
     String password = "password1234";
     LoginCommand command = new LoginCommand(email, password);
 
-    when(memberRepository.findByEmailAndProvider(email, MemberProvider.LOCAL))
+    when(memberRepository.findByEmailAndProviderForUpdate(email, MemberProvider.LOCAL))
         .thenReturn(Optional.empty());
 
     // When
@@ -137,7 +137,7 @@ class MemberLoginServiceTest {
     String password = "password1234";
     LoginCommand command = new LoginCommand(email, password);
 
-    when(memberRepository.findByEmailAndProvider(email, MemberProvider.LOCAL))
+    when(memberRepository.findByEmailAndProviderForUpdate(email, MemberProvider.LOCAL))
         .thenReturn(Optional.of(member));
     when(member.isActive()).thenReturn(false);
 
@@ -163,7 +163,7 @@ class MemberLoginServiceTest {
     String encodedPassword = "encoded-password";
     LoginCommand command = new LoginCommand(email, password);
 
-    when(memberRepository.findByEmailAndProvider(email, MemberProvider.LOCAL))
+    when(memberRepository.findByEmailAndProviderForUpdate(email, MemberProvider.LOCAL))
         .thenReturn(Optional.of(member));
     when(member.isActive()).thenReturn(true);
     when(loginAttemptService.isLocked(email)).thenReturn(false);
@@ -192,7 +192,7 @@ class MemberLoginServiceTest {
     String encodedPassword = "encoded-password";
     LoginCommand command = new LoginCommand(email, password);
 
-    when(memberRepository.findByEmailAndProvider(email, MemberProvider.LOCAL))
+    when(memberRepository.findByEmailAndProviderForUpdate(email, MemberProvider.LOCAL))
         .thenReturn(Optional.of(member));
     when(member.isActive()).thenReturn(true);
     when(loginAttemptService.isLocked(email)).thenReturn(false);
@@ -221,7 +221,7 @@ class MemberLoginServiceTest {
     String memberId = "member-1";
     LoginCommand command = new LoginCommand(email, password);
 
-    when(memberRepository.findByEmailAndProvider(email, MemberProvider.LOCAL))
+    when(memberRepository.findByEmailAndProviderForUpdate(email, MemberProvider.LOCAL))
         .thenReturn(Optional.of(member));
     when(member.isActive()).thenReturn(true);
     when(loginAttemptService.isLocked(email)).thenReturn(false);

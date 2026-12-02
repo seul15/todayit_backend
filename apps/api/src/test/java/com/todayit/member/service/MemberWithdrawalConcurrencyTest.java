@@ -87,6 +87,15 @@ class MemberWithdrawalConcurrencyTest {
         "INSERT INTO member (member_id, nickname, provider) VALUES (?, ?, 'GOOGLE')",
         memberId,
         "동시성-" + memberId);
+
+    jdbc.update(
+        """
+            INSERT INTO member_roles (member_id, roles_id)
+            SELECT ?, roles_id
+            FROM roles
+            WHERE name = 'USER'
+            """,
+        memberId);
   }
 
   @AfterEach
@@ -94,6 +103,7 @@ class MemberWithdrawalConcurrencyTest {
     // 테스트에서 설치한 Spy 동작을 해제하고 Redis 및 DB 데이터를 정리합니다.
     reset(refreshTokenService, memberLoginService);
     refreshTokenService.deleteAll(memberId);
+    jdbc.update("DELETE FROM member_roles WHERE member_id = ?", memberId);
     jdbc.update("DELETE FROM member WHERE member_id = ?", memberId);
   }
 
@@ -247,6 +257,14 @@ class MemberWithdrawalConcurrencyTest {
             "SELECT is_active FROM member WHERE member_id = ?", Boolean.class, memberId);
 
     assertThat(active).isTrue();
+
+    Member member = memberRepository.findById(memberId).orElseThrow();
+
+    assertThat(member.getWithdrawnAt()).isNull();
+
+    assertThat(member.getNickname()).isEqualTo("동시성-" + memberId);
+
+    assertThat(memberRepository.findRoleNamesByMemberId(memberId)).contains("USER");
   }
 
   private MemberLoginResult authenticatedMember() {
@@ -293,5 +311,72 @@ class MemberWithdrawalConcurrencyTest {
       Thread.sleep(25);
     }
     throw new AssertionError("PostgreSQL 회원 행 락 대기를 확인하지 못했습니다.");
+  }
+
+  @Test
+  @DisplayName("LOCAL 회원 탈퇴 시 개인정보와 권한을 제거하고 회원 행은 유지한다")
+  void clearsLocalMemberPersonalInformation() {
+    // Given
+    String email = "withdraw-" + memberId + "@test.com";
+
+    jdbc.update(
+        """
+            UPDATE member
+            SET provider = 'LOCAL',
+                email = ?,
+                password = 'encoded-password',
+                preferred_theme = ARRAY['QUIET']::varchar(20)[],
+                nickname_updated_at = CURRENT_TIMESTAMP
+            WHERE member_id = ?
+            """,
+        email,
+        memberId);
+
+    // When
+    memberProfileFacade.withdraw(memberId);
+
+    // Then
+    Member member = memberRepository.findById(memberId).orElseThrow();
+
+    assertThat(member.isActive()).isFalse();
+    assertThat(member.getEmail()).isNull();
+    assertThat(member.getPassword()).isNull();
+    assertThat(member.getProviderUserId()).isNull();
+    assertThat(member.getNickname()).isEqualTo("withdrawn_" + memberId);
+    assertThat(member.getNicknameUpdatedAt()).isNull();
+    assertThat(member.getPreferredRegion()).isNull();
+    assertThat(member.getPreferredThemes()).isEmpty();
+    assertThat(member.getRegisteredProfileImage()).isNull();
+    assertThat(member.getWithdrawnAt()).isNotNull();
+
+    assertThat(memberRepository.findRoleNamesByMemberId(memberId)).isEmpty();
+
+    assertNoLoginSessions();
+  }
+
+  @Test
+  @DisplayName("소셜 회원 탈퇴 시 제공자의 사용자 고유 ID를 제거한다")
+  void clearsSocialMemberIdentifier() {
+    // Given
+    jdbc.update(
+        """
+            UPDATE member
+            SET provider_user_id = ?
+            WHERE member_id = ?
+            """,
+        "google-user-" + memberId,
+        memberId);
+
+    // When
+    memberProfileFacade.withdraw(memberId);
+
+    // Then
+    Member member = memberRepository.findById(memberId).orElseThrow();
+
+    assertThat(member.isActive()).isFalse();
+    assertThat(member.getProviderUserId()).isNull();
+    assertThat(member.getWithdrawnAt()).isNotNull();
+
+    assertThat(memberRepository.findRoleNamesByMemberId(memberId)).isEmpty();
   }
 }

@@ -199,21 +199,36 @@ public interface MemberRepository extends JpaRepository<Member, String> {
       @Param("updatedAt") LocalDateTime updatedAt);
 
   /**
-   * 활성 회원을 탈퇴 상태로 변경합니다.
+   * 활성 회원을 탈퇴 상태로 변경하고 로그인 및 프로필 개인정보를 파기합니다.
+   *
+   * <p>코스와 반응 데이터의 참조 관계를 유지하기 위해 회원 행과 내부 회원 식별자는 보존합니다. 프로필 이미지는 DB 기본값으로 복원하며 기존 닉네임은 고유한 내부
+   * 대체값으로 변경합니다.
    *
    * @param memberId 탈퇴할 회원 식별자
    * @param updatedAt 탈퇴 처리 시각
    * @return 변경된 회원 수
    */
-  @Modifying(flushAutomatically = true)
+  @Modifying(flushAutomatically = true, clearAutomatically = true)
   @Query(
-      """
-          UPDATE Member m
-          SET m.active = false,
-              m.updatedAt = :updatedAt
-          WHERE m.id = :memberId
-            AND m.active = true
-          """)
+      value =
+          """
+                  UPDATE member
+                  SET is_active = FALSE,
+                      email = NULL,
+                      password = NULL,
+                      provider_user_id = NULL,
+                      nickname = CONCAT('withdrawn_', member_id),
+                      nickname_updated_at = NULL,
+                      preferred_region = NULL,
+                      preferred_theme = NULL,
+                      profile_image = DEFAULT,
+                      withdrawn_at = :updatedAt,
+                      updated_at = :updatedAt
+                  WHERE member_id = :memberId
+                    AND is_active = TRUE
+                    AND withdrawn_at IS NULL
+                  """,
+      nativeQuery = true)
   int deactivate(@Param("memberId") String memberId, @Param("updatedAt") LocalDateTime updatedAt);
 
   /**
@@ -234,13 +249,12 @@ public interface MemberRepository extends JpaRepository<Member, String> {
   Optional<Boolean> findActiveStatusForUpdate(@Param("memberId") String memberId);
 
   /**
-   * 활성 LOCAL 회원이 존재하는지 확인합니다.
+   * 해당 회원이 현재 활성 상태인지 확인합니다.
    *
-   * @param email 회원 이메일
-   * @param provider 로그인 제공자
+   * @param id 회원 식별자
    * @return 활성 회원이 존재하면 true
    */
-  boolean existsByEmailAndProviderAndActiveTrue(String email, MemberProvider provider);
+  boolean existsByIdAndActiveTrue(String id);
 
   /**
    * 비밀번호 변경을 위해 회원 행을 잠그고 조회합니다.

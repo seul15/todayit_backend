@@ -852,11 +852,11 @@ public interface AuthApiDocs {
                       value =
                           "{\"success\":false,\"code\":\"EMAIL_VERIFICATION_CODE_INVALID\",\"message\":\"인증번호가 올바르지 않습니다.\",\"failureCount\":1,\"maxFailureCount\":3}"),
                   @ExampleObject(
-                      name = "인증번호 만료 또는 재설정 대상 회원 불일치",
+                      name = "3회 실패 및 재발급",
                       value =
-                          "{\"success\":false,\"code\":\"EMAIL_VERIFICATION_CODE_EXPIRED\",\"message\":\"인증번호가 만료되었거나 존재하지 않습니다.\"}"),
+                          "{\"success\":false,\"code\":\"EMAIL_VERIFICATION_CODE_INVALID\",\"message\":\"인증번호가 올바르지 않습니다.\",\"failureCount\":3,\"maxFailureCount\":3}"),
                   @ExampleObject(
-                      name = "인증번호 만료",
+                      name = "인증번호 만료 또는 재설정 대상 회원 불일치",
                       value =
                           "{\"success\":false,\"code\":\"EMAIL_VERIFICATION_CODE_EXPIRED\",\"message\":\"인증번호가 만료되었거나 존재하지 않습니다.\"}"),
                   @ExampleObject(

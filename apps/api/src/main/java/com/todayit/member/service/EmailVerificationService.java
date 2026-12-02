@@ -151,8 +151,9 @@ redis.call('SET', KEYS[3], '1', 'PX', tonumber(ARGV[4]))
   /**
    * 새 재설정 토큰을 발급하면서 이전 토큰을 무효화합니다.
    *
-   * <p>KEYS[1]: 이메일별 최신 토큰 키 KEYS[2]: 새 토큰 정보 키 ARGV[1]: 토큰 정보 키 접두사 ARGV[2]: 인증 목적과 이메일 ARGV[3]:
-   * 유효시간(ms) ARGV[4]: 새 토큰
+   * <p>KEYS[1]: 회원별 최신 재설정 토큰 Key KEYS[2]: 새 토큰 정보 Key
+   *
+   * <p>ARGV[1]: 토큰 정보 Key 접두사 ARGV[2]: 인증 목적과 회원 식별자 ARGV[3]: 유효시간(ms) ARGV[4]: 새 토큰
    */
   private static final RedisScript<Long> REPLACE_RESET_TOKEN_SCRIPT =
       RedisScript.of(
@@ -221,9 +222,9 @@ redis.call('SET', KEYS[3], '1', 'PX', tonumber(ARGV[4]))
   /**
    * 비밀번호 재설정 토큰의 인증 목적과 최신 발급 여부를 검증하고 토큰을 원자적으로 소비합니다.
    *
-   * <p>KEYS[1]: 이메일별 최신 재설정 토큰 Key KEYS[2]: 재설정 토큰 정보 Key
+   * <p>KEYS[1]: 회원별 최신 재설정 토큰 Key KEYS[2]: 재설정 토큰 정보 Key
    *
-   * <p>ARGV[1]: 사용자가 제출한 재설정 토큰 ARGV[2]: 예상 인증 목적과 이메일
+   * <p>ARGV[1]: 사용자가 제출한 재설정 토큰 ARGV[2]: 예상 인증 목적과 회원 식별자
    *
    * <p>반환값: 1(소비 성공), 0(유효하지 않은 토큰)
    */
@@ -239,6 +240,32 @@ redis.call('SET', KEYS[3], '1', 'PX', tonumber(ARGV[4]))
                   end
 
                   redis.call('DEL', KEYS[1], KEYS[2])
+                  return 1
+                  """,
+          Long.class);
+
+  /**
+   * 탈퇴 회원의 비밀번호 재설정 인증정보를 원자적으로 제거합니다.
+   *
+   * <p>이메일 발송 횟수와 재발송 제한은 탈퇴 및 재가입을 통한 우회를 방지하기 위해 유지합니다.
+   *
+   * <p>KEYS[1]: 회원별 최신 재설정 토큰 Key KEYS[2]: 인증번호 Key KEYS[3]: 입력 실패 횟수 Key KEYS[4]: 발급 진행 중 Key
+   *
+   * <p>ARGV[1]: 인증 완료 토큰 Key 접두사
+   *
+   * <p>반환값: 1(정리 완료)
+   */
+  private static final RedisScript<Long> CLEAR_PASSWORD_RESET_SCRIPT =
+      RedisScript.of(
+          """
+                  local resetToken = redis.call('GET', KEYS[1])
+
+                  if resetToken then
+                    redis.call('DEL', ARGV[1] .. resetToken)
+                  end
+
+                  redis.call('DEL', KEYS[1], KEYS[2], KEYS[3], KEYS[4])
+
                   return 1
                   """,
           Long.class);
@@ -870,6 +897,36 @@ redis.call('SET', KEYS[3], '1', 'PX', tonumber(ARGV[4]))
 
     if (!Long.valueOf(1L).equals(consumed)) {
       throw new InvalidEmailVerificationTokenException();
+    }
+  }
+
+  /**
+   * 탈퇴 회원에게 발급된 비밀번호 재설정 인증정보를 제거합니다.
+   *
+   * <p>회원 탈퇴 트랜잭션에서 회원 행을 잠근 상태로 호출합니다. 인증번호, 입력 실패 횟수, 발급 진행 상태 및 최신 재설정 토큰을 제거합니다.
+   *
+   * <p>이메일 발송 제한 정보는 기존 유효시간까지 유지합니다.
+   *
+   * @param email 탈퇴 회원의 이메일
+   * @param memberId 탈퇴 회원 식별자
+   * @throws IllegalStateException 인증정보 정리 결과를 확인할 수 없는 경우
+   */
+  public void clearPasswordReset(String email, String memberId) {
+
+    String keySuffix = createKeySuffix(email, EmailVerificationPurpose.PASSWORD_RESET);
+
+    Long result =
+        redisTemplate.execute(
+            CLEAR_PASSWORD_RESET_SCRIPT,
+            List.of(
+                RESET_TOKEN_KEY_PREFIX + memberId,
+                CODE_KEY_PREFIX + keySuffix,
+                ATTEMPT_KEY_PREFIX + keySuffix,
+                PENDING_KEY_PREFIX + keySuffix),
+            TOKEN_KEY_PREFIX);
+
+    if (!Long.valueOf(1L).equals(result)) {
+      throw new IllegalStateException("비밀번호 재설정 인증정보 정리 결과를 확인할 수 없습니다.");
     }
   }
 }

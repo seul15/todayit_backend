@@ -115,14 +115,16 @@ public class MemberProfileFacade {
   }
 
   /**
-   * 회원을 비활성화하고 해당 회원의 모든 로그인 세션을 종료합니다.
+   * 회원 개인정보와 이용 권한을 제거하고 모든 로그인 세션을 종료합니다.
    *
-   * <p>회원 데이터를 물리적으로 삭제하지 않고 is_active를 false로 변경합니다. 이후 Redis의 모든 로그인 세션과 Refresh Token을 삭제합니다.
+   * <p>회원 행은 코스 및 반응 데이터의 참조 관계를 유지하기 위해 보존합니다. 회원 개인정보 파기와 권한 삭제 이후 Redis의 모든 로그인 세션 및 Refresh
+   * Token을 제거합니다.
    *
-   * <p>Redis 삭제에서 예외가 발생하면 DB 트랜잭션은 롤백됩니다. DB와 Redis는 별도 저장소이므로 두 작업의 완전한 원자성은 보장하지 않습니다.
+   * <p>Redis 처리 중 예외가 발생하면 회원 탈퇴와 권한 삭제에 대한 DB 트랜잭션은 롤백됩니다. 이미 삭제된 Redis 인증정보 및 세션은 복구되지 않으므로 두
+   * 저장소의 완전한 원자성은 보장하지 않습니다.
    *
    * @param memberId 탈퇴할 회원 식별자
-   * @throws BusinessException 회원이 존재하지 않거나 이미 탈퇴한 경우
+   * @throws BusinessException 회원이 존재하지 않거나 비활성 상태인 경우
    */
   @Transactional
   public void withdraw(String memberId) {

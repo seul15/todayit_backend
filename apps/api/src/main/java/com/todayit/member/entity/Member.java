@@ -68,6 +68,9 @@ public class Member {
   @Column(name = "updated_at")
   private LocalDateTime updatedAt;
 
+  @Column(name = "withdrawn_at")
+  private LocalDateTime withdrawnAt;
+
   protected Member() {}
 
   private Member(
@@ -204,6 +207,10 @@ public class Member {
 
   public LocalDateTime getUpdatedAt() {
     return updatedAt;
+  }
+
+  public LocalDateTime getWithdrawnAt() {
+    return withdrawnAt;
   }
 
   public Region getPreferredRegion() {

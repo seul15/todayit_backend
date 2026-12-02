@@ -12,6 +12,7 @@ import com.todayit.member.util.EmailNormalizer;
 import java.util.List;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 
 /** 로컬 회원의 로그인 인증을 처리합니다. */
 @Service
@@ -26,6 +27,8 @@ public class MemberLoginService {
 
   /**
    * 로그인에 필요한 회원 저장소, 비밀번호 검증기, 로그인 시도 관리 서비스를 받습니다.
+   *
+   * <p>회원 행 잠금을 사용하여 회원 탈퇴 및 비밀번호 재설정과 로그인 인증이 동시에 진행되지 않도록 합니다.
    *
    * @param memberRepository 회원 조회 Repository
    * @param passwordEncoder 비밀번호 검증기
@@ -49,14 +52,15 @@ public class MemberLoginService {
    * @throws LoginLockedException 로그인 시도 횟수를 초과해 잠긴 상태일 때
    * @throws IllegalStateException 회원에게 유효한 권한이 없을 때
    */
+  @Transactional
   public MemberLoginResult login(LoginCommand command) {
     // LoginCommand에서 이메일과 비밀번호 확인
     String email = EmailNormalizer.normalize(command.email());
     String password = command.password();
 
-    // 같은 이메일의 소셜 계정과 구분하여 LOCAL 회원만 조회
+    // 탈퇴 및 비밀번호 재설정과 동시에 진행되지 않도록 회원 행을 잠급니다.
     Member member =
-        memberRepository.findByEmailAndProvider(email, MemberProvider.LOCAL).orElse(null);
+        memberRepository.findByEmailAndProviderForUpdate(email, MemberProvider.LOCAL).orElse(null);
 
     if (member == null) {
       // 회원이 없어도 BCrypt 검증을 수행해 로그인 응답 시간 차이를 줄임

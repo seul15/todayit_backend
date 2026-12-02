@@ -95,8 +95,12 @@ public class GoogleLoginService {
     // 기존 Google 회원에게 부여된 권한 목록 조회
     List<String> roles = memberRepository.findRoleNamesByMemberId(member.getId());
 
-    // 유효한 권한이 없다면 로그인 토큰을 발급하지 않음
     if (roles.isEmpty()) {
+      // 회원 조회 이후 탈퇴가 완료되어 권한이 제거된 경우입니다.
+      if (!memberRepository.existsByIdAndActiveTrue(member.getId())) {
+        throw new BusinessException(MemberErrorCode.GOOGLE_AUTHENTICATION_FAILED);
+      }
+
       throw new IllegalStateException("회원 권한 정보가 없습니다.");
     }
 

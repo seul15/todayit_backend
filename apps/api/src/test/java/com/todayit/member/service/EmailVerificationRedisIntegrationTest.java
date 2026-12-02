@@ -523,4 +523,39 @@ class EmailVerificationRedisIntegrationTest {
     assertNotEquals(firstCode, reissuedCode);
     assertTrue(service.confirmCode(email, purpose, reissuedCode, memberId).verified());
   }
+
+  @Test
+  @DisplayName("탈퇴 회원의 재설정 인증정보를 제거하고 이메일 발송 제한은 유지한다")
+  void clearsPasswordResetInformationOnWithdrawal() {
+    // Given
+    String email = UUID.randomUUID() + "@test.com";
+    String memberId = UUID.randomUUID().toString();
+    EmailVerificationPurpose purpose = EmailVerificationPurpose.PASSWORD_RESET;
+
+    String firstCode = service.issueCode(email, purpose, memberId);
+
+    String resetToken =
+        service.confirmCode(email, purpose, firstCode, memberId).verificationToken();
+
+    String secondCode = service.issueCode(email, purpose, memberId);
+
+    // When
+    service.clearPasswordReset(email, memberId);
+
+    // Then
+    assertThrows(
+        InvalidEmailVerificationTokenException.class,
+        () -> service.findPasswordResetMemberId(resetToken));
+
+    assertThrows(
+        EmailVerificationCodeExpiredException.class,
+        () -> service.confirmCode(email, purpose, secondCode, memberId));
+
+    assertEquals(
+        "2", redisTemplate.opsForValue().get("auth:email-verification:send-count:" + email));
+
+    assertTrue(
+        Boolean.TRUE.equals(
+            redisTemplate.hasKey("auth:email-verification:resend:PASSWORD_RESET:" + email)));
+  }
 }

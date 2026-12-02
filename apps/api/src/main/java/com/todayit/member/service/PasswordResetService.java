@@ -32,18 +32,6 @@ public class PasswordResetService {
   private final LoginAttemptService loginAttemptService;
 
   /**
-   * 비밀번호 재설정이 가능한 LOCAL 회원을 조회합니다.
-   *
-   * @param email 정규화된 이메일
-   * @return 활성 LOCAL 회원, 재설정 대상이 아니면 empty
-   */
-  private Optional<Member> findActiveLocalMember(String email) {
-    return memberRepository
-        .findByEmailAndProvider(email, MemberProvider.LOCAL)
-        .filter(Member::isActive);
-  }
-
-  /**
    * 비밀번호 재설정에 필요한 기존 서비스를 주입받습니다.
    *
    * @param memberRepository 회원 Repository
@@ -99,8 +87,6 @@ public class PasswordResetService {
    * <p>현재 활성 LOCAL 회원과 인증번호 발급 당시 회원이 일치하는 경우에만 재설정 토큰을 발급합니다.
    *
    * <p>최대 실패 횟수 도달 시 기존 이메일 인증 서비스의 자동 재발급 로직을 재사용합니다.
-   *
-   * <p>재설정 토큰에 연결된 회원 ID로 대상 회원을 조회합니다. 동일 이메일로 재가입한 회원에게 이전 회원의 재설정 토큰을 사용할 수 없습니다.
    *
    * @param email 인증 대상 이메일
    * @param verificationCode 사용자가 입력한 인증번호
@@ -180,5 +166,17 @@ public class PasswordResetService {
 
     // 기존 로그인 실패 횟수 삭제 및 잠금 해제
     loginAttemptService.resetFailures(member.getEmail());
+  }
+
+  /**
+   * 비밀번호 재설정이 가능한 LOCAL 회원을 조회합니다.
+   *
+   * @param email 정규화된 이메일
+   * @return 활성 LOCAL 회원, 재설정 대상이 아니면 empty
+   */
+  private Optional<Member> findActiveLocalMember(String email) {
+    return memberRepository
+        .findByEmailAndProvider(email, MemberProvider.LOCAL)
+        .filter(Member::isActive);
   }
 }
