@@ -150,36 +150,16 @@ redis.call('SET', KEYS[3], '1', 'PX', tonumber(ARGV[4]))
           Long.class);
 
   /**
-   * 새 재설정 토큰을 발급하면서 이전 토큰을 무효화합니다.
-   *
-   * <p>KEYS[1]: 회원별 최신 재설정 토큰 Key KEYS[2]: 새 토큰 정보 Key
-   *
-   * <p>ARGV[1]: 토큰 정보 Key 접두사 ARGV[2]: 인증 목적과 회원 식별자 ARGV[3]: 유효시간(ms) ARGV[4]: 새 토큰
-   */
-  private static final RedisScript<Long> REPLACE_RESET_TOKEN_SCRIPT =
-      RedisScript.of(
-          """
-                  local previous = redis.call('GET', KEYS[1])
-
-                  if previous then
-                    redis.call('DEL', ARGV[1] .. previous)
-                  end
-
-                  redis.call('SET', KEYS[2], ARGV[2], 'PX', ARGV[3])
-                  redis.call('SET', KEYS[1], ARGV[4], 'PX', ARGV[3])
-
-                  return 1
-                  """,
-          Long.class);
-
-  /**
    * 인증번호 검증과 입력 실패 횟수 변경을 원자적으로 처리합니다.
    *
-   * <p>비밀번호 재설정에서는 발급 당시 회원 식별자가 일치하는 경우에만 인증번호를 검증합니다.
+   * <p>비밀번호 재설정에서는 발급 당시 회원 식별자를 검증하고, 인증번호 소비와 최신 재설정 토큰 발급을 함께 처리합니다.
    *
-   * <p>KEYS[1]: 인증번호 Key KEYS[2]: 입력 실패 횟수 Key KEYS[3]: 재발송 제한 Key KEYS[4]: 발급 진행 중 Key
+   * <p>KEYS[1]: 인증번호 Key KEYS[2]: 입력 실패 횟수 Key KEYS[3]: 재발송 제한 Key KEYS[4]: 발급 진행 중 Key KEYS[5]:
+   * 회원별 최신 재설정 토큰 Key (PASSWORD_RESET 전용) KEYS[6]: 새 재설정 토큰 정보 Key (PASSWORD_RESET 전용)
    *
-   * <p>ARGV[1]: 사용자가 제출한 인증번호 ARGV[2]: 최대 입력 실패 횟수 ARGV[3]: 가입 인증 세대 또는 비밀번호 재설정 회원 식별자 접두사
+   * <p>ARGV[1]: 제출한 인증번호 ARGV[2]: 최대 입력 실패 횟수 ARGV[3]: 가입 인증 세대 또는 재설정 대상 회원 식별자 접두사 ARGV[4]: 토큰 정보
+   * Key 접두사 (PASSWORD_RESET 전용) ARGV[5]: 재설정 토큰 저장값 (PASSWORD_RESET 전용) ARGV[6]: 토큰 유효시간(ms)
+   * (PASSWORD_RESET 전용) ARGV[7]: 새 재설정 토큰 (PASSWORD_RESET 전용)
    *
    * <p>반환값: -1: 인증 성공 -2: 인증번호 없음, 만료 또는 인증 대상 불일치 -3: 최대 실패 횟수 도달, 기존 번호 무효화 양수: 현재 입력 실패 횟수
    */
@@ -200,8 +180,20 @@ redis.call('SET', KEYS[3], '1', 'PX', tonumber(ARGV[4]))
 
                   -- 올바른 인증번호는 한 번만 소비
                   if currentCode == ARGV[3] .. ARGV[1] then
-                    redis.call('DEL', KEYS[1], KEYS[2], KEYS[3], KEYS[4])
-                    return -1
+                      -- 비밀번호 재설정은 인증번호 검증과 토큰 발급을 함께 처리
+                      if #KEYS == 6 then
+                          local previous = redis.call('GET', KEYS[5])
+
+                          if previous then
+                              redis.call('DEL', ARGV[4] .. previous)
+                          end
+
+                          redis.call('SET', KEYS[6], ARGV[5], 'PX', ARGV[6])
+                          redis.call('SET', KEYS[5], ARGV[7], 'PX', ARGV[6])
+                      end
+
+                      redis.call('DEL', KEYS[1], KEYS[2], KEYS[3], KEYS[4])
+                      return -1
                   end
 
                   local remainingTtl = redis.call('PTTL', KEYS[1])
@@ -404,6 +396,8 @@ redis.call('SET', KEYS[3], '1', 'PX', tonumber(ARGV[4]))
    *
    * <p>인증 성공, 실패 횟수 증가, 최대 실패 횟수 도달 시 무효화를 하나의 Redis Lua 스크립트로 처리합니다.
    *
+   * <p>비밀번호 재설정 인증에 성공하면 인증번호 소비와 최신 재설정 토큰 발급을 동일한 Lua 스크립트에서 처리하여 탈퇴 시 인증정보 삭제와의 일관성을 유지합니다.
+   *
    * @param email 인증할 이메일
    * @param purpose 인증 목적
    * @param verificationCode 사용자가 입력한 인증번호
@@ -441,13 +435,41 @@ redis.call('SET', KEYS[3], '1', 'PX', tonumber(ARGV[4]))
 
     String previousCode = redisTemplate.opsForValue().get(codeKey);
 
-    Long result =
-        redisTemplate.execute(
-            VERIFY_CODE_SCRIPT,
-            List.of(codeKey, attemptKey, resendKey, pendingKey),
-            verificationCode,
-            String.valueOf(maxFailureCount),
-            codePrefix);
+    String resetToken = null;
+    Long result;
+
+    if (purpose == EmailVerificationPurpose.PASSWORD_RESET) {
+      // 인증번호 소비와 재설정 토큰 발급을 동일한 Lua 스크립트에서 처리합니다.
+      resetToken = generateVerificationToken();
+
+      result =
+          redisTemplate.execute(
+              VERIFY_CODE_SCRIPT,
+              List.of(
+                  codeKey,
+                  attemptKey,
+                  resendKey,
+                  pendingKey,
+                  RESET_TOKEN_KEY_PREFIX + memberId,
+                  TOKEN_KEY_PREFIX + resetToken),
+              verificationCode,
+              String.valueOf(maxFailureCount),
+              codePrefix,
+              TOKEN_KEY_PREFIX,
+              PASSWORD_RESET_MEMBER_PREFIX + memberId,
+              String.valueOf(verificationTokenTtl.toMillis()),
+              resetToken);
+
+    } else {
+      // 회원가입은 기존 인증번호 검증 방식을 유지합니다.
+      result =
+          redisTemplate.execute(
+              VERIFY_CODE_SCRIPT,
+              List.of(codeKey, attemptKey, resendKey, pendingKey),
+              verificationCode,
+              String.valueOf(maxFailureCount),
+              codePrefix);
+    }
 
     if (result == null) {
       throw new IllegalStateException("이메일 인증번호 검증 결과를 확인할 수 없습니다.");
@@ -459,7 +481,7 @@ redis.call('SET', KEYS[3], '1', 'PX', tonumber(ARGV[4]))
 
     if (result == -1L) {
       String verificationToken =
-          completeVerification(normalizedEmail, purpose, memberId, codePrefix);
+          resetToken != null ? resetToken : completeSignupVerification(normalizedEmail, codePrefix);
 
       return EmailVerificationConfirmResult.verified(verificationToken);
     }
@@ -633,48 +655,24 @@ redis.call('SET', KEYS[3], '1', 'PX', tonumber(ARGV[4]))
   }
 
   /**
-   * 인증 목적에 맞는 이메일 인증 완료 토큰을 발급합니다.
+   * 회원가입 이메일 인증 완료 토큰을 발급합니다.
    *
-   * <p>SIGNUP은 이메일과 가입 인증 세대를 저장하고, PASSWORD_RESET은 기존 회원 식별자 기반 저장 방식을 유지합니다.
-   *
-   * <p>새 인증번호 발송만으로 기존 resetToken을 무효화하지 않으며, 새로운 인증번호 확인이 완료됐을 때 기존 토큰을 교체합니다.
+   * <p>인증번호에 연결된 가입 인증 세대를 토큰에도 유지합니다.
    *
    * @param email 인증이 완료된 이메일
-   * @param purpose 이메일 인증 목적
-   * @param memberId 비밀번호 재설정 대상 회원 식별자, 회원가입은 null
-   * @param codePrefix 인증번호 발급 시 연결된 인증정보 접두사
-   * @return 인증 완료 토큰
-   * @throws IllegalStateException 재설정 토큰 발급 결과를 확인하지 못한 경우
+   * @param codePrefix 인증번호 발급 시 연결된 가입 인증 세대 접두사
+   * @return 회원가입 이메일 인증 완료 토큰
    */
-  private String completeVerification(
-      String email, EmailVerificationPurpose purpose, String memberId, String codePrefix) {
+  private String completeSignupVerification(String email, String codePrefix) {
 
     String verificationToken = generateVerificationToken();
-    String tokenKey = TOKEN_KEY_PREFIX + verificationToken;
 
-    if (purpose == EmailVerificationPurpose.PASSWORD_RESET) {
-      String resetTokenKey = RESET_TOKEN_KEY_PREFIX + memberId;
-      String storedVerification = PASSWORD_RESET_MEMBER_PREFIX + memberId;
-
-      Long result =
-          redisTemplate.execute(
-              REPLACE_RESET_TOKEN_SCRIPT,
-              List.of(resetTokenKey, tokenKey),
-              TOKEN_KEY_PREFIX,
-              storedVerification,
-              String.valueOf(verificationTokenTtl.toMillis()),
-              verificationToken);
-
-      if (!Long.valueOf(1L).equals(result)) {
-        throw new IllegalStateException("비밀번호 재설정 토큰을 발급할 수 없습니다.");
-      }
-
-    } else {
-      // 회원가입 인증번호에 연결된 세대를 가입 토큰에도 유지합니다.
-      redisTemplate
-          .opsForValue()
-          .set(tokenKey, codePrefix + createKeySuffix(email, purpose), verificationTokenTtl);
-    }
+    redisTemplate
+        .opsForValue()
+        .set(
+            TOKEN_KEY_PREFIX + verificationToken,
+            codePrefix + createKeySuffix(email, EmailVerificationPurpose.SIGNUP),
+            verificationTokenTtl);
 
     return verificationToken;
   }

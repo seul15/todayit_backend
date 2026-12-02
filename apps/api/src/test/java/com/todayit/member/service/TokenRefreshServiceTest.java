@@ -69,7 +69,7 @@ class TokenRefreshServiceTest {
     when(refreshTokenService.findMemberId(oldRefreshToken)).thenReturn(Optional.of(memberId));
 
     // 회원 존재 여부 및 활성 상태 확인
-    when(memberRepository.findById(memberId)).thenReturn(Optional.of(member));
+    when(memberRepository.findByIdForUpdate(memberId)).thenReturn(Optional.of(member));
 
     when(member.isActive()).thenReturn(true);
 
@@ -133,7 +133,7 @@ class TokenRefreshServiceTest {
 
     when(refreshTokenService.findMemberId(refreshToken)).thenReturn(Optional.of(memberId));
 
-    when(memberRepository.findById(memberId)).thenReturn(Optional.of(member));
+    when(memberRepository.findByIdForUpdate(memberId)).thenReturn(Optional.of(member));
 
     // 비활성 회원
     when(member.isActive()).thenReturn(false);
@@ -161,7 +161,7 @@ class TokenRefreshServiceTest {
 
     when(refreshTokenService.findMemberId(refreshToken)).thenReturn(Optional.of(memberId));
 
-    when(memberRepository.findById(memberId)).thenReturn(Optional.of(member));
+    when(memberRepository.findByIdForUpdate(memberId)).thenReturn(Optional.of(member));
 
     when(member.isActive()).thenReturn(true);
 
@@ -187,7 +187,7 @@ class TokenRefreshServiceTest {
 
     when(refreshTokenService.findMemberId(oldRefreshToken)).thenReturn(Optional.of(memberId));
 
-    when(memberRepository.findById(memberId)).thenReturn(Optional.of(member));
+    when(memberRepository.findByIdForUpdate(memberId)).thenReturn(Optional.of(member));
 
     when(member.isActive()).thenReturn(true);
 

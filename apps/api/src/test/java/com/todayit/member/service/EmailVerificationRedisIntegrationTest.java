@@ -22,6 +22,7 @@ import com.todayit.member.exception.EmailVerificationCodeExpiredException;
 import com.todayit.member.exception.EmailVerificationResendTooSoonException;
 import com.todayit.member.exception.InvalidEmailVerificationCodeException;
 import com.todayit.member.exception.InvalidEmailVerificationTokenException;
+import com.todayit.member.service.model.EmailVerificationConfirmResult;
 import java.time.Duration;
 import java.util.UUID;
 import java.util.concurrent.Callable;
@@ -638,5 +639,112 @@ class EmailVerificationRedisIntegrationTest {
     assertThrows(BusinessException.class, () -> kakao.getVerifiedIdentity(oldKakao));
     assertEquals(googleIdentity, google.getVerifiedIdentity(googleToken));
     assertEquals(identity, kakao.getVerifiedIdentity(kakao.issue(identity)));
+  }
+
+  @Test
+  @DisplayName("3회 오입력 후 자동 재발급에 실패해도 기존 인증번호는 복구하지 않는다")
+  void doesNotRestoreCodeWhenAutomaticReissueFails() {
+    // Given
+    String email = UUID.randomUUID() + "@test.com";
+    EmailVerificationPurpose purpose = EmailVerificationPurpose.SIGNUP;
+
+    String suffix = "SIGNUP:" + email;
+    String prefix = "auth:email-verification:";
+
+    String originalCode = service.issueCode(email, purpose);
+    String invalidCode = originalCode.equals("000000") ? "000001" : "000000";
+
+    // 최초 두 번의 인증번호 입력 실패
+    for (int attempt = 0; attempt < 2; attempt++) {
+      assertThrows(
+          InvalidEmailVerificationCodeException.class,
+          () -> service.confirmCode(email, purpose, invalidCode));
+    }
+
+    // 자동 재발급 중 외부 이메일 발송 실패
+    doThrow(new IllegalStateException("Resend 발송 실패"))
+        .when(resendEmailClient)
+        .sendVerificationCode(eq(email), anyString());
+
+    // When
+    BusinessException exception =
+        assertThrows(
+            BusinessException.class, () -> service.confirmCode(email, purpose, invalidCode));
+
+    // Then
+    assertEquals("EMAIL_DELIVERY_FAILED", exception.getErrorCode().code());
+
+    // 기존 인증번호와 입력 실패 기록은 복구하지 않습니다.
+    assertFalse(Boolean.TRUE.equals(redisTemplate.hasKey(prefix + "code:" + suffix)));
+    assertFalse(Boolean.TRUE.equals(redisTemplate.hasKey(prefix + "attempt:" + suffix)));
+    assertFalse(Boolean.TRUE.equals(redisTemplate.hasKey(prefix + "pending:" + suffix)));
+
+    // 실패한 발송 시도도 발송 횟수에 포함합니다.
+    assertEquals("2", redisTemplate.opsForValue().get(prefix + "send-count:" + email));
+
+    // 이전 인증번호는 더 이상 사용할 수 없습니다.
+    assertThrows(
+        EmailVerificationCodeExpiredException.class,
+        () -> service.confirmCode(email, purpose, originalCode));
+  }
+
+  @Test
+  @DisplayName("재설정 인증번호 확인과 탈퇴 인증정보 정리가 동시에 진행되어도 토큰이 남지 않는다")
+  void clearsResetTokenDuringConcurrentVerification() throws Exception {
+    // Given
+    String email = UUID.randomUUID() + "@test.com";
+    String memberId = UUID.randomUUID().toString();
+
+    EmailVerificationPurpose purpose = EmailVerificationPurpose.PASSWORD_RESET;
+
+    String code = service.issueCode(email, purpose, memberId);
+
+    CountDownLatch start = new CountDownLatch(1);
+
+    try (ExecutorService executor = Executors.newFixedThreadPool(2)) {
+
+      Future<EmailVerificationConfirmResult> confirmation =
+          executor.submit(
+              () -> {
+                assertTrue(start.await(10, TimeUnit.SECONDS));
+
+                try {
+                  return service.confirmCode(email, purpose, code, memberId);
+                } catch (EmailVerificationCodeExpiredException exception) {
+                  // 탈퇴 인증정보 정리가 먼저 완료된 경우입니다.
+                  return null;
+                }
+              });
+
+      Future<?> withdrawal =
+          executor.submit(
+              () -> {
+                assertTrue(start.await(10, TimeUnit.SECONDS));
+
+                service.clearPasswordReset(email, memberId);
+                return null;
+              });
+
+      // When
+      start.countDown();
+
+      EmailVerificationConfirmResult result = confirmation.get(20, TimeUnit.SECONDS);
+
+      withdrawal.get(20, TimeUnit.SECONDS);
+
+      // Then: 회원별 최신 재설정 토큰이 남아 있지 않아야 합니다.
+      assertFalse(
+          Boolean.TRUE.equals(
+              redisTemplate.hasKey("auth:email-verification:reset-token:" + memberId)));
+
+      // 확인이 먼저 성공했더라도 발급된 토큰은 사용할 수 없습니다.
+      if (result != null) {
+        assertTrue(result.verified());
+
+        assertThrows(
+            InvalidEmailVerificationTokenException.class,
+            () -> service.findPasswordResetMemberId(result.verificationToken()));
+      }
+    }
   }
 }

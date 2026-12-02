@@ -12,12 +12,18 @@ import com.todayit.common.auth.jwt.JwtTokenProvider;
 import com.todayit.common.auth.token.RefreshTokenService;
 import com.todayit.common.exception.BusinessException;
 import com.todayit.common.exception.InvalidRequestException;
+import com.todayit.course.exception.CourseErrorCode;
+import com.todayit.course.exception.CourseException;
 import com.todayit.course.service.CourseCommandService;
 import com.todayit.course.service.CourseFacade;
 import com.todayit.course.service.model.CourseDetailResult;
 import com.todayit.member.client.external.GoogleIdentity;
+import com.todayit.member.client.external.KakaoIdentity;
+import com.todayit.member.client.external.ResendEmailClient;
+import com.todayit.member.entity.EmailVerificationPurpose;
 import com.todayit.member.entity.Member;
 import com.todayit.member.entity.MemberProvider;
+import com.todayit.member.exception.InvalidEmailVerificationTokenException;
 import com.todayit.member.exception.LoginFailedException;
 import com.todayit.member.exception.MemberErrorCode;
 import com.todayit.member.repository.MemberRepository;
@@ -25,6 +31,7 @@ import com.todayit.member.service.command.LoginCommand;
 import com.todayit.member.service.command.SignupCommand;
 import com.todayit.member.service.model.LoginResult;
 import com.todayit.member.service.model.MemberLoginResult;
+import com.todayit.member.service.model.TokenRefreshResult;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -47,6 +54,7 @@ import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 import org.testcontainers.containers.GenericContainer;
 import org.testcontainers.junit.jupiter.Container;
@@ -90,7 +98,12 @@ class MemberWithdrawalConcurrencyTest {
   @Autowired private GoogleSignupTokenService googleSignupTokenService;
   @Autowired private SignupService signupService;
   @Autowired private SignupFacade signupFacade;
+  @Autowired private PasswordResetService passwordResetService;
+  @Autowired private TokenRefreshService tokenRefreshService;
+  @Autowired private KakaoSignupTokenService kakaoSignupTokenService;
 
+  @MockitoSpyBean private EmailVerificationService emailVerificationService;
+  @MockitoBean private ResendEmailClient resendEmailClient;
   @MockitoSpyBean private RefreshTokenService refreshTokenService;
   @MockitoSpyBean private MemberLoginService memberLoginService;
   @Autowired private CourseCommandService courseCommandService;
@@ -125,7 +138,7 @@ class MemberWithdrawalConcurrencyTest {
   @AfterEach
   void tearDown() {
     // 테스트에서 설치한 Spy 동작을 해제하고 Redis 및 DB 데이터를 정리합니다.
-    reset(refreshTokenService, memberLoginService);
+    reset(refreshTokenService, memberLoginService, emailVerificationService);
     refreshTokenService.deleteAll(memberId);
     deleteMemberFixture(memberId);
     if (otherMemberId != null) {
@@ -545,6 +558,30 @@ class MemberWithdrawalConcurrencyTest {
     // 다른 회원이 등록한 기존 좋아요와 스크랩 상태를 유지합니다.
     assertThat(courseDetail.liked()).isTrue();
     assertThat(courseDetail.scrapped()).isTrue();
+
+    // 비회원도 탈퇴 회원의 공개 코스를 조회할 수 있습니다.
+    CourseDetailResult anonymousDetail = courseFacade.getCourseDetail(publicCourseId, null);
+
+    assertThat(anonymousDetail.authorDisplayName()).isEqualTo("ToDayIt");
+    assertThat(anonymousDetail.authorProfileImageUrl()).isNull();
+    assertThat(anonymousDetail.isWriter()).isFalse();
+    assertThat(anonymousDetail.liked()).isFalse();
+    assertThat(anonymousDetail.scrapped()).isFalse();
+
+    // 탈퇴하더라도 비공개 코스가 외부에 공개되어서는 안 됩니다.
+    CourseException privateCourseFailure =
+        assertThrows(
+            CourseException.class,
+            () -> courseFacade.getCourseDetail(privateCourseId, otherMemberId));
+
+    assertThat(privateCourseFailure.getErrorCode()).isEqualTo(CourseErrorCode.NOT_FOUND);
+
+    // 비회원도 비공개 코스를 조회할 수 없습니다.
+    CourseException anonymousFailure =
+        assertThrows(
+            CourseException.class, () -> courseFacade.getCourseDetail(privateCourseId, null));
+
+    assertThat(anonymousFailure.getErrorCode()).isEqualTo(CourseErrorCode.NOT_FOUND);
   }
 
   @Test
@@ -614,6 +651,37 @@ class MemberWithdrawalConcurrencyTest {
         passwordEncoder.encode("CurrentPassword123!"),
         memberId);
     return email;
+  }
+
+  /**
+   * 실제 이메일 인증 과정을 통해 비밀번호 재설정 토큰을 발급합니다.
+   *
+   * @param email 재설정 대상 이메일
+   * @return 비밀번호 재설정 토큰
+   */
+  private String issuePasswordResetToken(String email) {
+    String code =
+        emailVerificationService.issueCode(
+            email, EmailVerificationPurpose.PASSWORD_RESET, memberId);
+
+    return passwordResetService.confirmVerificationCode(email, code).verificationToken();
+  }
+
+  /**
+   * 동시성 테스트에서 요청 진행 시점을 제어합니다.
+   *
+   * @param entered 요청 진입 확인용 Latch
+   * @param resume 요청 재개용 Latch
+   * @throws InterruptedException 대기 중 인터럽트가 발생한 경우
+   */
+  private void pauseRequest(CountDownLatch entered, CountDownLatch resume)
+      throws InterruptedException {
+
+    entered.countDown();
+
+    if (!resume.await(15, TimeUnit.SECONDS)) {
+      throw new IllegalStateException("동시성 테스트 요청 대기 시간 초과");
+    }
   }
 
   private void assertLocalMemberUnchanged(int courseId) {
@@ -749,5 +817,398 @@ class MemberWithdrawalConcurrencyTest {
                 ('ACCOUNT_PRIVACY', '테스트 개인정보 동의', '테스트 동의 내용', 'test', TRUE)
             ON CONFLICT DO NOTHING
             """);
+  }
+
+  @Test
+  @DisplayName("비밀번호 재설정이 먼저 완료되면 이전 비밀번호로 탈퇴할 수 없다")
+  void rejectsOldPasswordWithdrawalAfterPasswordReset() throws Exception {
+
+    // Given
+    String email = prepareLocalMember();
+    String resetToken = issuePasswordResetToken(email);
+    String newPassword = "NewPassword123!";
+
+    CountDownLatch beforeConsume = new CountDownLatch(1);
+    CountDownLatch continueReset = new CountDownLatch(1);
+
+    // 재설정 트랜잭션이 회원 행을 잠근 이후에 대기합니다.
+    doAnswer(
+            invocation -> {
+              pauseRequest(beforeConsume, continueReset);
+              return invocation.callRealMethod();
+            })
+        .when(emailVerificationService)
+        .consumePasswordResetToken(memberId, resetToken);
+
+    try (ExecutorService executor = Executors.newFixedThreadPool(2)) {
+
+      Future<?> passwordReset =
+          executor.submit(() -> passwordResetService.resetPassword(resetToken, newPassword));
+
+      try {
+        assertThat(beforeConsume.await(10, TimeUnit.SECONDS)).isTrue();
+
+        Future<?> withdrawal =
+            executor.submit(
+                () -> memberProfileFacade.withdrawLocal(memberId, "CurrentPassword123!"));
+
+        // 탈퇴 요청이 회원 행 잠금을 기다리는지 확인합니다.
+        awaitBlockedRequest();
+
+        continueReset.countDown();
+
+        passwordReset.get(20, TimeUnit.SECONDS);
+
+        // Then: 재설정 이전의 비밀번호로는 탈퇴할 수 없습니다.
+        ExecutionException failure =
+            assertThrows(ExecutionException.class, () -> withdrawal.get(20, TimeUnit.SECONDS));
+
+        assertThat(failure.getCause()).isInstanceOf(LoginFailedException.class);
+
+        Member member = memberRepository.findById(memberId).orElseThrow();
+
+        assertThat(member.isActive()).isTrue();
+        assertThat(member.getWithdrawnAt()).isNull();
+        assertThat(passwordEncoder.matches(newPassword, member.getPassword())).isTrue();
+
+      } finally {
+        continueReset.countDown();
+      }
+    }
+  }
+
+  @Test
+  @DisplayName("재설정 토큰 조회 이후 회원이 탈퇴하면 비밀번호 변경을 거부한다")
+  void rejectsPasswordResetAfterConcurrentWithdrawal() throws Exception {
+
+    // Given
+    String email = prepareLocalMember();
+    String resetToken = issuePasswordResetToken(email);
+
+    CountDownLatch afterTokenRead = new CountDownLatch(1);
+    CountDownLatch continueReset = new CountDownLatch(1);
+
+    // 유효한 토큰을 조회한 직후 요청을 대기시킵니다.
+    doAnswer(
+            invocation -> {
+              Object result = invocation.callRealMethod();
+              pauseRequest(afterTokenRead, continueReset);
+              return result;
+            })
+        .when(emailVerificationService)
+        .findPasswordResetMemberId(resetToken);
+
+    try (ExecutorService executor = Executors.newSingleThreadExecutor()) {
+
+      Future<?> passwordReset =
+          executor.submit(() -> passwordResetService.resetPassword(resetToken, "NewPassword123!"));
+
+      try {
+        assertThat(afterTokenRead.await(10, TimeUnit.SECONDS)).isTrue();
+
+        // When: 비밀번호 재설정이 계속되기 전에 탈퇴합니다.
+        memberProfileFacade.withdrawLocal(memberId, "CurrentPassword123!");
+
+        continueReset.countDown();
+
+        // Then
+        ExecutionException failure =
+            assertThrows(ExecutionException.class, () -> passwordReset.get(20, TimeUnit.SECONDS));
+
+        assertThat(failure.getCause()).isInstanceOf(InvalidEmailVerificationTokenException.class);
+
+        assertInactiveMember();
+
+        Member member = memberRepository.findById(memberId).orElseThrow();
+
+        assertThat(member.getPassword()).isNull();
+        assertThat(member.getEmail()).isNull();
+
+        assertThat(redisTemplate.hasKey("auth:email-verification:reset-token:" + memberId))
+            .isFalse();
+
+      } finally {
+        continueReset.countDown();
+      }
+    }
+  }
+
+  @Test
+  @DisplayName("토큰 갱신이 먼저 진행되면 이후 탈퇴가 갱신된 세션까지 제거한다")
+  void removesRotatedTokenAfterWithdrawal() throws Exception {
+
+    // Given
+    LoginResult login = loginFacade.issueTokens(authenticatedMember());
+
+    CountDownLatch beforeRotate = new CountDownLatch(1);
+    CountDownLatch continueRotate = new CountDownLatch(1);
+
+    doAnswer(
+            invocation -> {
+              pauseRequest(beforeRotate, continueRotate);
+              return invocation.callRealMethod();
+            })
+        .when(refreshTokenService)
+        .rotate(login.refreshToken(), memberId);
+
+    try (ExecutorService executor = Executors.newFixedThreadPool(2)) {
+
+      Future<TokenRefreshResult> refresh =
+          executor.submit(() -> tokenRefreshService.refresh(login.refreshToken()));
+
+      try {
+        assertThat(beforeRotate.await(10, TimeUnit.SECONDS)).isTrue();
+
+        Future<?> withdrawal = executor.submit(() -> memberProfileFacade.withdraw(memberId));
+
+        // When: 회원 탈퇴가 토큰 갱신 완료까지 대기합니다.
+        awaitBlockedRequest();
+
+        continueRotate.countDown();
+
+        TokenRefreshResult refreshed = refresh.get(20, TimeUnit.SECONDS);
+
+        withdrawal.get(20, TimeUnit.SECONDS);
+
+        // Then
+        assertInactiveMember();
+        assertNoLoginSessions();
+
+        assertThat(refreshTokenService.findMemberId(login.refreshToken())).isEmpty();
+
+        assertThat(refreshTokenService.findMemberId(refreshed.refreshToken())).isEmpty();
+
+        assertThat(
+                refreshTokenService.isSessionActive(
+                    jwtTokenProvider.getSessionId(refreshed.accessToken()), memberId))
+            .isFalse();
+
+      } finally {
+        continueRotate.countDown();
+      }
+    }
+  }
+
+  @Test
+  @DisplayName("토큰 갱신 도중 회원 탈퇴가 완료되면 토큰 갱신을 거부한다")
+  void rejectsTokenRefreshAfterConcurrentWithdrawal() throws Exception {
+
+    // Given
+    LoginResult login = loginFacade.issueTokens(authenticatedMember());
+
+    CountDownLatch afterTokenRead = new CountDownLatch(1);
+    CountDownLatch continueRefresh = new CountDownLatch(1);
+
+    doAnswer(
+            invocation -> {
+              Object result = invocation.callRealMethod();
+              pauseRequest(afterTokenRead, continueRefresh);
+              return result;
+            })
+        .when(refreshTokenService)
+        .findMemberId(login.refreshToken());
+
+    try (ExecutorService executor = Executors.newSingleThreadExecutor()) {
+
+      Future<TokenRefreshResult> refresh =
+          executor.submit(() -> tokenRefreshService.refresh(login.refreshToken()));
+
+      try {
+        assertThat(afterTokenRead.await(10, TimeUnit.SECONDS)).isTrue();
+
+        // When
+        memberProfileFacade.withdraw(memberId);
+
+        continueRefresh.countDown();
+
+        // Then
+        ExecutionException failure =
+            assertThrows(ExecutionException.class, () -> refresh.get(20, TimeUnit.SECONDS));
+
+        assertThat(failure.getCause())
+            .isInstanceOfSatisfying(
+                BusinessException.class,
+                exception ->
+                    assertThat(exception.getErrorCode())
+                        .isEqualTo(MemberErrorCode.REFRESH_TOKEN_INVALID));
+
+        assertInactiveMember();
+        assertNoLoginSessions();
+
+      } finally {
+        continueRefresh.countDown();
+      }
+    }
+  }
+
+  @Test
+  @DisplayName("동일 회원의 탈퇴 요청이 동시에 발생하면 하나만 성공한다")
+  void allowsOnlyOneConcurrentWithdrawal() throws Exception {
+
+    CountDownLatch beforeDelete = new CountDownLatch(1);
+    CountDownLatch continueDelete = new CountDownLatch(1);
+
+    doAnswer(
+            invocation -> {
+              pauseRequest(beforeDelete, continueDelete);
+              return invocation.callRealMethod();
+            })
+        .when(refreshTokenService)
+        .deleteAll(memberId);
+
+    try (ExecutorService executor = Executors.newFixedThreadPool(2)) {
+
+      Future<?> first = executor.submit(() -> memberProfileFacade.withdraw(memberId));
+
+      try {
+        assertThat(beforeDelete.await(10, TimeUnit.SECONDS)).isTrue();
+
+        Future<?> second = executor.submit(() -> memberProfileFacade.withdraw(memberId));
+
+        // 두 번째 요청은 첫 번째 탈퇴 완료까지 대기합니다.
+        awaitBlockedRequest();
+
+        continueDelete.countDown();
+
+        first.get(20, TimeUnit.SECONDS);
+
+        ExecutionException failure =
+            assertThrows(ExecutionException.class, () -> second.get(20, TimeUnit.SECONDS));
+
+        assertThat(failure.getCause())
+            .isInstanceOfSatisfying(
+                BusinessException.class,
+                exception ->
+                    assertThat(exception.getErrorCode())
+                        .isEqualTo(MemberErrorCode.MEMBER_NOT_FOUND));
+
+        assertInactiveMember();
+        assertNoLoginSessions();
+
+      } finally {
+        continueDelete.countDown();
+      }
+    }
+  }
+
+  @Test
+  @DisplayName("LOCAL 회원 탈퇴 후 기존 인증 토큰은 사용할 수 없고 동일 이메일로 재가입할 수 있다")
+  void allowsLocalSignupOnlyAfterFreshVerification() {
+    // Given
+    seedRequiredAgreements();
+
+    String email = prepareLocalMember();
+    String nickname = "로컬재가입";
+
+    jdbc.update("UPDATE member SET nickname = ? WHERE member_id = ?", nickname, memberId);
+
+    EmailVerificationPurpose purpose = EmailVerificationPurpose.SIGNUP;
+
+    String oldCode = emailVerificationService.issueCode(email, purpose);
+
+    String oldToken =
+        emailVerificationService.confirmCode(email, purpose, oldCode).verificationToken();
+
+    // When
+    memberProfileFacade.withdrawLocal(memberId, "CurrentPassword123!");
+
+    // Then: 탈퇴 전 가입 인증정보는 사용할 수 없습니다.
+    assertThrows(
+        InvalidEmailVerificationTokenException.class,
+        () -> emailVerificationService.validateVerificationToken(email, purpose, oldToken));
+
+    assertThat(signupService.isEmailAvailable(email)).isTrue();
+    assertThat(signupService.isNicknameAvailable(nickname)).isTrue();
+
+    // 신규 이메일 인증을 완료합니다.
+    String freshCode = emailVerificationService.issueCode(email, purpose);
+
+    String freshToken =
+        emailVerificationService.confirmCode(email, purpose, freshCode).verificationToken();
+
+    SignupCommand command =
+        new SignupCommand(
+            email,
+            freshToken,
+            "NewPassword123!",
+            nickname,
+            Map.of("TOS", true, "ACCOUNT_PRIVACY", true));
+
+    Member newMember = signupFacade.signup(command);
+    otherMemberId = newMember.getId();
+
+    assertThat(newMember.getId()).isNotEqualTo(memberId);
+    assertThat(newMember.getEmail()).isEqualTo(email);
+    assertThat(newMember.getNickname()).isEqualTo(nickname);
+    assertThat(newMember.isActive()).isTrue();
+
+    assertInactiveMember();
+
+    // 재가입한 계정으로 실제 로그인이 가능해야 합니다.
+    LoginResult login = loginFacade.login(new LoginCommand(email, "NewPassword123!"));
+
+    try {
+      assertThat(login.accessToken()).isNotBlank();
+      assertThat(login.refreshToken()).isNotBlank();
+    } finally {
+      refreshTokenService.deleteAll(otherMemberId);
+    }
+  }
+
+  @Test
+  @DisplayName("Kakao 회원 탈퇴 후 이전 가입 토큰을 거부하고 새 인증으로 재가입할 수 있다")
+  void allowsKakaoSignupOnlyAfterFreshVerification() {
+    // Given
+    seedRequiredAgreements();
+
+    String providerId = "kakao-user-" + memberId;
+
+    jdbc.update(
+        """
+            UPDATE member
+            SET provider = 'KAKAO',
+                provider_user_id = ?
+            WHERE member_id = ?
+            """,
+        providerId,
+        memberId);
+
+    KakaoIdentity identity = new KakaoIdentity(providerId, null, false);
+
+    String oldToken = kakaoSignupTokenService.issue(identity);
+    String anotherOldToken = kakaoSignupTokenService.issue(identity);
+
+    // When
+    memberProfileFacade.withdraw(memberId);
+
+    // Then
+    for (String token : List.of(oldToken, anotherOldToken)) {
+      BusinessException exception =
+          assertThrows(
+              BusinessException.class, () -> kakaoSignupTokenService.getVerifiedIdentity(token));
+
+      assertThat(exception.getErrorCode()).isEqualTo(MemberErrorCode.KAKAO_SIGNUP_TOKEN_INVALID);
+    }
+
+    String freshToken = kakaoSignupTokenService.issue(identity);
+
+    SignupCommand command =
+        new SignupCommand(
+            MemberProvider.KAKAO,
+            null,
+            null,
+            null,
+            freshToken,
+            "카카오재가입",
+            Map.of("TOS", true, "ACCOUNT_PRIVACY", true));
+
+    Member newMember = signupFacade.signup(command);
+    otherMemberId = newMember.getId();
+
+    assertThat(newMember.getId()).isNotEqualTo(memberId);
+    assertThat(newMember.getProviderUserId()).isEqualTo(providerId);
+    assertThat(newMember.isActive()).isTrue();
+
+    assertInactiveMember();
   }
 }

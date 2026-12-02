@@ -7,6 +7,7 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyList;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.ArgumentMatchers.startsWith;
@@ -108,10 +109,7 @@ public class EmailVerificationServiceTest {
                     "auth:email-verification:pending:" + suffix)),
             eq(submittedCode),
             eq("3"),
-            eq(
-                purpose == EmailVerificationPurpose.PASSWORD_RESET
-                    ? MEMBER_ID + ":"
-                    : GENERATION + ":")))
+            eq(GENERATION + ":")))
         .thenReturn(result);
   }
 
@@ -487,7 +485,7 @@ public class EmailVerificationServiceTest {
   }
 
   @Test
-  @DisplayName("PASSWORD_RESET 인증 성공 시 최신 resetToken을 등록한다")
+  @DisplayName("PASSWORD_RESET 인증 성공 시 인증번호 소비와 최신 resetToken 발급을 함께 처리한다")
   void issuesPasswordResetToken() {
     // Given
     String email = "test@test.com";
@@ -497,18 +495,17 @@ public class EmailVerificationServiceTest {
 
     when(valueOperations.get(codeKey)).thenReturn(MEMBER_ID + ":" + code);
 
-    // 인증번호 검증 성공
-    mockVerificationResult(email, EmailVerificationPurpose.PASSWORD_RESET, code, -1L);
-
-    // 비밀번호 재설정 토큰 발급 성공
     when(redisTemplate.execute(
             any(),
-            any(),
+            anyList(),
+            eq(code),
+            eq("3"),
+            eq(MEMBER_ID + ":"),
             eq("auth:email-verification:token:"),
             eq("PASSWORD_RESET_MEMBER:" + MEMBER_ID),
             eq("1800000"),
             anyString()))
-        .thenReturn(1L);
+        .thenReturn(-1L);
 
     // When
     EmailVerificationConfirmResult result =
@@ -524,8 +521,15 @@ public class EmailVerificationServiceTest {
             any(),
             eq(
                 List.of(
+                    codeKey,
+                    "auth:email-verification:attempt:" + suffix,
+                    "auth:email-verification:resend:" + suffix,
+                    "auth:email-verification:pending:" + suffix,
                     "auth:email-verification:reset-token:" + MEMBER_ID,
                     "auth:email-verification:token:" + result.verificationToken())),
+            eq(code),
+            eq("3"),
+            eq(MEMBER_ID + ":"),
             eq("auth:email-verification:token:"),
             eq("PASSWORD_RESET_MEMBER:" + MEMBER_ID),
             eq("1800000"),
