@@ -49,8 +49,9 @@ public class MemberWithdrawalService {
   /**
    * 활성 회원의 가입 방식에 따라 본인을 확인하고 탈퇴 처리합니다.
    *
-   * <p>LOCAL 회원은 현재 비밀번호 검증과 탈퇴를 동일한 DB 트랜잭션에서 처리합니다. GOOGLE·KAKAO 회원은 OAuth 인증으로 동일 계정인지 확인하고 외부
-   * 연결 해제에 성공한 뒤 자체 탈퇴를 처리합니다.
+   * <p>LOCAL 회원은 회원 엔티티를 사전에 조회하지 않고, 현재 비밀번호 검증과 탈퇴를 동일한 DB 트랜잭션에서 처리합니다.
+   *
+   * <p>GOOGLE·KAKAO 회원은 OAuth 인증으로 동일 계정인지 확인하고 외부 연결 해제에 성공한 뒤 자체 탈퇴를 처리합니다.
    *
    * <p>자체 탈퇴가 완료된 이후 등록된 프로필 파일을 정리합니다.
    *
@@ -60,33 +61,43 @@ public class MemberWithdrawalService {
    * @throws BusinessException 회원 조회, 본인 확인 또는 소셜 연결 해제에 실패한 경우
    */
   public void withdraw(String memberId, MemberWithdrawalCommand command) {
-    // 활성 회원의 실제 가입 방식을 확인합니다.
-    Member member =
+    // 회원 엔티티를 적재하지 않고 활성 회원의 가입 방식만 조회합니다.
+    MemberProvider provider =
         memberRepository
-            .findById(memberId)
-            .filter(Member::isActive)
+            .findActiveProviderById(memberId)
             .orElseThrow(() -> new BusinessException(MemberErrorCode.MEMBER_NOT_FOUND));
-    MemberProvider provider = member.getProvider();
 
     if (provider == MemberProvider.LOCAL) {
-      // LOCAL 회원은 인증부터 탈퇴까지 동일한 트랜잭션에서 처리합니다.
+      // 회원 행 잠금 이후 최신 비밀번호를 확인하고 탈퇴 처리합니다.
       memberProfileFacade.withdrawLocal(memberId, command.password());
+
     } else {
+      // 소셜 계정 식별자 확인에 필요한 회원 정보를 조회합니다.
+      Member member =
+          memberRepository
+              .findById(memberId)
+              .filter(Member::isActive)
+              .orElseThrow(() -> new BusinessException(MemberErrorCode.MEMBER_NOT_FOUND));
+
       // 외부 OAuth 연동은 DB 트랜잭션 밖에서 수행합니다.
       if (provider == MemberProvider.KAKAO) {
         verifyAndUnlinkKakao(member, command);
+
       } else if (provider == MemberProvider.GOOGLE) {
         verifyAndRevokeGoogle(member, command);
+
       } else {
         throw new BusinessException(MemberErrorCode.MEMBER_NOT_FOUND);
       }
 
       try {
         memberProfileFacade.withdraw(memberId);
+
       } catch (RuntimeException exception) {
         // 외부 소셜 연결 해제는 DB 트랜잭션 롤백으로 복구할 수 없습니다.
         LOG.error(
             "소셜 연결 해제 후 자체 회원 탈퇴 실패. memberId={}, provider={}", memberId, provider, exception);
+
         throw exception;
       }
     }
