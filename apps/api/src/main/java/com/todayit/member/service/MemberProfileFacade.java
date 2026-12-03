@@ -176,7 +176,12 @@ public class MemberProfileFacade {
     }
   }
 
-  /** 탈퇴 회원의 삭제되지 않은 프로필 파일을 재처리합니다. */
+  /**
+   * 탈퇴 처리 이후 남아 있는 프로필 파일의 삭제를 재시도합니다.
+   *
+   * <p>기본 실행 간격은 1시간이며, 마지막 처리 회원 식별자를 기준으로 다음 정리 대상 회원을 조회합니다. 외부 파일 삭제에 실패한 회원은 다음 정리 작업에서 다시
+   * 처리합니다.
+   */
   @Scheduled(
       fixedDelayString = "${todayit.member.withdrawal-image-cleanup-interval:PT1H}",
       initialDelayString = "${todayit.member.withdrawal-image-cleanup-interval:PT1H}")

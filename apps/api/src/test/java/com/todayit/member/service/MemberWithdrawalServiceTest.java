@@ -67,7 +67,7 @@ class MemberWithdrawalServiceTest {
     verify(memberProfileFacade).withdrawLocal(MEMBER_ID, "password123!");
     verify(memberProfileFacade).cleanupWithdrawnProfileImages(MEMBER_ID);
     verify(memberProfileFacade, never()).withdraw(MEMBER_ID);
-    verify(memberRepository, never()).findById(MEMBER_ID);
+    verify(memberRepository).findById(MEMBER_ID);
     verifyNoInteractions(googleOAuthClient, kakaoOAuthClient);
   }
 
@@ -307,10 +307,10 @@ class MemberWithdrawalServiceTest {
   }
 
   @Test
-  @DisplayName("존재하지 않거나 비활성화된 회원은 탈퇴를 처리하지 않는다")
-  void rejectsInactiveMember() {
+  @DisplayName("존재하지 않는 회원은 탈퇴를 처리하지 않는다")
+  void rejectsMissingMember() {
     // Given
-    when(memberRepository.findActiveProviderById(MEMBER_ID)).thenReturn(Optional.empty());
+    when(memberRepository.findById(MEMBER_ID)).thenReturn(Optional.empty());
 
     // When
     BusinessException exception =
@@ -401,11 +401,9 @@ class MemberWithdrawalServiceTest {
   }
 
   @Test
-  @DisplayName("가입 방식 조회 후 회원이 비활성화되면 OAuth 인증을 수행하지 않는다")
-  void rejectsMemberDeactivatedAfterProviderLookup() {
+  @DisplayName("비활성 회원은 OAuth 인증 및 탈퇴를 수행하지 않는다")
+  void rejectsInactiveMember() {
     // Given
-    when(memberRepository.findActiveProviderById(MEMBER_ID))
-        .thenReturn(Optional.of(MemberProvider.GOOGLE));
     when(memberRepository.findById(MEMBER_ID)).thenReturn(Optional.of(member));
     when(member.isActive()).thenReturn(false);
 
@@ -423,12 +421,8 @@ class MemberWithdrawalServiceTest {
   }
 
   private void givenActiveMember(MemberProvider provider) {
-    when(memberRepository.findActiveProviderById(MEMBER_ID)).thenReturn(Optional.of(provider));
-
-    if (provider != MemberProvider.LOCAL) {
-      when(memberRepository.findById(MEMBER_ID)).thenReturn(Optional.of(member));
-
-      when(member.isActive()).thenReturn(true);
-    }
+    when(memberRepository.findById(MEMBER_ID)).thenReturn(Optional.of(member));
+    when(member.isActive()).thenReturn(true);
+    when(member.getProvider()).thenReturn(provider);
   }
 }

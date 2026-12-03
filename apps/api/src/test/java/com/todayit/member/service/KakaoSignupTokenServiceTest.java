@@ -233,6 +233,7 @@ class KakaoSignupTokenServiceTest {
   @Test
   @DisplayName("탈퇴 이전 발급 세대의 Kakao 가입 토큰은 거부한다")
   void rejectsRevokedSignupToken() {
+    // Given
     String token = "a".repeat(43);
     KakaoIdentity identity = new KakaoIdentity("123456789", null, false);
     when(redisTemplate.opsForValue()).thenReturn(valueOperations);
@@ -240,6 +241,7 @@ class KakaoSignupTokenServiceTest {
         .thenReturn(GENERATION + "\n" + objectMapper.writeValueAsString(identity));
     when(signupProofService.current(MemberProvider.KAKAO, "123456789"))
         .thenReturn("new-generation");
+    // When & Then
     assertThatThrownBy(() -> service.getVerifiedIdentity(token))
         .isInstanceOfSatisfying(
             BusinessException.class,

@@ -22,6 +22,7 @@ import com.todayit.member.exception.EmailVerificationCodeExpiredException;
 import com.todayit.member.exception.EmailVerificationResendTooSoonException;
 import com.todayit.member.exception.InvalidEmailVerificationCodeException;
 import com.todayit.member.exception.InvalidEmailVerificationTokenException;
+import com.todayit.member.exception.MemberErrorCode;
 import com.todayit.member.service.model.EmailVerificationConfirmResult;
 import java.time.Duration;
 import java.util.UUID;
@@ -128,6 +129,7 @@ class EmailVerificationRedisIntegrationTest {
   @Test
   @DisplayName("회원가입 인증 토큰은 비밀번호 재설정에 사용할 수 없다")
   void rejectsSignupTokenForPasswordReset() {
+    // Given
     String email = UUID.randomUUID() + "@test.com";
 
     String code = service.issueCode(email, EmailVerificationPurpose.SIGNUP);
@@ -135,6 +137,7 @@ class EmailVerificationRedisIntegrationTest {
     String signupToken =
         service.confirmCode(email, EmailVerificationPurpose.SIGNUP, code).verificationToken();
 
+    // When & Then
     assertThrows(
         InvalidEmailVerificationTokenException.class,
         () -> service.findPasswordResetMemberId(signupToken));
@@ -359,7 +362,7 @@ class EmailVerificationRedisIntegrationTest {
         () -> service.confirmCode(email, purpose, invalidCode));
 
     // 세 번째 오류는 자동 재발급
-    var result = service.confirmCode(email, purpose, invalidCode);
+    EmailVerificationConfirmResult result = service.confirmCode(email, purpose, invalidCode);
 
     // Then
     assertFalse(result.verified());
@@ -437,6 +440,7 @@ class EmailVerificationRedisIntegrationTest {
         .when(resendEmailClient)
         .sendVerificationCode(eq(email), anyString());
 
+    // When
     try (ExecutorService executor = Executors.newSingleThreadExecutor()) {
 
       Future<String> resendResult =
@@ -459,6 +463,7 @@ class EmailVerificationRedisIntegrationTest {
         allowSendToFinish.countDown();
       }
 
+      // Then
       // 기존 번호 인증으로 pending이 제거되어 재발송 활성화 실패
       assertEquals("EMAIL_VERIFICATION_ACTIVATION_FAILED", resendResult.get(5, TimeUnit.SECONDS));
 
@@ -578,16 +583,19 @@ class EmailVerificationRedisIntegrationTest {
   @Test
   @DisplayName("가입 인증 세대를 삭제하면 기존 가입 토큰과 미사용 인증번호가 모두 무효화된다")
   void revokesSignupProofs() {
+    // Given
     String email = UUID.randomUUID() + "@test.com";
     EmailVerificationPurpose purpose = EmailVerificationPurpose.SIGNUP;
     String first = service.issueCode(email, purpose);
     String token = service.confirmCode(email, purpose, first).verificationToken();
     String oldCode = service.issueCode(email, purpose);
 
+    // When
     signupProofService.revoke(MemberProvider.LOCAL, email);
     // 코드를 일부러 Redis에 남겨 세대 검증 자체가 동작하는지도 확인합니다.
     signupProofService.acquire(MemberProvider.LOCAL, email);
 
+    // Then
     assertThrows(
         InvalidEmailVerificationTokenException.class,
         () -> service.validateVerificationToken(email, purpose, token));
@@ -607,6 +615,7 @@ class EmailVerificationRedisIntegrationTest {
   @Test
   @DisplayName("동일 Google 계정의 모든 기존 가입 토큰은 세대 무효화 후 거부된다")
   void revokesGoogleSignupTokens() {
+    // Given
     GoogleSignupTokenService google =
         new GoogleSignupTokenService(redisTemplate, new ObjectMapper(), signupProofService);
     String id = UUID.randomUUID().toString();
@@ -615,7 +624,9 @@ class EmailVerificationRedisIntegrationTest {
     String second = google.issue(identity);
     assertEquals(identity, google.getVerifiedIdentity(first));
 
+    // When
     signupProofService.revoke(MemberProvider.GOOGLE, id);
+    // Then
     assertThrows(BusinessException.class, () -> google.getVerifiedIdentity(first));
     assertThrows(BusinessException.class, () -> google.getVerifiedIdentity(second));
     assertEquals(identity, google.getVerifiedIdentity(google.issue(identity)));
@@ -625,6 +636,7 @@ class EmailVerificationRedisIntegrationTest {
   @Test
   @DisplayName("Kakao 가입 인증 세대를 무효화해도 다른 가입 방식에는 영향을 주지 않는다")
   void revokesKakaoSignupTokensIndependently() {
+    // Given
     GoogleSignupTokenService google =
         new GoogleSignupTokenService(redisTemplate, new ObjectMapper(), signupProofService);
     KakaoSignupTokenService kakao =
@@ -635,7 +647,9 @@ class EmailVerificationRedisIntegrationTest {
     GoogleIdentity googleIdentity = new GoogleIdentity(id, null, false);
     String googleToken = google.issue(googleIdentity);
 
+    // When
     signupProofService.revoke(MemberProvider.KAKAO, id);
+    // Then
     assertThrows(BusinessException.class, () -> kakao.getVerifiedIdentity(oldKakao));
     assertEquals(googleIdentity, google.getVerifiedIdentity(googleToken));
     assertEquals(identity, kakao.getVerifiedIdentity(kakao.issue(identity)));
@@ -672,7 +686,7 @@ class EmailVerificationRedisIntegrationTest {
             BusinessException.class, () -> service.confirmCode(email, purpose, invalidCode));
 
     // Then
-    assertEquals("EMAIL_DELIVERY_FAILED", exception.getErrorCode().code());
+    assertEquals(MemberErrorCode.EMAIL_DELIVERY_FAILED, exception.getErrorCode());
 
     // 기존 인증번호와 입력 실패 기록은 복구하지 않습니다.
     assertFalse(Boolean.TRUE.equals(redisTemplate.hasKey(prefix + "code:" + suffix)));

@@ -539,9 +539,11 @@ public class EmailVerificationServiceTest {
   @Test
   @DisplayName("SIGNUP 토큰은 비밀번호 재설정에 사용할 수 없다")
   void rejectsSignupTokenForPasswordReset() {
+    // Given
     when(valueOperations.get("auth:email-verification:token:signup-token"))
         .thenReturn("SIGNUP:test@test.com");
 
+    // When & Then
     assertThrows(
         InvalidEmailVerificationTokenException.class,
         () -> emailVerificationService.findPasswordResetMemberId("signup-token"));
@@ -550,6 +552,7 @@ public class EmailVerificationServiceTest {
   @Test
   @DisplayName("사용한 resetToken은 재사용할 수 없다")
   void rejectsAlreadyConsumedResetToken() {
+    // Given
     String token = "reset-token";
 
     List<String> keys =
@@ -563,6 +566,7 @@ public class EmailVerificationServiceTest {
 
     emailVerificationService.consumePasswordResetToken(MEMBER_ID, token);
 
+    // When & Then
     assertThrows(
         InvalidEmailVerificationTokenException.class,
         () -> emailVerificationService.consumePasswordResetToken(MEMBER_ID, token));
@@ -584,8 +588,10 @@ public class EmailVerificationServiceTest {
   @Test
   @DisplayName("이전 세대의 가입 인증 토큰은 사용할 수 없다")
   void rejectsRevokedSignupVerificationToken() {
+    // Given
     when(valueOperations.get("auth:email-verification:token:old-token"))
         .thenReturn("old-generation:SIGNUP:test@test.com");
+    // When & Then
     assertThrows(
         InvalidEmailVerificationTokenException.class,
         () ->
@@ -596,7 +602,9 @@ public class EmailVerificationServiceTest {
   @Test
   @DisplayName("가입 인증 세대가 사라졌으면 인증번호를 소비하지 않는다")
   void rejectsCodeWithoutSignupGeneration() {
+    // Given
     when(signupProofService.refresh(MemberProvider.LOCAL, "test@test.com")).thenReturn(null);
+    // When & Then
     assertThrows(
         EmailVerificationCodeExpiredException.class,
         () ->

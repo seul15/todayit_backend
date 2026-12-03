@@ -490,9 +490,14 @@ public class SecurityConfigTest {
   @Test
   @DisplayName("비밀번호 재설정 API는 로그인 없이 접근할 수 있다")
   void allowsAnonymousPasswordReset() throws Exception {
-    mockMvc
-        .perform(
-            patch("/api/v1/auth/password")
+    // Given
+    // 로그인 정보 없이 접근할 요청 경로
+    String path = "/api/v1/auth/password";
+
+    // When
+    ResultActions response =
+        mockMvc.perform(
+            patch(path)
                 .contentType(MediaType.APPLICATION_JSON)
                 .content(
                     """
@@ -500,17 +505,22 @@ public class SecurityConfigTest {
                                       "resetToken": "reset-token",
                                       "newPassword": "NewPassword123!"
                                     }
-                                    """))
-        .andExpect(status().isNoContent());
+                                                    """));
+
+    // Then
+    response.andExpect(status().isNoContent());
   }
 
   @Test
   @DisplayName("회원 탈퇴 POST API는 인증 없이 호출할 수 없다")
   void rejectsAnonymousMemberWithdrawal() throws Exception {
+    // Given
+    String path = "/api/v1/members/me";
+
     // When
     ResultActions result =
         mockMvc.perform(
-            post("/api/v1/members/me")
+            post(path)
                 .contentType(MediaType.APPLICATION_JSON)
                 .content(
                     """

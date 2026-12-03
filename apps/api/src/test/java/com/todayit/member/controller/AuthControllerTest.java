@@ -7,6 +7,7 @@ import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -938,14 +939,18 @@ class AuthControllerTest {
   @Test
   @DisplayName("비밀번호 재설정에 성공하면 204를 반환한다")
   void resetsPasswordSuccessfully() throws Exception {
+    // Given
     PasswordResetRequest request = new PasswordResetRequest("reset-token", "NewPassword123!");
 
-    mockMvc
-        .perform(
+    // When
+    ResultActions response =
+        mockMvc.perform(
             patch("/api/v1/auth/password")
                 .contentType(MediaType.APPLICATION_JSON)
-                .content(objectMapper.writeValueAsString(request)))
-        .andExpect(status().isNoContent());
+                .content(objectMapper.writeValueAsString(request)));
+
+    // Then
+    response.andExpect(status().isNoContent()).andExpect(content().string(""));
 
     verify(passwordResetService).resetPassword("reset-token", "NewPassword123!");
   }
@@ -953,13 +958,18 @@ class AuthControllerTest {
   @Test
   @DisplayName("재설정 토큰이 없으면 400을 반환한다")
   void rejectsMissingResetToken() throws Exception {
+    // Given
     PasswordResetRequest request = new PasswordResetRequest(null, "NewPassword123!");
 
-    mockMvc
-        .perform(
+    // When
+    ResultActions response =
+        mockMvc.perform(
             patch("/api/v1/auth/password")
                 .contentType(MediaType.APPLICATION_JSON)
-                .content(objectMapper.writeValueAsString(request)))
+                .content(objectMapper.writeValueAsString(request)));
+
+    // Then
+    response
         .andExpect(status().isBadRequest())
         .andExpect(jsonPath("$.code").value("INVALID_REQUEST"));
 
@@ -969,6 +979,7 @@ class AuthControllerTest {
   @Test
   @DisplayName("PASSWORD_RESET 인증 성공 시 resetToken을 반환한다")
   void returnsResetTokenAfterVerification() throws Exception {
+    // Given
     EmailVerificationConfirmRequest request =
         new EmailVerificationConfirmRequest(
             "test@test.com", "123456", EmailVerificationPurpose.PASSWORD_RESET);
@@ -978,11 +989,15 @@ class AuthControllerTest {
 
     when(emailVerificationService.getVerificationTokenExpirationSeconds()).thenReturn(1800L);
 
-    mockMvc
-        .perform(
+    // When
+    ResultActions response =
+        mockMvc.perform(
             post("/api/v1/auth/emails/verification/confirm")
                 .contentType(MediaType.APPLICATION_JSON)
-                .content(objectMapper.writeValueAsString(request)))
+                .content(objectMapper.writeValueAsString(request)));
+
+    // Then
+    response
         .andExpect(status().isOk())
         .andExpect(jsonPath("$.data.resetToken").value("reset-token"))
         .andExpect(jsonPath("$.data.verificationToken").doesNotExist())

@@ -517,13 +517,16 @@ class MemberProfileServiceTest {
   @Test
   @DisplayName("Kakao 탈퇴 시 해당 계정의 가입 인증을 무효화한다")
   void revokesKakaoSignupProof() {
+    // Given
     Member member = Member.createKakao("123456789", "테스트");
     String memberId = member.getId();
     when(memberRepository.findByIdForUpdate(memberId)).thenReturn(Optional.of(member));
     when(memberRepository.deactivate(eq(memberId), any(LocalDateTime.class))).thenReturn(1);
 
+    // When
     service.withdraw(memberId);
 
+    // Then
     verify(signupProofService).revoke(MemberProvider.KAKAO, "123456789");
     verify(emailVerificationService, never()).clearSignupVerification(anyString());
   }
@@ -531,7 +534,9 @@ class MemberProfileServiceTest {
   @Test
   @DisplayName("탈퇴 여부는 기존 활성 상태와 별개로 확인한다")
   void checksWithdrawnStatus() {
+    // Given
     when(memberRepository.existsByIdAndWithdrawnAtIsNotNull("member-1")).thenReturn(true);
+    // When & Then
     assertThat(service.isWithdrawn("member-1")).isTrue();
     assertThat(service.isWithdrawn("member-2")).isFalse();
   }
@@ -539,8 +544,10 @@ class MemberProfileServiceTest {
   @Test
   @DisplayName("탈퇴 회원의 잔존 프로필 파일 정리 대상 조회를 위임한다")
   void findsWithdrawnMembersWithProfileFiles() {
+    // Given
     when(memberRepository.findWithdrawnMemberIdsWithProfileFiles("member-1"))
         .thenReturn(List.of("member-2"));
+    // When & Then
     assertThat(service.findWithdrawnMembersWithProfileFiles("member-1"))
         .containsExactly("member-2");
   }

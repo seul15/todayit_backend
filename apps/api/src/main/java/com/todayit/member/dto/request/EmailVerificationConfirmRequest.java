@@ -33,7 +33,7 @@ public record EmailVerificationConfirmRequest(
   /**
    * 이메일 인증번호 확인에 필요한 입력값을 검증합니다.
    *
-   * @throws InvalidRequestException 필수 입력값이 없는 경우
+   * @throws InvalidRequestException 필수 입력값이 없거나 이메일 길이 또는 인증번호 형식이 잘못된 경우
    */
   public void validate() {
     if (email == null || email.isBlank()) {

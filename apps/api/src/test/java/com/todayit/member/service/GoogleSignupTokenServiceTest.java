@@ -192,6 +192,7 @@ class GoogleSignupTokenServiceTest {
   @Test
   @DisplayName("탈퇴 이전 발급 세대의 Google 가입 토큰은 거부한다")
   void rejectsRevokedSignupToken() {
+    // Given
     String token = "a".repeat(43);
     GoogleIdentity identity = new GoogleIdentity("123456789", null, false);
     when(redisTemplate.opsForValue()).thenReturn(valueOperations);
@@ -199,6 +200,7 @@ class GoogleSignupTokenServiceTest {
         .thenReturn(GENERATION + "\n" + objectMapper.writeValueAsString(identity));
     when(signupProofService.current(MemberProvider.GOOGLE, "123456789"))
         .thenReturn("new-generation");
+    // When & Then
     assertThatThrownBy(() -> service.getVerifiedIdentity(token))
         .isInstanceOfSatisfying(
             BusinessException.class,

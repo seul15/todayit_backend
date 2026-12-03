@@ -13,7 +13,6 @@ import com.todayit.common.auth.jwt.JwtTokenProvider;
 import com.todayit.common.auth.token.RefreshTokenResult;
 import com.todayit.common.auth.token.RefreshTokenService;
 import com.todayit.common.exception.BusinessException;
-import com.todayit.member.entity.Member;
 import com.todayit.member.exception.MemberErrorCode;
 import com.todayit.member.repository.MemberRepository;
 import com.todayit.member.service.model.TokenRefreshResult;
@@ -41,8 +40,6 @@ class TokenRefreshServiceTest {
 
   @Mock private MemberRepository memberRepository;
 
-  @Mock private Member member;
-
   private TokenRefreshService tokenRefreshService;
 
   @BeforeEach
@@ -69,9 +66,7 @@ class TokenRefreshServiceTest {
     when(refreshTokenService.findMemberId(oldRefreshToken)).thenReturn(Optional.of(memberId));
 
     // 회원 존재 여부 및 활성 상태 확인
-    when(memberRepository.findByIdForUpdate(memberId)).thenReturn(Optional.of(member));
-
-    when(member.isActive()).thenReturn(true);
+    when(memberRepository.findActiveStatusForUpdate(memberId)).thenReturn(Optional.of(true));
 
     // 회원 권한 조회
     when(memberRepository.findRoleNamesByMemberId(memberId)).thenReturn(roles);
@@ -133,10 +128,7 @@ class TokenRefreshServiceTest {
 
     when(refreshTokenService.findMemberId(refreshToken)).thenReturn(Optional.of(memberId));
 
-    when(memberRepository.findByIdForUpdate(memberId)).thenReturn(Optional.of(member));
-
-    // 비활성 회원
-    when(member.isActive()).thenReturn(false);
+    when(memberRepository.findActiveStatusForUpdate(memberId)).thenReturn(Optional.of(false));
 
     // When
     BusinessException exception =
@@ -161,9 +153,7 @@ class TokenRefreshServiceTest {
 
     when(refreshTokenService.findMemberId(refreshToken)).thenReturn(Optional.of(memberId));
 
-    when(memberRepository.findByIdForUpdate(memberId)).thenReturn(Optional.of(member));
-
-    when(member.isActive()).thenReturn(true);
+    when(memberRepository.findActiveStatusForUpdate(memberId)).thenReturn(Optional.of(true));
 
     // 회원에게 유효한 권한이 없는 경우
     when(memberRepository.findRoleNamesByMemberId(memberId)).thenReturn(List.of());
@@ -187,9 +177,7 @@ class TokenRefreshServiceTest {
 
     when(refreshTokenService.findMemberId(oldRefreshToken)).thenReturn(Optional.of(memberId));
 
-    when(memberRepository.findByIdForUpdate(memberId)).thenReturn(Optional.of(member));
-
-    when(member.isActive()).thenReturn(true);
+    when(memberRepository.findActiveStatusForUpdate(memberId)).thenReturn(Optional.of(true));
 
     when(memberRepository.findRoleNamesByMemberId(memberId)).thenReturn(List.of("USER"));
 
@@ -204,6 +192,25 @@ class TokenRefreshServiceTest {
     assertEquals(MemberErrorCode.REFRESH_TOKEN_INVALID, exception.getErrorCode());
 
     // 회전 실패 시 새로운 Access Token을 발급하지 않음
+    verifyNoInteractions(jwtTokenProvider);
+  }
+
+  @Test
+  @DisplayName("존재하지 않는 회원은 토큰을 갱신할 수 없다")
+  void rejectsMissingMember() {
+    // Given
+    String refreshToken = "refresh-token";
+    String memberId = "missing-member";
+    when(refreshTokenService.findMemberId(refreshToken)).thenReturn(Optional.of(memberId));
+    when(memberRepository.findActiveStatusForUpdate(memberId)).thenReturn(Optional.empty());
+
+    // When
+    BusinessException exception =
+        assertThrows(BusinessException.class, () -> tokenRefreshService.refresh(refreshToken));
+
+    // Then
+    assertEquals(MemberErrorCode.REFRESH_TOKEN_INVALID, exception.getErrorCode());
+    verify(refreshTokenService, never()).rotate(anyString(), anyString());
     verifyNoInteractions(jwtTokenProvider);
   }
 }

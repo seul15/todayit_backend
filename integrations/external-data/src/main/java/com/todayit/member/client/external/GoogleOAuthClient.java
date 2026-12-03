@@ -146,6 +146,7 @@ public class GoogleOAuthClient {
    * @param requestedRedirectUri 인증 요청 시 사용한 Redirect URI
    * @return 검증된 사용자 정보와 토큰 교환 결과
    * @throws GoogleOAuthException 인가 코드 또는 ID Token이 유효하지 않은 경우
+   * @throws IllegalStateException Google OAuth 설정이 누락된 경우
    */
   private AuthenticatedGoogleUser authenticateGrant(
       String authorizationCode, String requestedRedirectUri) {

@@ -47,58 +47,51 @@ public class MemberWithdrawalService {
   }
 
   /**
-   * 회원의 가입 방식에 맞게 본인을 확인한 후 탈퇴 처리합니다.
+   * 활성 회원의 가입 방식에 따라 본인을 확인하고 탈퇴 처리합니다.
    *
-   * <p>LOCAL 회원은 비밀번호 인증과 탈퇴를 동일한 DB 트랜잭션에서 처리합니다. GOOGLE·KAKAO 회원은 외부 OAuth 인증 및 연결 해제에 성공한 뒤 탈퇴
-   * 처리합니다.
+   * <p>LOCAL 회원은 현재 비밀번호 검증과 탈퇴를 동일한 DB 트랜잭션에서 처리합니다. GOOGLE·KAKAO 회원은 OAuth 인증으로 동일 계정인지 확인하고 외부
+   * 연결 해제에 성공한 뒤 자체 탈퇴를 처리합니다.
    *
-   * @param memberId Today-it Access Token으로 인증된 회원 식별자
+   * <p>자체 탈퇴가 완료된 이후 등록된 프로필 파일을 정리합니다.
+   *
+   * @param memberId 인증된 회원 식별자
    * @param command 가입 방식에 따른 탈퇴 인증 정보
    * @throws InvalidRequestException 가입 방식에 맞는 인증 정보가 없는 경우
-   * @throws BusinessException 회원 조회, 인증 또는 소셜 연결 해제에 실패한 경우
+   * @throws BusinessException 회원 조회, 본인 확인 또는 소셜 연결 해제에 실패한 경우
    */
   public void withdraw(String memberId, MemberWithdrawalCommand command) {
-    MemberProvider provider =
-        memberRepository
-            .findActiveProviderById(memberId)
-            .orElseThrow(() -> new BusinessException(MemberErrorCode.MEMBER_NOT_FOUND));
-
-    // LOCAL 회원은 인증부터 탈퇴까지 동일한 트랜잭션에서 처리합니다.
-    if (provider == MemberProvider.LOCAL) {
-      memberProfileFacade.withdrawLocal(memberId, command.password());
-
-      // DB 탈퇴 트랜잭션이 완료된 이후 외부 파일을 정리합니다.
-      memberProfileFacade.cleanupWithdrawnProfileImages(memberId);
-      return;
-    }
-
+    // 활성 회원의 실제 가입 방식을 확인합니다.
     Member member =
         memberRepository
             .findById(memberId)
             .filter(Member::isActive)
             .orElseThrow(() -> new BusinessException(MemberErrorCode.MEMBER_NOT_FOUND));
+    MemberProvider provider = member.getProvider();
 
-    // 외부 OAuth 연동은 DB 트랜잭션 밖에서 수행합니다.
-    if (provider == MemberProvider.KAKAO) {
-      verifyAndUnlinkKakao(member, command);
-
-    } else if (provider == MemberProvider.GOOGLE) {
-      verifyAndRevokeGoogle(member, command);
-
+    if (provider == MemberProvider.LOCAL) {
+      // LOCAL 회원은 인증부터 탈퇴까지 동일한 트랜잭션에서 처리합니다.
+      memberProfileFacade.withdrawLocal(memberId, command.password());
     } else {
-      throw new BusinessException(MemberErrorCode.MEMBER_NOT_FOUND);
+      // 외부 OAuth 연동은 DB 트랜잭션 밖에서 수행합니다.
+      if (provider == MemberProvider.KAKAO) {
+        verifyAndUnlinkKakao(member, command);
+      } else if (provider == MemberProvider.GOOGLE) {
+        verifyAndRevokeGoogle(member, command);
+      } else {
+        throw new BusinessException(MemberErrorCode.MEMBER_NOT_FOUND);
+      }
+
+      try {
+        memberProfileFacade.withdraw(memberId);
+      } catch (RuntimeException exception) {
+        // 외부 소셜 연결 해제는 DB 트랜잭션 롤백으로 복구할 수 없습니다.
+        LOG.error(
+            "소셜 연결 해제 후 자체 회원 탈퇴 실패. memberId={}, provider={}", memberId, provider, exception);
+        throw exception;
+      }
     }
 
-    try {
-      memberProfileFacade.withdraw(memberId);
-
-    } catch (RuntimeException exception) {
-      // 외부 소셜 연결 해제는 DB 트랜잭션 롤백으로 복구할 수 없습니다.
-      LOG.error("소셜 연결 해제 후 자체 회원 탈퇴 실패. memberId={}, provider={}", memberId, provider, exception);
-
-      throw exception;
-    }
-
+    // DB 탈퇴 트랜잭션이 완료된 이후 외부 파일을 정리합니다.
     memberProfileFacade.cleanupWithdrawnProfileImages(memberId);
   }
 
@@ -121,7 +114,7 @@ public class MemberWithdrawalService {
 
       identity = kakaoOAuthClient.getUserInfo(accessToken);
     } catch (KakaoOAuthException exception) {
-      throw convertKakaoAuthenticationError(exception);
+      throw KakaoLoginService.convertKakaoError(exception);
     }
 
     // 다른 카카오 계정이면 연결 해제 API를 호출하지 않습니다.
@@ -168,7 +161,7 @@ public class MemberWithdrawalService {
           googleOAuthClient.authenticateForWithdrawal(
               command.authorizationCode(), command.redirectUri());
     } catch (GoogleOAuthException exception) {
-      throw convertGoogleAuthenticationError(exception);
+      throw GoogleLoginService.convertGoogleError(exception);
     }
 
     GoogleIdentity identity = authenticated == null ? null : authenticated.identity();
@@ -201,32 +194,5 @@ public class MemberWithdrawalService {
     if (command.authorizationCode() == null || command.redirectUri() == null) {
       throw new InvalidRequestException("소셜 회원은 인가 코드와 Redirect URI를 전달해 주세요.");
     }
-  }
-
-  /**
-   * 기존 카카오 로그인과 동일한 오류 코드로 인증 실패를 변환합니다.
-   *
-   * @param exception 카카오 OAuth 인증 예외
-   * @return Today-it 비즈니스 예외
-   */
-  private BusinessException convertKakaoAuthenticationError(KakaoOAuthException exception) {
-    return new BusinessException(
-        exception.getReason() == KakaoOAuthException.Reason.PROVIDER_UNAVAILABLE
-                || exception.getReason() == KakaoOAuthException.Reason.PROVIDER_REQUEST_REJECTED
-            ? MemberErrorCode.KAKAO_AUTH_SERVER_ERROR
-            : MemberErrorCode.KAKAO_AUTHENTICATION_FAILED);
-  }
-
-  /**
-   * 기존 구글 로그인과 동일한 오류 코드로 인증 실패를 변환합니다.
-   *
-   * @param exception 구글 OAuth 인증 예외
-   * @return Today-it 비즈니스 예외
-   */
-  private BusinessException convertGoogleAuthenticationError(GoogleOAuthException exception) {
-    return new BusinessException(
-        exception.getReason() == GoogleOAuthException.Reason.PROVIDER_UNAVAILABLE
-            ? MemberErrorCode.GOOGLE_AUTH_SERVER_ERROR
-            : MemberErrorCode.GOOGLE_AUTHENTICATION_FAILED);
   }
 }

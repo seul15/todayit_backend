@@ -27,7 +27,7 @@ public record EmailVerificationRequest(
   /**
    * 이메일 인증번호 발급에 필요한 입력값을 확인합니다.
    *
-   * @throws InvalidRequestException 이메일 또는 인증 목적이 없는 경우
+   * @throws InvalidRequestException 이메일 또는 인증 목적이 없거나 이메일이 100자를 초과한 경우
    */
   public void validate() {
     if (email == null || email.isBlank()) {

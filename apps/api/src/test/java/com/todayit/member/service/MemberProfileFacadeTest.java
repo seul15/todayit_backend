@@ -295,6 +295,8 @@ class MemberProfileFacadeTest {
   @Test
   @DisplayName("회원 탈퇴 시 개인정보와 모든 세션을 정리한다")
   void withdrawsMember() {
+    // Given: 기존 회원 식별자 MEMBER_ID를 사용합니다.
+
     // When
     facade.withdraw(MEMBER_ID);
 
@@ -360,18 +362,28 @@ class MemberProfileFacadeTest {
   @Test
   @DisplayName("탈퇴하지 않은 회원의 프로필 파일은 삭제하지 않는다")
   void skipsNonWithdrawnMemberImages() {
+    // Given
     when(memberProfileService.isWithdrawn(MEMBER_ID)).thenReturn(false);
+
+    // When
     facade.cleanupWithdrawnProfileImages(MEMBER_ID);
+
+    // Then
     verifyNoInteractions(fileManagementService);
   }
 
   @Test
   @DisplayName("탈퇴한 회원의 등록 파일이 없으면 삭제를 호출하지 않는다")
   void skipsMissingProfileFiles() {
+    // Given
     when(memberProfileService.isWithdrawn(MEMBER_ID)).thenReturn(true);
     when(fileManagementService.findAll(FileRelatedType.MEMBER_PROFILE, MEMBER_ID))
         .thenReturn(List.of());
+
+    // When
     facade.cleanupWithdrawnProfileImages(MEMBER_ID);
+
+    // Then
     verify(fileManagementService, never())
         .delete(eq(FileRelatedType.MEMBER_PROFILE), eq(MEMBER_ID), any());
   }
@@ -379,6 +391,7 @@ class MemberProfileFacadeTest {
   @Test
   @DisplayName("파일 삭제 실패는 전파하지 않고 다음 정리 작업에서 재시도한다")
   void retriesFailedCleanup() {
+    // Given
     when(memberProfileService.isWithdrawn(MEMBER_ID)).thenReturn(true);
     when(fileManagementService.findAll(FileRelatedType.MEMBER_PROFILE, MEMBER_ID))
         .thenReturn(List.of(createProfileFile()));
@@ -387,14 +400,16 @@ class MemberProfileFacadeTest {
         .when(fileManagementService)
         .delete(FileRelatedType.MEMBER_PROFILE, MEMBER_ID, List.of(1L));
 
-    facade.cleanupWithdrawnProfileImages(MEMBER_ID);
-
     when(memberProfileService.findWithdrawnMembersWithProfileFiles(""))
         .thenReturn(List.of(MEMBER_ID));
     when(memberProfileService.findWithdrawnMembersWithProfileFiles(MEMBER_ID))
         .thenReturn(List.of());
+
+    // When
+    facade.cleanupWithdrawnProfileImages(MEMBER_ID);
     facade.retryWithdrawnProfileImageCleanup();
 
+    // Then
     verify(fileManagementService, times(2))
         .delete(FileRelatedType.MEMBER_PROFILE, MEMBER_ID, List.of(1L));
   }

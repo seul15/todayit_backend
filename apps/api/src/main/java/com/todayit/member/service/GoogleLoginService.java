@@ -121,7 +121,7 @@ public class GoogleLoginService {
    * @param exception Google OAuth 연동 오류
    * @return Today-it 비즈니스 예외
    */
-  private BusinessException convertGoogleError(GoogleOAuthException exception) {
+  static BusinessException convertGoogleError(GoogleOAuthException exception) {
     GoogleOAuthException.Reason reason = exception.getReason();
 
     // Google 인증 서버 장애인 경우 서버 오류로 변환

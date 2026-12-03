@@ -15,7 +15,7 @@ import io.swagger.v3.oas.annotations.media.Schema;
 @Schema(description = "이메일 인증번호 확인 성공 응답 데이터")
 public record EmailVerificationConfirmResponse(
     @Schema(
-            description = "SIGNUP 인증에 성공한 경우에만 반환하는 회원가입 인증 완료 토큰입니다. " + "유효시간은 30분입니다.",
+            description = "SIGNUP 인증에 성공한 경우에만 반환하는 회원가입 인증 완료 토큰입니다. 유효시간은 30분입니다.",
             example = "example-verification-token")
         String verificationToken,
     @Schema(

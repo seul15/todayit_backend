@@ -190,6 +190,10 @@ class PasswordResetServiceTest {
   @Test
   @DisplayName("재설정 대상이 아니면 인증번호 없이 발송 제한만 처리한다")
   void skipsVerificationForUnknownMember() {
+    // Given
+    when(memberRepository.findByEmailAndProvider(EMAIL, MemberProvider.LOCAL))
+        .thenReturn(Optional.empty());
+
     // When
     passwordResetService.requestVerificationCode(EMAIL);
 

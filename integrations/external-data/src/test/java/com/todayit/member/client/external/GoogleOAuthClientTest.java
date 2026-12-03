@@ -1,5 +1,6 @@
 package com.todayit.member.client.external;
 
+import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -326,8 +327,8 @@ class GoogleOAuthClientTest {
               throw new AssertionError("Revoke에서는 ID Token을 검증하지 않습니다.");
             });
 
-    // When
-    client.revoke("google-access-token");
+    // When & Then
+    assertDoesNotThrow(() -> client.revoke("google-access-token"));
   }
 
   @Test

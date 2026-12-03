@@ -124,7 +124,7 @@ public class KakaoLoginService {
    * @param exception Kakao OAuth 연동 오류
    * @return Today-it 비즈니스 예외
    */
-  private BusinessException convertKakaoError(KakaoOAuthException exception) {
+  static BusinessException convertKakaoError(KakaoOAuthException exception) {
     KakaoOAuthException.Reason reason = exception.getReason();
 
     // Kakao 인증 서버 장애 또는 외부 API 요청 거부

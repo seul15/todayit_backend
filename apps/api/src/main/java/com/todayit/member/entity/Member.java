@@ -68,6 +68,7 @@ public class Member {
   @Column(name = "updated_at")
   private LocalDateTime updatedAt;
 
+  // 실제 회원 탈퇴가 완료된 시각이며, 단순 비활성 상태와 구분합니다.
   @Column(name = "withdrawn_at")
   private LocalDateTime withdrawnAt;
 

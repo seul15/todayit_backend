@@ -90,12 +90,14 @@ class LoginFacadeTest {
   @Test
   @DisplayName("탈퇴한 회원에게는 새로운 로그인 세션을 발급하지 않는다")
   void rejectsTokenIssuanceForInactiveMember() {
+    // Given
     String memberId = "member-1";
 
     MemberLoginResult result = new MemberLoginResult(memberId, "테스트", false, List.of("USER"));
 
     when(memberRepository.findActiveStatusForUpdate(memberId)).thenReturn(Optional.of(false));
 
+    // When & Then
     assertThrows(BusinessException.class, () -> loginFacade.issueTokens(result));
 
     verifyNoInteractions(refreshTokenService, jwtTokenProvider);

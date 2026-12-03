@@ -49,7 +49,7 @@ public record MemberWithdrawalRequest(
    *
    * <p>비밀번호 방식과 소셜 인증 방식을 함께 사용할 수 없습니다. 회원의 실제 가입 방식과 일치하는지는 Service에서 검증합니다.
    *
-   * @throws InvalidRequestException 인증 정보가 없거나 필드 조합이 올바르지 않은 경우
+   * @throws InvalidRequestException 인증 정보, 필드 조합 또는 비밀번호의 바이트 길이가 올바르지 않은 경우
    */
   public void validate() {
     boolean hasPassword = password != null;

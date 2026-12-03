@@ -30,7 +30,7 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.Authentication;
 import org.springframework.web.multipart.MultipartFile;
 
-/** 회원의 닉네임, 스크랩 장소 및 프로필 관련 API 명세입니다. */
+/** 회원의 닉네임, 스크랩 장소, 프로필 및 회원 탈퇴 관련 API 명세입니다. */
 @Tag(name = "회원", description = "닉네임 확인, 스크랩 장소, 회원 프로필 및 회원 탈퇴 API")
 public interface MemberApiDocs {
 
@@ -44,11 +44,11 @@ public interface MemberApiDocs {
       summary = "닉네임 중복 확인",
       description =
           """
-          닉네임 사용 가능 여부를 확인합니다.
+                    닉네임 사용 가능 여부를 확인합니다.
 
-          - 앞뒤 공백을 제거한 후 길이(2~8자), 허용 문자(한글·영문·숫자), 금칙어를 검사합니다.
-          - 이미 사용 중인 닉네임은 오류가 아닌 `available: false`로 반환합니다.
-          """)
+                    - 앞뒤 공백을 제거한 후 길이(2~8자), 허용 문자(한글·영문·숫자), 금칙어를 검사합니다.
+                    - 이미 사용 중인 닉네임은 오류가 아닌 `available: false`로 반환합니다.
+                    """)
   @ApiResponses({
     @ApiResponse(
         responseCode = "200",
@@ -94,11 +94,11 @@ public interface MemberApiDocs {
       @Parameter(
               description =
                   """
-                  사용 가능 여부를 확인할 닉네임입니다.
+                            사용 가능 여부를 확인할 닉네임입니다.
 
-                  - 앞뒤 공백을 제거한 뒤 2~8자여야 합니다.
-                  - 한글, 영문, 숫자만 허용됩니다.
-                  """,
+                            - 앞뒤 공백을 제거한 뒤 2~8자여야 합니다.
+                            - 한글, 영문, 숫자만 허용됩니다.
+                            """,
               example = "오잇러버",
               required = true)
           String nickname);
@@ -115,12 +115,12 @@ public interface MemberApiDocs {
       summary = "내 스크랩 장소 조회",
       description =
           """
-          로그인한 회원이 스크랩한 장소 목록을 조회합니다.
+                    로그인한 회원이 스크랩한 장소 목록을 조회합니다.
 
-          - `page`: 페이지 번호 (0부터 시작, 기본값 `0`, 페이지 크기는 `20` 고정)
-          - `sort`: 정렬 기준 (`LATEST`: 최근 스크랩순, `OLDEST`: 오래된 스크랩순, 기본값 `LATEST`)
-          - 비활성화되었거나 삭제된 장소는 목록에서 제외됩니다.
-          """,
+                    - `page`: 페이지 번호 (0부터 시작, 기본값 `0`, 페이지 크기는 `20` 고정)
+                    - `sort`: 정렬 기준 (`LATEST`: 최근 스크랩순, `OLDEST`: 오래된 스크랩순, 기본값 `LATEST`)
+                    - 비활성화되었거나 삭제된 장소는 목록에서 제외됩니다.
+                    """,
       security = @SecurityRequirement(name = OpenApiConfig.BEARER_AUTH))
   @ApiResponses({
     @ApiResponse(
@@ -160,23 +160,23 @@ public interface MemberApiDocs {
       @Parameter(
               description =
                   """
-                  페이지 번호입니다.
+                            페이지 번호입니다.
 
-                  - 0부터 시작하며 생략하면 기본값은 `0`입니다.
-                  - 페이지당 결과 개수(`size`)는 `20`으로 고정됩니다.
-                  """,
+                            - 0부터 시작하며 생략하면 기본값은 `0`입니다.
+                            - 페이지당 결과 개수(`size`)는 `20`으로 고정됩니다.
+                            """,
               example = "0",
               schema = @Schema(minimum = "0", defaultValue = "0"))
           int page,
       @Parameter(
               description =
                   """
-                  정렬 기준입니다.
+                            정렬 기준입니다.
 
-                  - 생략하면 기본값은 `LATEST`입니다.
-                  - `LATEST`: 최근 스크랩순
-                  - `OLDEST`: 오래된 스크랩순
-                  """,
+                            - 생략하면 기본값은 `LATEST`입니다.
+                            - `LATEST`: 최근 스크랩순
+                            - `OLDEST`: 오래된 스크랩순
+                            """,
               example = "LATEST",
               schema = @Schema(defaultValue = "LATEST"))
           PlaceScrapSort sort,
@@ -193,18 +193,18 @@ public interface MemberApiDocs {
       summary = "프로필 이미지 등록 및 변경",
       description =
           """
-                  로그인한 회원의 프로필 이미지를 등록하거나 교체합니다.
+                            로그인한 회원의 프로필 이미지를 등록하거나 교체합니다.
 
-                  - 요청 형식: multipart/form-data
-                  - 파일 필드명: file
-                  - 업로드 파일 개수: 1개
-                  - 허용 확장자: jpg, jpeg, png, webp
-                  - 최대 파일 크기: 10MB
-                  - 확장자, MIME 타입, 실제 파일 형식을 검증합니다.
-                  - PROFILE_IMAGE 약관에 동의한 회원만 등록할 수 있습니다.
-                  - 기존 이미지가 있으면 새 이미지로 교체합니다.
-                  - 이미지 삭제는 DELETE /api/v1/members/me/profile-image를 사용합니다.
-                  """,
+                            - 요청 형식: multipart/form-data
+                            - 파일 필드명: file
+                            - 업로드 파일 개수: 1개
+                            - 허용 확장자: jpg, jpeg, png, webp
+                            - 최대 파일 크기: 10MB
+                            - 확장자, MIME 타입, 실제 파일 형식을 검증합니다.
+                            - PROFILE_IMAGE 약관에 동의한 회원만 등록할 수 있습니다.
+                            - 기존 이미지가 있으면 새 이미지로 교체합니다.
+                            - 이미지 삭제는 DELETE /api/v1/members/me/profile-image를 사용합니다.
+                            """,
       security = @SecurityRequirement(name = OpenApiConfig.BEARER_AUTH))
   @ApiResponses({
     @ApiResponse(
@@ -217,15 +217,15 @@ public interface MemberApiDocs {
                     @ExampleObject(
                         value =
                             """
-                                          {
-                                            "success": true,
-                                            "data": {
-                                              "memberId": "123e4567-e89b-12d3-a456-426614174000",
-                                              "profileImage": "https://example.com/profile.png",
-                                              "updatedAt": "2026-11-13T08:00:00"
-                                            }
-                                          }
-                                          """))),
+                                                          {
+                                                            "success": true,
+                                                            "data": {
+                                                              "memberId": "123e4567-e89b-12d3-a456-426614174000",
+                                                              "profileImage": "https://example.com/profile.png",
+                                                              "updatedAt": "2026-11-13T08:00:00"
+                                                            }
+                                                          }
+                                                          """))),
     @ApiResponse(
         responseCode = "400",
         description = "파일 누락, 빈 파일, 파일 형식 오류, 크기 초과 또는 프로필 이미지 약관 미동의",
@@ -295,11 +295,11 @@ public interface MemberApiDocs {
       @Parameter(
               description =
                   """
-                  업로드할 프로필 이미지 파일입니다.
+                            업로드할 프로필 이미지 파일입니다.
 
-                  - 허용 확장자: `jpg`, `jpeg`, `png`, `webp`
-                  - 최대 파일 크기: `10MB`
-                  """,
+                            - 허용 확장자: `jpg`, `jpeg`, `png`, `webp`
+                            - 최대 파일 크기: `10MB`
+                            """,
               required = true)
           MultipartFile file,
       @Parameter(hidden = true) Authentication authentication);
@@ -315,17 +315,17 @@ public interface MemberApiDocs {
       summary = "회원 프로필 수정",
       description =
           """
-                  로그인한 회원의 닉네임, 선호 지역 및 선호 테마를 수정합니다.
+                            로그인한 회원의 닉네임, 선호 지역 및 선호 테마를 수정합니다.
 
-                  - 요청에서 생략하거나 null로 전달한 항목은 기존 값을 유지합니다.
-                  - `preferredRegions`: 지정된 30개 지역 중 최대 1개 선택. 배열 안에 지역 코드 객체를 1개 전달합니다.
-                  - `preferredRegions: []`: 선호 지역 선택 해제
-                  - `preferredThemes`: 여러 테마 선택 가능. 중복 선택 불가
-                  - `preferredThemes: []`: 모든 선호 테마 선택 해제
-                  - `nickname`: 마지막 실제 변경 후 90일이 지나야 다시 변경할 수 있습니다.
-                  - 선호 지역 또는 테마를 새로 저장하려면 PREFERENCE 약관 동의가 필요합니다.
-                  - 프로필 이미지는 이 API에서 변경하지 않고 별도의 이미지 API를 사용합니다.
-                  """
+                            - 요청에서 생략하거나 null로 전달한 항목은 기존 값을 유지합니다.
+                            - `preferredRegions`: 지정된 30개 지역 중 최대 1개 선택. 배열 안에 지역 코드 객체를 1개 전달합니다.
+                            - `preferredRegions: []`: 선호 지역 선택 해제
+                            - `preferredThemes`: 여러 테마 선택 가능. 중복 선택 불가
+                            - `preferredThemes: []`: 모든 선호 테마 선택 해제
+                            - `nickname`: 마지막 실제 변경 후 90일이 지나야 다시 변경할 수 있습니다.
+                            - 선호 지역 또는 테마를 새로 저장하려면 PREFERENCE 약관 동의가 필요합니다.
+                            - 프로필 이미지는 이 API에서 변경하지 않고 별도의 이미지 API를 사용합니다.
+                            """
               + """
 
   선택 가능한 선호 지역 코드(시도/시군구):
@@ -351,46 +351,46 @@ public interface MemberApiDocs {
                             name = "선호 지역 1개 선택",
                             value =
                                 """
-                                                  {
-                                                    "preferredRegions": [
-                                                      {
-                                                        "sidoCode": "11",
-                                                        "sigunguCode": "440"
-                                                      }
-                                                    ]
-                                                  }
-                                                  """),
+                                                                      {
+                                                                        "preferredRegions": [
+                                                                          {
+                                                                            "sidoCode": "11",
+                                                                            "sigunguCode": "440"
+                                                                          }
+                                                                        ]
+                                                                      }
+                                                                      """),
                         @ExampleObject(
                             name = "선호 지역 선택 해제",
                             value =
                                 """
-                                                  {
-                                                    "preferredRegions": []
-                                                  }
-                                                  """),
+                                                                      {
+                                                                        "preferredRegions": []
+                                                                      }
+                                                                      """),
                         @ExampleObject(
                             name = "선호 테마만 변경",
                             value =
                                 """
-                                                  {
-                                                    "preferredThemes": ["QUIET", "ROMANTIC"]
-                                                  }
-                                                  """),
+                                                                      {
+                                                                        "preferredThemes": ["QUIET", "ROMANTIC"]
+                                                                      }
+                                                                      """),
                         @ExampleObject(
                             name = "닉네임과 선호정보 함께 변경",
                             value =
                                 """
-                                                  {
-                                                    "nickname": "새닉네임",
-                                                    "preferredRegions": [
-                                                      {
-                                                        "sidoCode": "11",
-                                                        "sigunguCode": "440"
-                                                      }
-                                                    ],
-                                                    "preferredThemes": ["QUIET", "ROMANTIC"]
-                                                  }
-                                                  """)
+                                                                      {
+                                                                        "nickname": "새닉네임",
+                                                                        "preferredRegions": [
+                                                                          {
+                                                                            "sidoCode": "11",
+                                                                            "sigunguCode": "440"
+                                                                          }
+                                                                        ],
+                                                                        "preferredThemes": ["QUIET", "ROMANTIC"]
+                                                                      }
+                                                                      """)
                       })),
       security = @SecurityRequirement(name = OpenApiConfig.BEARER_AUTH))
   @ApiResponses({
@@ -509,12 +509,12 @@ public interface MemberApiDocs {
       summary = "회원 프로필 조회",
       description =
           """
-          로그인한 회원 본인의 프로필 정보를 조회합니다.
+                    로그인한 회원 본인의 프로필 정보를 조회합니다.
 
-          - 이메일은 본인 조회에서만 반환하며, 소셜 회원의 이메일은 `null`입니다.
-          - 등록한 프로필 이미지가 없으면 `profileImage`는 `null`을 반환합니다.
-          - 선호 지역과 선호 테마가 설정되지 않았으면 각각 빈 배열(`[]`)을 반환합니다.
-          """,
+                    - 이메일은 본인 조회에서만 반환하며, 소셜 회원의 이메일은 `null`입니다.
+                    - 등록한 프로필 이미지가 없으면 `profileImage`는 `null`을 반환합니다.
+                    - 선호 지역과 선호 테마가 설정되지 않았으면 각각 빈 배열(`[]`)을 반환합니다.
+                    """,
       security = @SecurityRequirement(name = OpenApiConfig.BEARER_AUTH))
   @ApiResponses({
     @ApiResponse(
@@ -556,13 +556,13 @@ public interface MemberApiDocs {
       summary = "프로필 이미지 삭제",
       description =
           """
-          로그인한 회원 본인의 프로필 이미지를 삭제하고 기본 이미지로 복원합니다.
+                    로그인한 회원 본인의 프로필 이미지를 삭제하고 기본 이미지로 복원합니다.
 
-          - 별도의 요청 본문은 필요하지 않습니다.
-          - 삭제 후 `profileImage`는 `null`로 반환하며, 프론트엔드에서 기본 이미지를 표시합니다.
-          - 이미 기본 이미지인 경우에도 성공하며 기존 `updatedAt`을 유지합니다.
-          - 닉네임과 선호 정보는 변경하지 않습니다.
-          """,
+                    - 별도의 요청 본문은 필요하지 않습니다.
+                    - 삭제 후 `profileImage`는 `null`로 반환하며, 프론트엔드에서 기본 이미지를 표시합니다.
+                    - 이미 기본 이미지인 경우에도 성공하며 기존 `updatedAt`을 유지합니다.
+                    - 닉네임과 선호 정보는 변경하지 않습니다.
+                    """,
       security = @SecurityRequirement(name = OpenApiConfig.BEARER_AUTH))
   @ApiResponses({
     @ApiResponse(
@@ -620,12 +620,12 @@ public interface MemberApiDocs {
       summary = "내 코스 조회",
       description =
           """
-          로그인한 회원이 작성한 코스 목록을 조회합니다.
+                    로그인한 회원이 작성한 코스 목록을 조회합니다.
 
-          삭제되지 않은 확정·공개 코스만 조회하며 임시저장·비공개 코스는 목록과 전체 건수에서 제외합니다.
-          - `page`: 페이지 번호 (0부터 시작, 기본값 `0`, 페이지 크기는 `20` 고정)
-          - `sort`: 정렬 기준 (`LATEST`: 최신순, `OLDEST`: 오래된순, 기본값 `LATEST`)
-          """,
+                    삭제되지 않은 확정·공개 코스만 조회하며 임시저장·비공개 코스는 목록과 전체 건수에서 제외합니다.
+                    - `page`: 페이지 번호 (0부터 시작, 기본값 `0`, 페이지 크기는 `20` 고정)
+                    - `sort`: 정렬 기준 (`LATEST`: 최신순, `OLDEST`: 오래된순, 기본값 `LATEST`)
+                    """,
       security = @SecurityRequirement(name = OpenApiConfig.BEARER_AUTH))
   @ApiResponses({
     @ApiResponse(
@@ -665,23 +665,23 @@ public interface MemberApiDocs {
       @Parameter(
               description =
                   """
-                  페이지 번호입니다.
+                            페이지 번호입니다.
 
-                  - 0부터 시작하며 생략하면 기본값은 `0`입니다.
-                  - 페이지당 결과 개수(`size`)는 `20`으로 고정됩니다.
-                  """,
+                            - 0부터 시작하며 생략하면 기본값은 `0`입니다.
+                            - 페이지당 결과 개수(`size`)는 `20`으로 고정됩니다.
+                            """,
               example = "0",
               schema = @Schema(minimum = "0", defaultValue = "0"))
           int page,
       @Parameter(
               description =
                   """
-                  정렬 기준입니다.
+                            정렬 기준입니다.
 
-                  - 생략하면 기본값은 `LATEST`입니다.
-                  - `LATEST`: 최신순 (최근 생성순)
-                  - `OLDEST`: 오래된순 (오래된 생성순)
-                  """,
+                            - 생략하면 기본값은 `LATEST`입니다.
+                            - `LATEST`: 최신순 (최근 생성순)
+                            - `OLDEST`: 오래된순 (오래된 생성순)
+                            """,
               example = "LATEST",
               schema = @Schema(defaultValue = "LATEST"))
           MyCourseSort sort,
@@ -699,12 +699,12 @@ public interface MemberApiDocs {
       summary = "내 스크랩 코스 조회",
       description =
           """
-          로그인한 회원이 활성 상태로 스크랩한 코스 목록을 조회합니다.
+                    로그인한 회원이 활성 상태로 스크랩한 코스 목록을 조회합니다.
 
-          - `page`: 페이지 번호 (0부터 시작, 기본값 `0`, 페이지 크기는 `20` 고정)
-          - `sort`: 정렬 기준 (`LATEST`: 최근 스크랩순, `OLDEST`: 오래된 스크랩순, 기본값 `LATEST`)
-          - 타인의 비공개 코스이거나 임시저장·삭제된 코스는 목록에서 제외됩니다.
-          """,
+                    - `page`: 페이지 번호 (0부터 시작, 기본값 `0`, 페이지 크기는 `20` 고정)
+                    - `sort`: 정렬 기준 (`LATEST`: 최근 스크랩순, `OLDEST`: 오래된 스크랩순, 기본값 `LATEST`)
+                    - 타인의 비공개 코스이거나 임시저장·삭제된 코스는 목록에서 제외됩니다.
+                    """,
       security = @SecurityRequirement(name = OpenApiConfig.BEARER_AUTH))
   @ApiResponses({
     @ApiResponse(
@@ -744,23 +744,23 @@ public interface MemberApiDocs {
       @Parameter(
               description =
                   """
-                  페이지 번호입니다.
+                            페이지 번호입니다.
 
-                  - 0부터 시작하며 생략하면 기본값은 `0`입니다.
-                  - 페이지당 결과 개수(`size`)는 `20`으로 고정됩니다.
-                  """,
+                            - 0부터 시작하며 생략하면 기본값은 `0`입니다.
+                            - 페이지당 결과 개수(`size`)는 `20`으로 고정됩니다.
+                            """,
               example = "0",
               schema = @Schema(minimum = "0", defaultValue = "0"))
           int page,
       @Parameter(
               description =
                   """
-                  정렬 기준입니다.
+                            정렬 기준입니다.
 
-                  - 생략하면 기본값은 `LATEST`입니다.
-                  - `LATEST`: 최근 스크랩순
-                  - `OLDEST`: 오래된 스크랩순
-                  """,
+                            - 생략하면 기본값은 `LATEST`입니다.
+                            - `LATEST`: 최근 스크랩순
+                            - `OLDEST`: 오래된 스크랩순
+                            """,
               example = "LATEST",
               schema = @Schema(defaultValue = "LATEST"))
           CourseScrapSort sort,
@@ -793,103 +793,96 @@ public interface MemberApiDocs {
       summary = "회원 탈퇴",
       description =
           """
-                    로그인한 회원의 본인 확인과 소셜 연결 해제를 수행한 뒤 계정을 탈퇴 처리합니다.
+                              로그인한 회원의 본인 확인과 소셜 연결 해제를 수행한 뒤 계정을 탈퇴 처리합니다.
 
-                    ### 인증 및 요청 조건
-                    - Authorization 헤더에 유효한 Today-it Access Token을 전달해야 합니다.
-                    - Content-Type은 application/json입니다.
-                    - 요청 본문은 필수입니다.
-                    - 가입 방식은 서버에서 현재 회원의 provider를 조회해 판단합니다.
-                    - password와 소셜 인증 정보를 함께 전달할 수 없습니다.
-                    - 별도의 reauthToken은 발급하거나 사용하지 않습니다.
+                              ### 인증 및 요청 조건
+                              - Authorization 헤더에 유효한 Today-it Access Token을 전달해야 합니다.
+                              - Content-Type은 application/json입니다.
+                              - 요청 본문은 필수입니다.
+                              - 가입 방식은 서버에서 현재 회원의 provider를 조회해 판단합니다.
+                              - password와 소셜 인증 정보를 함께 전달할 수 없습니다.
+                              - 별도의 reauthToken은 발급하거나 사용하지 않습니다.
 
-                    ### LOCAL 회원
-                    - 현재 비밀번호를 password 필드에 전달합니다.
-                    - authorizationCode와 redirectUri는 전달하지 않습니다.
-                    - 기존 LOCAL 로그인 비밀번호 검증, 실패 횟수 및 잠금 정책을 재사용합니다.
-                    - 탈퇴 인증에 성공해도 새로운 로그인 토큰을 발급하지 않습니다.
-                    - 현재 비밀번호는 UTF-8 기준 최대 72바이트입니다.
-                    - 비밀번호가 올바르지 않으면 failureCount와 maxFailureCount를 반환합니다.
-                    - 로그인 실패 횟수는 일반 로그인과 공유하며, 5회 실패하면 계정이 잠깁니다.
-                    - 비밀번호 인증과 최종 탈퇴는 동일한 회원 잠금 및 DB 트랜잭션에서 처리합니다.
+                              ### LOCAL 회원
+                              - 현재 비밀번호를 password 필드에 전달합니다.
+                              - authorizationCode와 redirectUri는 전달하지 않습니다.
+                              - 기존 LOCAL 로그인 비밀번호 검증, 실패 횟수 및 잠금 정책을 재사용합니다.
+                              - 탈퇴 인증에 성공해도 새로운 로그인 토큰을 발급하지 않습니다.
+                              - 현재 비밀번호는 UTF-8 기준 최대 72바이트입니다.
+                              - 비밀번호가 올바르지 않으면 failureCount와 maxFailureCount를 반환합니다.
+                              - 로그인 실패 횟수는 일반 로그인과 공유하며, 5회 실패하면 계정이 잠깁니다.
 
-                    요청 예시:
-                    {"password":"CurrentPassword123!"}
+                              ### KAKAO 회원
+                              - 프론트에서 기존 카카오 OAuth 인가 코드 발급 과정을 다시 수행합니다.
+                              - 가능하면 prompt=login을 지정해 카카오 계정 로그인 화면을 다시 요청합니다.
+                              - OAuth 요청에 사용한 Redirect URI는 백엔드의 허용 목록에 등록되어 있어야 합니다.
+                              - 콜백에서 받은 인가 코드를 authorizationCode에 전달합니다.
+                              - 인가 코드 발급 때 사용한 Redirect URI를 redirectUri에 동일하게 전달합니다.
+                              - 백엔드는 기존 KakaoOAuthClient로 Access Token과 사용자 고유 ID를 조회합니다.
+                              - 사용자 ID가 현재 회원의 providerUserId와 같아야 연결 해제를 진행합니다.
+                              - 동일 계정이면 Kakao Unlink API로 연결을 끊습니다.
+                              - 카카오 Admin Key는 사용하지 않습니다.
 
-                    ### KAKAO 회원
-                    - 프론트에서 기존 카카오 OAuth 인가 코드 발급 과정을 다시 수행합니다.
-                    - 가능하면 prompt=login을 지정해 카카오 계정 로그인 화면을 다시 요청합니다.
-                    - OAuth 요청에 사용한 Redirect URI는 백엔드의 허용 목록에 등록되어 있어야 합니다.
-                    - 콜백에서 받은 인가 코드를 authorizationCode에 전달합니다.
-                    - 인가 코드 발급 때 사용한 Redirect URI를 redirectUri에 동일하게 전달합니다.
-                    - 백엔드는 기존 KakaoOAuthClient로 Access Token과 사용자 고유 ID를 조회합니다.
-                    - 사용자 ID가 현재 회원의 providerUserId와 같아야 연결 해제를 진행합니다.
-                    - 동일 계정이면 Kakao Unlink API로 연결을 끊습니다.
-                    - 카카오 Admin Key는 사용하지 않습니다.
+                              ### GOOGLE 회원
+                              - 프론트에서 기존 구글 OAuth 인가 코드 발급 과정을 다시 수행합니다.
+                              - 콜백에서 받은 인가 코드와 동일한 Redirect URI를 전달합니다.
+                              - 기존 GoogleOAuthClient로 ID Token의 서명, 발급자, audience, azp 등을 검증합니다.
+                              - 검증된 Google sub가 현재 회원의 providerUserId와 일치해야 합니다.
+                              - 동일 계정이면 새로 발급받은 Google Access Token으로 OAuth 권한을 철회합니다.
+                              - 구글 계정 선택만으로 비밀번호 재입력까지 보장되는 것은 아닙니다.
 
-                    ### GOOGLE 회원
-                    - 프론트에서 기존 구글 OAuth 인가 코드 발급 과정을 다시 수행합니다.
-                    - 콜백에서 받은 인가 코드와 동일한 Redirect URI를 전달합니다.
-                    - 기존 GoogleOAuthClient로 ID Token의 서명, 발급자, audience, azp 등을 검증합니다.
-                    - 검증된 Google sub가 현재 회원의 providerUserId와 일치해야 합니다.
-                    - 동일 계정이면 새로 발급받은 Google Access Token으로 OAuth 권한을 철회합니다.
-                    - 구글 계정 선택만으로 비밀번호 재입력까지 보장되는 것은 아닙니다.
+                              ### 프론트엔드 OAuth 콜백 처리
+                              1. 탈퇴 버튼 클릭 전 현재 Today-it 로그인 세션을 유지합니다.
+                              2. 기존 OAuth 인가 요청에 state를 생성해 전달하고, 탈퇴 목적을 구분합니다.
+                              3. OAuth 콜백에서 state가 기존 요청과 일치하는지 확인합니다.
+                              4. 탈퇴용 콜백에서는 일반 소셜 로그인 API를 호출하지 않습니다.
+                              5. POST /api/v1/members/me에 authorizationCode와 redirectUri를 전달합니다.
+                              6. 요청에는 기존 Today-it Access Token도 반드시 포함합니다.
+                              7. HTTP 204가 반환되면 프론트에 저장된 Today-it 토큰과 회원 상태를 정리합니다.
+                              8. 인증 실패나 연결 해제 실패 시 탈퇴 완료로 표시하지 않습니다.
 
-                    ### 프론트엔드 OAuth 콜백 처리
-                    1. 탈퇴 버튼 클릭 전 현재 Today-it 로그인 세션을 유지합니다.
-                    2. 기존 OAuth 인가 요청에 state를 생성해 전달하고, 탈퇴 목적을 구분합니다.
-                    3. OAuth 콜백에서 state가 기존 요청과 일치하는지 확인합니다.
-                    4. 탈퇴용 콜백에서는 일반 소셜 로그인 API를 호출하지 않습니다.
-                    5. POST /api/v1/members/me에 authorizationCode와 redirectUri를 전달합니다.
-                    6. 요청에는 기존 Today-it Access Token도 반드시 포함합니다.
-                    7. HTTP 204가 반환되면 프론트에 저장된 Today-it 토큰과 회원 상태를 정리합니다.
-                    8. 인증 실패나 연결 해제 실패 시 탈퇴 완료로 표시하지 않습니다.
+                              ### 프론트엔드 추가 주의사항
+                              - OAuth state는 예측하기 어려운 값으로 생성하고 탈퇴 요청과 연결해 보관합니다.
+                              - 콜백에서 state 검증에 성공하면 사용한 state를 제거하여 재사용하지 않습니다.
+                              - OAuth 인가 코드는 일회용이므로 일반 로그인 API와 탈퇴 API에 중복 전달하지 않습니다.
+                              - OAuth 인가 코드를 사용한 뒤 요청이 실패하면 새 OAuth 인가 요청부터 다시 시작합니다.
+                              - HTTP 204는 응답 본문이 없으므로 JSON 파싱을 시도하지 않습니다.
+                              - 응답이 204가 아니면 프론트에서 임의로 회원 탈퇴 완료 상태로 변경하지 않습니다.
+                              - 다만 연결 해제 결과가 불확실한 서버 오류에서는 무조건 재시도하지 말고 사용자에게 재인증 또는 고객지원 안내를 제공해야 합니다.
 
-                    ### 프론트엔드 추가 주의사항
-                    - OAuth state는 예측하기 어려운 값으로 생성하고 탈퇴 요청과 연결해 보관합니다.
-                    - 콜백에서 state 검증에 성공하면 사용한 state를 제거하여 재사용하지 않습니다.
-                    - OAuth 인가 코드는 일회용이므로 일반 로그인 API와 탈퇴 API에 중복 전달하지 않습니다.
-                    - OAuth 인가 코드를 사용한 뒤 요청이 실패하면 새 OAuth 인가 요청부터 다시 시작합니다.
-                    - HTTP 204는 응답 본문이 없으므로 JSON 파싱을 시도하지 않습니다.
-                    - 응답이 204가 아니면 프론트에서 임의로 회원 탈퇴 완료 상태로 변경하지 않습니다.
-                    - 다만 연결 해제 결과가 불확실한 서버 오류에서는 무조건 재시도하지 말고 사용자에게 재인증 또는 고객지원 안내를 제공해야 합니다.
+                              ### 성공 처리
+                              - LOCAL 회원은 비밀번호 검증 후 탈퇴합니다.
+                              - 소셜 회원은 계정 일치 확인 및 연결 해제 후 탈퇴합니다.
+                              - 회원 계정을 비활성화하고 탈퇴 시각을 기록합니다.
+                              - 이메일, 비밀번호 해시, 소셜 계정 식별자 및 선호정보를 제거합니다.
+                              - 기존 닉네임을 제거합니다.
+                              - 회원 프로필 이미지 참조를 기본 이미지로 초기화합니다.
+                              - 회원 탈퇴 완료 후 등록된 프로필 이미지 원본과 파일 메타데이터를 삭제합니다.
+                              - 외부 파일 삭제에 실패하면 기존 파일 정보를 기준으로 재시도합니다.
+                              - 회원에게 부여된 서비스 이용 권한을 제거합니다.
+                              - LOCAL 회원의 비밀번호 재설정 인증정보와 로그인 실패 기록을 제거합니다.
+                              - 기존 회원가입 인증번호 및 발급된 이메일·소셜 가입 토큰을 무효화합니다.
+                              - 동일 계정으로 재가입하려면 새로운 인증 절차를 진행해야 합니다.
+                              - 이메일 발송 제한은 기존 만료 정책을 유지합니다.
+                              - 모든 기기의 로그인 세션을 종료하며 기존 Access Token과 Refresh Token은 사용할 수 없습니다.
+                              - 공개 상태의 확정 코스는 유지합니다.
+                              - 기존 코스와 반응 데이터의 참조 관계는 유지합니다.
+                              - 코스 공개 범위 및 소유권은 변경하지 않습니다.
+                              - 탈퇴 회원의 코스 상세 조회 시 작성자 표시명은 ToDayIt으로 반환합니다.
+                              - 탈퇴 회원의 코스 작성자 프로필 이미지 URL은 null로 반환합니다.
+                              - 유지되는 코스에 등록된 유효한 좋아요와 스크랩 반응은 유지합니다.
+                              - 다른 회원이 복사한 코스는 원본과 독립적으로 유지합니다.
+                              - 유지 데이터의 참조 관계를 위해 탈퇴 회원의 내부 식별자는 보존합니다.
+                              - 성공 시 HTTP 204를 반환하며 응답 본문은 없습니다.
+                              - 탈퇴 전에 갱신된 로그인 세션도 함께 종료합니다.
 
-                    ### 성공 처리
-                    - LOCAL 회원은 비밀번호 검증 후 탈퇴합니다.
-                    - 소셜 회원은 계정 일치 확인 및 연결 해제 후 탈퇴합니다.
-                    - 회원의 is_active를 false로 변경하고 탈퇴 시각을 기록합니다.
-                    - 이메일, 비밀번호 해시, 소셜 계정 식별자 및 선호정보를 제거합니다.
-                    - 기존 닉네임은 내부 대체값으로 변경합니다.
-                    - 회원 프로필 이미지 참조를 기본 이미지로 초기화합니다.
-                    - 회원 탈퇴 완료 후 등록된 프로필 이미지 원본과 파일 메타데이터를 삭제합니다.
-                    - 외부 파일 삭제에 실패하면 기존 파일 정보를 기준으로 재시도합니다.
-                    - 회원에게 부여된 서비스 이용 권한을 제거합니다.
-                    - LOCAL 회원의 비밀번호 재설정 인증정보와 로그인 실패 기록을 제거합니다.
-                    - 기존 회원가입 인증번호 및 발급된 이메일·소셜 가입 토큰을 무효화합니다.
-                    - 동일 계정으로 재가입하려면 새로운 인증 절차를 진행해야 합니다.
-                    - 이메일 발송 제한은 기존 만료 정책을 유지합니다.
-                    - 기존 Access Token도 Redis 세션 검증에 실패하므로 사용할 수 없습니다.
-                    - 공개 상태의 확정 코스는 유지합니다.
-                    - 기존 코스와 반응 데이터의 참조 관계는 유지합니다.
-                    - 코스 공개 범위 및 소유권은 변경하지 않습니다.
-                    - 탈퇴 회원의 코스 상세 조회 시 작성자 표시명은 ToDayIt으로 반환합니다.
-                    - 탈퇴 회원의 코스 작성자 프로필 이미지 URL은 null로 반환합니다.
-                    - 유지되는 코스에 등록된 유효한 좋아요와 스크랩 반응은 유지합니다.
-                    - 다른 회원이 복사한 코스는 원본과 독립적으로 유지합니다.
-                    - 유지 데이터의 참조 관계를 위해 탈퇴 회원의 내부 식별자는 보존합니다.
-                    - 성공 시 HTTP 204를 반환하며 응답 본문은 없습니다.
-                    - 성공 응답에서 새로운 Access Token이나 Refresh Token을 반환하지 않습니다.
-                    - 회원 탈퇴와 로그인 및 토큰 갱신이 동시에 진행되는 경우 회원 행 잠금을 통해 처리 순서를 제어합니다.
-                    - 탈퇴 전에 갱신된 로그인 세션도 탈퇴 처리 과정에서 모두 제거합니다.
-                    - 이미 완료된 회원 탈퇴 요청을 중복 처리하지 않습니다.
-
-                    ### 실패 및 주의사항
-                    - 다른 소셜 계정으로 인증하면 연결 해제와 자체 탈퇴를 모두 수행하지 않습니다.
-                    - 소셜 연결 해제 실패 시 자체 회원 탈퇴를 진행하지 않습니다.
-                    - 소셜 연결 해제 성공 후 자체 회원 탈퇴가 실패하면 외부 연결은 자동 복구되지 않습니다.
-                    - 해당 부분 실패는 서버 로그를 통해 확인하고 운영상 재처리해야 합니다.
-                    - 탈퇴 완료 후 기존 Access Token으로 다시 호출하면 인증 오류가 발생합니다.
-                    """,
+                              ### 실패 및 주의사항
+                              - 다른 소셜 계정으로 인증하면 연결 해제와 자체 탈퇴를 모두 수행하지 않습니다.
+                              - 소셜 연결 해제 실패 시 자체 회원 탈퇴를 진행하지 않습니다.
+                              - 소셜 연결 해제 성공 후 자체 회원 탈퇴가 실패하면 외부 연결은 자동 복구되지 않습니다.
+                              - 해당 부분 실패는 서버 로그를 통해 확인하고 운영상 재처리해야 합니다.
+                              - 탈퇴 완료 후 기존 Access Token으로 다시 호출하면 인증 오류가 발생하며 중복 탈퇴는 처리하지 않습니다.
+                              """,
       security = @SecurityRequirement(name = OpenApiConfig.BEARER_AUTH),
       requestBody =
           @RequestBody(
@@ -905,31 +898,31 @@ public interface MemberApiDocs {
                             name = "LOCAL 회원 탈퇴",
                             value =
                                 """
-                                                    {
-                                                      "password": "CurrentPassword123!"
-                                                    }
-                                                    """),
+                                                                        {
+                                                                          "password": "CurrentPassword123!"
+                                                                        }
+                                                                        """),
                         @ExampleObject(
                             name = "KAKAO 회원 탈퇴",
                             value =
                                 """
-                                                    {
-                                                      "authorizationCode": "kakao-authorization-code",
-                                                      "redirectUri": "http://localhost:3000/oauth/kakao/callback"
-                                                    }
-                                                    """),
+                                                                        {
+                                                                          "authorizationCode": "kakao-authorization-code",
+                                                                          "redirectUri": "http://localhost:3000/oauth/kakao/callback"
+                                                                        }
+                                                                        """),
                         @ExampleObject(
                             name = "GOOGLE 회원 탈퇴",
                             value =
                                 """
-                                                    {
-                                                      "authorizationCode": "google-authorization-code",
-                                                      "redirectUri": "http://localhost:3000/oauth/google/callback"
-                                                    }
-                                                    """)
+                                                                        {
+                                                                          "authorizationCode": "google-authorization-code",
+                                                                          "redirectUri": "http://localhost:3000/oauth/google/callback"
+                                                                        }
+                                                                        """)
                       })))
   @ApiResponses({
-    @ApiResponse(responseCode = "204", description = "회원 탈퇴 성공. 응답 본문 없음"),
+    @ApiResponse(responseCode = "204", description = "회원 탈퇴 성공 (응답 본문 없음)", content = @Content),
     @ApiResponse(
         responseCode = "400",
         description = "탈퇴 인증 정보 누락 또는 요청 형식 오류",
@@ -941,53 +934,39 @@ public interface MemberApiDocs {
                   @ExampleObject(
                       name = "인증 정보 누락",
                       value =
-                          """
-                                                    {
-                                                      "success": false,
-                                                      "code": "INVALID_REQUEST",
-                                                      "message": "탈퇴 인증 정보는 필수입니다."
-                                                    }
-                                                    """),
+                          "{\"success\":false,\"code\":\"INVALID_REQUEST\",\"message\":\"탈퇴 인증 정보는 필수입니다.\"}"),
                   @ExampleObject(
                       name = "인증 정보 중복",
                       value =
-                          """
-                                                    {
-                                                      "success": false,
-                                                      "code": "INVALID_REQUEST",
-                                                      "message": "비밀번호와 소셜 인증 정보를 함께 전달할 수 없습니다."
-                                                    }
-                                                    """),
+                          "{\"success\":false,\"code\":\"INVALID_REQUEST\",\"message\":\"비밀번호와 소셜 인증 정보를 함께 전달할 수 없습니다.\"}"),
                   @ExampleObject(
-                      name = "LOCAL 비밀번호 누락",
+                      name = "LOCAL 비밀번호 공백",
                       value =
-                          """
-                                                    {
-                                                      "success": false,
-                                                      "code": "INVALID_REQUEST",
-                                                      "message": "현재 비밀번호는 필수입니다."
-                                                    }
-                                                    """),
+                          "{\"success\":false,\"code\":\"INVALID_REQUEST\",\"message\":\"현재 비밀번호는 필수입니다.\"}"),
                   @ExampleObject(
                       name = "소셜 인가 코드 누락",
                       value =
-                          """
-                                                    {
-                                                      "success": false,
-                                                      "code": "INVALID_REQUEST",
-                                                      "message": "인가 코드는 필수입니다."
-                                                    }
-                                                    """),
+                          "{\"success\":false,\"code\":\"INVALID_REQUEST\",\"message\":\"인가 코드는 필수입니다.\"}"),
                   @ExampleObject(
                       name = "Redirect URI 누락",
                       value =
-                          """
-                                                    {
-                                                      "success": false,
-                                                      "code": "INVALID_REQUEST",
-                                                      "message": "Redirect URI는 필수입니다."
-                                                    }
-                                                    """)
+                          "{\"success\":false,\"code\":\"INVALID_REQUEST\",\"message\":\"Redirect URI는 필수입니다.\"}"),
+                  @ExampleObject(
+                      name = "LOCAL 회원에게 소셜 인증 정보 전달",
+                      value =
+                          "{\"success\":false,\"code\":\"INVALID_REQUEST\",\"message\":\"LOCAL 회원은 현재 비밀번호를 입력해 주세요.\"}"),
+                  @ExampleObject(
+                      name = "소셜 회원에게 비밀번호 전달",
+                      value =
+                          "{\"success\":false,\"code\":\"INVALID_REQUEST\",\"message\":\"소셜 회원은 인가 코드와 Redirect URI를 전달해 주세요.\"}"),
+                  @ExampleObject(
+                      name = "비밀번호 최대 바이트 초과",
+                      value =
+                          "{\"success\":false,\"code\":\"INVALID_REQUEST\",\"message\":\"비밀번호는 UTF-8 기준 72바이트 이하로 입력해 주세요.\"}"),
+                  @ExampleObject(
+                      name = "요청 본문 누락 또는 JSON 형식 오류",
+                      value =
+                          "{\"success\":false,\"code\":\"INVALID_REQUEST\",\"message\":\"요청값이 올바르지 않습니다.\"}")
                 })),
     @ApiResponse(
         responseCode = "401",
@@ -1000,107 +979,27 @@ public interface MemberApiDocs {
                   @ExampleObject(
                       name = "인증 필요",
                       value =
-                          """
-                                                    {
-                                                      "success": false,
-                                                      "code": "AUTHENTICATION_REQUIRED",
-                                                      "message": "인증이 필요합니다."
-                                                    }
-                                                    """),
+                          "{\"success\":false,\"code\":\"AUTHENTICATION_REQUIRED\",\"message\":\"인증이 필요합니다.\"}"),
                   @ExampleObject(
                       name = "LOCAL 비밀번호 오류",
                       value =
-                          """
-                                                    {
-                                                      "success": false,
-                                                      "code": "LOGIN_FAILED",
-                                                      "message": "이메일 또는 비밀번호가 올바르지 않습니다.",
-                                                      "failureCount": 1,
-                                                      "maxFailureCount": 5
-                                                    }
-                                                    """),
+                          "{\"success\":false,\"code\":\"LOGIN_FAILED\",\"message\":\"이메일 또는 비밀번호가 올바르지 않습니다.\",\"failureCount\":1,\"maxFailureCount\":5}"),
                   @ExampleObject(
                       name = "LOCAL 로그인 잠금",
                       value =
-                          """
-                                                    {
-                                                      "success": false,
-                                                      "code": "LOGIN_LOCKED",
-                                                      "message": "로그인 시도 횟수를 초과했습니다. 비밀번호를 변경해주세요.",
-                                                      "failureCount": 5,
-                                                      "maxFailureCount": 5
-                                                    }
-                                                    """),
+                          "{\"success\":false,\"code\":\"LOGIN_LOCKED\",\"message\":\"로그인 시도 횟수를 초과했습니다. 비밀번호를 변경해주세요.\",\"failureCount\":5,\"maxFailureCount\":5}"),
                   @ExampleObject(
                       name = "Kakao 인증 실패",
                       value =
-                          """
-                                                    {
-                                                      "success": false,
-                                                      "code": "KAKAO_AUTHENTICATION_FAILED",
-                                                      "message": "Kakao 인증에 실패했습니다."
-                                                    }
-                                                    """),
+                          "{\"success\":false,\"code\":\"KAKAO_AUTHENTICATION_FAILED\",\"message\":\"Kakao 인증에 실패했습니다.\"}"),
                   @ExampleObject(
                       name = "Google 인증 실패",
                       value =
-                          """
-                                                    {
-                                                      "success": false,
-                                                      "code": "GOOGLE_AUTHENTICATION_FAILED",
-                                                      "message": "Google 인증에 실패했습니다."
-                                                    }
-                                                    """),
+                          "{\"success\":false,\"code\":\"GOOGLE_AUTHENTICATION_FAILED\",\"message\":\"Google 인증에 실패했습니다.\"}"),
                   @ExampleObject(
-                      name = "다른 소셜 계정 인증",
+                      name = "다른 계정 인증",
                       value =
-                          """
-                                                    {
-                                                      "success": false,
-                                                      "code": "WITHDRAWAL_ACCOUNT_MISMATCH",
-                                                      "message": "현재 로그인한 회원과 재인증한 계정이 일치하지 않습니다."
-                                                    }
-                                                    """),
-                  @ExampleObject(
-                      name = "LOCAL 회원에게 소셜 인증 정보 전달",
-                      value =
-                          """
-                                        {
-                                          "success": false,
-                                          "code": "INVALID_REQUEST",
-                                          "message": "LOCAL 회원은 현재 비밀번호를 입력해 주세요."
-                                        }
-                                        """),
-                  @ExampleObject(
-                      name = "소셜 회원에게 비밀번호 전달",
-                      value =
-                          """
-                                        {
-                                          "success": false,
-                                          "code": "INVALID_REQUEST",
-                                          "message": "소셜 회원은 인가 코드와 Redirect URI를 전달해 주세요."
-                                        }
-                                        """),
-                  @ExampleObject(
-                      name = "비밀번호 최대 바이트 초과",
-                      value =
-                          """
-                                        {
-                                          "success": false,
-                                          "code": "INVALID_REQUEST",
-                                          "message": "비밀번호는 UTF-8 기준 72바이트 이하로 입력해 주세요."
-                                        }
-                                        """),
-                  @ExampleObject(
-                      name = "요청 본문 누락 또는 JSON 형식 오류",
-                      value =
-                          """
-                                        {
-                                          "success": false,
-                                          "code": "INVALID_REQUEST",
-                                          "message": "요청값이 올바르지 않습니다."
-                                        }
-                                        """)
+                          "{\"success\":false,\"code\":\"WITHDRAWAL_ACCOUNT_MISMATCH\",\"message\":\"현재 로그인한 회원과 재인증한 계정이 일치하지 않습니다.\"}")
                 })),
     @ApiResponse(
         responseCode = "404",
@@ -1112,13 +1011,7 @@ public interface MemberApiDocs {
                 examples =
                     @ExampleObject(
                         value =
-                            """
-                                            {
-                                              "success": false,
-                                              "code": "MEMBER_NOT_FOUND",
-                                              "message": "회원을 찾을 수 없습니다."
-                                            }
-                                            """))),
+                            "{\"success\":false,\"code\":\"MEMBER_NOT_FOUND\",\"message\":\"회원을 찾을 수 없습니다.\"}"))),
     @ApiResponse(
         responseCode = "500",
         description = "소셜 인증 서버 장애 또는 소셜 연결 해제 실패",
@@ -1130,44 +1023,21 @@ public interface MemberApiDocs {
                   @ExampleObject(
                       name = "Kakao 인증 서버 오류",
                       value =
-                          """
-                                                    {
-                                                      "success": false,
-                                                      "code": "KAKAO_AUTH_SERVER_ERROR",
-                                                      "message": "Kakao 인증 서버에 연결할 수 없습니다."
-                                                    }
-                                                    """),
+                          "{\"success\":false,\"code\":\"KAKAO_AUTH_SERVER_ERROR\",\"message\":\"Kakao 인증 서버에 연결할 수 없습니다.\"}"),
                   @ExampleObject(
                       name = "Google 인증 서버 오류",
                       value =
-                          """
-                                                    {
-                                                      "success": false,
-                                                      "code": "GOOGLE_AUTH_SERVER_ERROR",
-                                                      "message": "Google 인증 서버에 연결할 수 없습니다."
-                                                    }
-                                                    """),
+                          "{\"success\":false,\"code\":\"GOOGLE_AUTH_SERVER_ERROR\",\"message\":\"Google 인증 서버에 연결할 수 없습니다.\"}"),
                   @ExampleObject(
                       name = "Kakao 연결 해제 실패",
                       value =
-                          """
-                                                    {
-                                                      "success": false,
-                                                      "code": "KAKAO_UNLINK_FAILED",
-                                                      "message": "카카오 계정 연결 해제에 실패했습니다. 잠시 후 다시 시도해 주세요."
-                                                    }
-                                                    """),
+                          "{\"success\":false,\"code\":\"KAKAO_UNLINK_FAILED\",\"message\":\"카카오 계정 연결 해제에 실패했습니다. 잠시 후 다시 시도해 주세요.\"}"),
                   @ExampleObject(
                       name = "Google 권한 철회 실패",
                       value =
-                          """
-                                                    {
-                                                      "success": false,
-                                                      "code": "GOOGLE_REVOKE_FAILED",
-                                                      "message": "구글 계정 연결 해제에 실패했습니다. 잠시 후 다시 시도해 주세요."
-                                                    }
-                                                    """)
+                          "{\"success\":false,\"code\":\"GOOGLE_REVOKE_FAILED\",\"message\":\"구글 계정 연결 해제에 실패했습니다. 잠시 후 다시 시도해 주세요.\"}")
                 }))
   })
-  ResponseEntity<Void> withdraw(MemberWithdrawalRequest request, Authentication authentication);
+  ResponseEntity<Void> withdraw(
+      MemberWithdrawalRequest request, @Parameter(hidden = true) Authentication authentication);
 }

@@ -4,7 +4,6 @@ import com.todayit.common.auth.jwt.JwtTokenProvider;
 import com.todayit.common.auth.token.RefreshTokenResult;
 import com.todayit.common.auth.token.RefreshTokenService;
 import com.todayit.common.exception.BusinessException;
-import com.todayit.member.entity.Member;
 import com.todayit.member.exception.MemberErrorCode;
 import com.todayit.member.repository.MemberRepository;
 import com.todayit.member.service.model.TokenRefreshResult;
@@ -56,12 +55,12 @@ public class TokenRefreshService {
             .findMemberId(refreshToken)
             .orElseThrow(() -> new BusinessException(MemberErrorCode.REFRESH_TOKEN_INVALID));
 
-    // 회원 탈퇴와 동시에 진행되지 않도록 회원 행을 잠급니다.
-    Member member =
-        memberRepository
-            .findByIdForUpdate(memberId)
-            .filter(Member::isActive)
-            .orElseThrow(() -> new BusinessException(MemberErrorCode.REFRESH_TOKEN_INVALID));
+    // 회원 탈퇴와 동일한 회원 행을 잠그고 최신 활성 상태를 확인합니다.
+    boolean active = memberRepository.findActiveStatusForUpdate(memberId).orElse(false);
+
+    if (!active) {
+      throw new BusinessException(MemberErrorCode.REFRESH_TOKEN_INVALID);
+    }
 
     // 회원에게 부여된 권한 목록 조회
     List<String> roles = memberRepository.findRoleNamesByMemberId(memberId);

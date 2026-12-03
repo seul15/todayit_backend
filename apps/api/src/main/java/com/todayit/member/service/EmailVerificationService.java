@@ -55,7 +55,7 @@ public class EmailVerificationService {
    */
   private static final RedisScript<Long> SEND_LIMIT_SCRIPT =
       RedisScript.of(
-"""
+          """
                   -- 30분 발송 제한을 가장 먼저 확인
                   if redis.call('EXISTS', KEYS[2]) == 1 then
                     return -1
@@ -80,8 +80,8 @@ public class EmailVerificationService {
                     redis.call('SET', KEYS[2], '1', 'PX', tonumber(ARGV[3]))
                   end
 
--- 재발송 제한은 발급 요청 식별자와 분리하여 관리
-redis.call('SET', KEYS[3], '1', 'PX', tonumber(ARGV[4]))
+                  -- 재발송 제한은 발급 요청 식별자와 분리하여 관리
+                  redis.call('SET', KEYS[3], '1', 'PX', tonumber(ARGV[4]))
 
                   return count
                   """,
@@ -180,20 +180,20 @@ redis.call('SET', KEYS[3], '1', 'PX', tonumber(ARGV[4]))
 
                   -- 올바른 인증번호는 한 번만 소비
                   if currentCode == ARGV[3] .. ARGV[1] then
-                      -- 비밀번호 재설정은 인증번호 검증과 토큰 발급을 함께 처리
-                      if #KEYS == 6 then
-                          local previous = redis.call('GET', KEYS[5])
+                    -- 비밀번호 재설정은 인증번호 검증과 토큰 발급을 함께 처리
+                    if #KEYS == 6 then
+                      local previous = redis.call('GET', KEYS[5])
 
-                          if previous then
-                              redis.call('DEL', ARGV[4] .. previous)
-                          end
-
-                          redis.call('SET', KEYS[6], ARGV[5], 'PX', ARGV[6])
-                          redis.call('SET', KEYS[5], ARGV[7], 'PX', ARGV[6])
+                      if previous then
+                        redis.call('DEL', ARGV[4] .. previous)
                       end
 
-                      redis.call('DEL', KEYS[1], KEYS[2], KEYS[3], KEYS[4])
-                      return -1
+                      redis.call('SET', KEYS[6], ARGV[5], 'PX', ARGV[6])
+                      redis.call('SET', KEYS[5], ARGV[7], 'PX', ARGV[6])
+                    end
+
+                    redis.call('DEL', KEYS[1], KEYS[2], KEYS[3], KEYS[4])
+                    return -1
                   end
 
                   local remainingTtl = redis.call('PTTL', KEYS[1])
@@ -322,6 +322,7 @@ redis.call('SET', KEYS[3], '1', 'PX', tonumber(ARGV[4]))
    * @throws IllegalArgumentException 회원 식별자 없이 비밀번호 재설정을 요청한 경우
    * @throws EmailVerificationResendTooSoonException 발급 중이거나 재발송 대기 중인 경우
    * @throws BusinessException 발송 제한 초과, 이메일 발송 또는 인증번호 활성화 실패
+   * @throws IllegalStateException Redis에서 인증번호 발급 상태를 확인할 수 없는 경우
    */
   public String issueCode(String email, EmailVerificationPurpose purpose) {
     return issueCode(email, purpose, null);
@@ -341,6 +342,7 @@ redis.call('SET', KEYS[3], '1', 'PX', tonumber(ARGV[4]))
    * @throws IllegalArgumentException 비밀번호 재설정 대상 회원 식별자가 없는 경우
    * @throws EmailVerificationResendTooSoonException 발급 중이거나 재발송 대기 중인 경우
    * @throws BusinessException 발송 제한 초과, 이메일 발송 또는 인증번호 활성화 실패
+   * @throws IllegalStateException Redis에서 인증번호 발급 상태를 확인할 수 없는 경우
    */
   public String issueCode(String email, EmailVerificationPurpose purpose, String memberId) {
 
@@ -349,7 +351,7 @@ redis.call('SET', KEYS[3], '1', 'PX', tonumber(ARGV[4]))
     String codePrefix =
         purpose == EmailVerificationPurpose.SIGNUP
             ? signupProofService.acquire(MemberProvider.LOCAL, normalizedEmail) + ":"
-            : createVerificationCodePrefix(purpose, memberId);
+            : createPasswordResetCodePrefix(memberId);
 
     // 동일 이메일·목적의 중복 발급 방지
     String requestId = reservePendingIssuance(keySuffix);
@@ -364,7 +366,7 @@ redis.call('SET', KEYS[3], '1', 'PX', tonumber(ARGV[4]))
       // 이메일에는 기존과 동일한 6자리 번호만 전달합니다.
       sendVerificationEmail(normalizedEmail, verificationCode, keySuffix, requestId);
 
-      // 재설정 인증번호는 발급 당시 회원 식별자와 함께 저장합니다.
+      // 회원가입 인증 세대 또는 재설정 대상 회원 식별자를 인증번호와 함께 저장합니다.
       activateSentCode(keySuffix, codePrefix + verificationCode, requestId);
 
       return verificationCode;
@@ -382,6 +384,11 @@ redis.call('SET', KEYS[3], '1', 'PX', tonumber(ARGV[4]))
    * @param verificationCode 사용자가 입력한 인증번호
    * @return 인증 완료 또는 자동 재발급 결과
    * @throws IllegalArgumentException 회원 식별자 없이 비밀번호 재설정 인증을 요청한 경우
+   * @throws EmailVerificationCodeExpiredException 인증번호가 없거나 만료된 경우
+   * @throws InvalidEmailVerificationCodeException 인증번호가 틀린 경우
+   * @throws EmailVerificationResendTooSoonException 자동 재발급 요청이 중복된 경우
+   * @throws BusinessException 발송 제한 초과, 이메일 발송 또는 인증번호 활성화 실패
+   * @throws IllegalStateException Redis 인증번호 검증 결과를 확인할 수 없는 경우
    */
   public EmailVerificationConfirmResult confirmCode(
       String email, EmailVerificationPurpose purpose, String verificationCode) {
@@ -406,6 +413,8 @@ redis.call('SET', KEYS[3], '1', 'PX', tonumber(ARGV[4]))
    * @throws IllegalArgumentException 비밀번호 재설정 대상 회원 식별자가 없는 경우
    * @throws EmailVerificationCodeExpiredException 인증번호가 없거나 만료되었거나 인증 대상이 다른 경우
    * @throws InvalidEmailVerificationCodeException 인증번호가 틀린 경우
+   * @throws EmailVerificationResendTooSoonException 자동 재발급 요청이 중복된 경우
+   * @throws BusinessException 발송 제한 초과, 이메일 발송 또는 인증번호 활성화 실패
    * @throws IllegalStateException Redis 인증번호 검증 결과를 확인할 수 없는 경우
    */
   public EmailVerificationConfirmResult confirmCode(
@@ -425,7 +434,7 @@ redis.call('SET', KEYS[3], '1', 'PX', tonumber(ARGV[4]))
       codePrefix = generation + ":";
 
     } else {
-      codePrefix = createVerificationCodePrefix(purpose, memberId);
+      codePrefix = createPasswordResetCodePrefix(memberId);
     }
 
     String codeKey = CODE_KEY_PREFIX + keySuffix;
@@ -678,27 +687,20 @@ redis.call('SET', KEYS[3], '1', 'PX', tonumber(ARGV[4]))
   }
 
   private String createKeySuffix(String email, EmailVerificationPurpose purpose) {
-    // 이메일 대소문자가 달라도 동일한 Redis Key 사용
+    // 이메일을 정규화하여 동일한 인증 대상에 같은 Redis Key를 사용합니다.
     return purpose.name() + ":" + EmailNormalizer.normalize(email);
   }
 
   /**
-   * 인증번호 저장값에 사용할 회원 식별자 접두사를 생성합니다.
+   * 비밀번호 재설정 인증번호에 연결할 회원 식별자 접두사를 생성합니다.
    *
-   * <p>비밀번호 재설정은 발급 당시 회원 식별자를 연결하여 탈퇴 전 인증정보가 재가입한 회원에게 사용되지 않도록 합니다. 회원가입 인증 세대는
-   * SignupProofService에서 별도로 관리합니다.
+   * <p>탈퇴 전 발급된 인증번호가 재가입한 회원에게 사용되지 않도록 합니다.
    *
-   * @param purpose 인증 목적
    * @param memberId 비밀번호 재설정 대상 회원 식별자
-   * @return 회원 식별자 접두사, 회원가입은 빈 문자열
-   * @throws IllegalArgumentException 비밀번호 재설정 대상 회원 식별자가 없는 경우
+   * @return 회원 식별자 접두사
+   * @throws IllegalArgumentException 회원 식별자가 없는 경우
    */
-  private String createVerificationCodePrefix(EmailVerificationPurpose purpose, String memberId) {
-
-    if (purpose != EmailVerificationPurpose.PASSWORD_RESET) {
-      return "";
-    }
-
+  private String createPasswordResetCodePrefix(String memberId) {
     if (memberId == null || memberId.isBlank()) {
       throw new IllegalArgumentException("비밀번호 재설정 대상 회원 식별자가 필요합니다.");
     }
