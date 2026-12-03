@@ -42,6 +42,10 @@ public record MemberProfileCommand(
     }
 
     if (preferredThemes != null) {
+      if (preferredThemes.size() > 2) {
+        throw new InvalidRequestException("선호 테마는 최대 2개까지 선택할 수 있습니다.");
+      }
+
       if (preferredThemes.stream()
           .anyMatch(
               theme ->

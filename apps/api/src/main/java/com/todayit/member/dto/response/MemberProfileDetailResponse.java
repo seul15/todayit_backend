@@ -43,7 +43,8 @@ public record MemberProfileDetailResponse(
             requiredMode = Schema.RequiredMode.REQUIRED)
         List<PreferredRegionCode> preferredRegions,
     @Schema(
-            description = "선호 테마 이름 목록입니다. 코스 콘셉트와 동일한 이름을 사용하며, 설정하지 않았으면 빈 배열을 반환합니다.",
+            description =
+                "선호 테마 이름 목록입니다. 코스 콘셉트와 동일한 이름을 사용하며, " + "설정하지 않았으면 빈 배열을 반환하고 최대 2개까지 포함합니다.",
             example = "[\"조용함\",\"로맨틱\"]",
             requiredMode = Schema.RequiredMode.REQUIRED)
         List<String> preferredThemes,

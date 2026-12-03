@@ -19,7 +19,7 @@ public record LoginRequest(
             requiredMode = Schema.RequiredMode.REQUIRED)
         String email,
     @Schema(
-            description = "로그인 비밀번호입니다. 필수 입력값입니다.",
+            description = "로그인 비밀번호입니다. 필수 입력값이며 UTF-8 기준 최대 72바이트입니다.",
             example = "ExamplePassword123!",
             format = "password",
             accessMode = Schema.AccessMode.WRITE_ONLY,
@@ -36,9 +36,9 @@ public record LoginRequest(
   }
 
   /**
-   * 로그인에 필요한 필수 입력을 확인합니다.
+   * 로그인에 필요한 필수 입력값과 비밀번호 바이트 길이를 확인합니다.
    *
-   * @throws InvalidRequestException 이메일 또는 비밀번호가 없거나 공백일 때
+   * @throws InvalidRequestException 이메일 또는 비밀번호가 없거나 공백이거나, 비밀번호가 UTF-8 기준 72바이트를 초과하는 경우
    */
   public void validate() {
     if (email == null || email.isBlank()) {

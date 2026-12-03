@@ -28,6 +28,7 @@ import com.todayit.member.exception.LoginFailedException;
 import com.todayit.member.exception.MemberErrorCode;
 import com.todayit.member.repository.MemberRepository;
 import com.todayit.member.service.command.LoginCommand;
+import com.todayit.member.service.command.MemberWithdrawalCommand;
 import com.todayit.member.service.command.SignupCommand;
 import com.todayit.member.service.model.LoginResult;
 import com.todayit.member.service.model.MemberLoginResult;
@@ -105,6 +106,7 @@ class MemberWithdrawalConcurrencyTest {
   @Autowired private PasswordResetService passwordResetService;
   @Autowired private TokenRefreshService tokenRefreshService;
   @Autowired private KakaoSignupTokenService kakaoSignupTokenService;
+  @Autowired private MemberWithdrawalService memberWithdrawalService;
 
   @MockitoSpyBean private EmailVerificationService emailVerificationService;
   @MockitoBean private ResendEmailClient resendEmailClient;
@@ -863,7 +865,9 @@ class MemberWithdrawalConcurrencyTest {
 
         Future<?> withdrawal =
             executor.submit(
-                () -> memberProfileFacade.withdrawLocal(memberId, "CurrentPassword123!"));
+                () ->
+                    memberWithdrawalService.withdraw(
+                        memberId, new MemberWithdrawalCommand("CurrentPassword123!", null, null)));
 
         // 탈퇴 요청이 회원 행 잠금을 기다리는지 확인합니다.
         awaitBlockedRequest();

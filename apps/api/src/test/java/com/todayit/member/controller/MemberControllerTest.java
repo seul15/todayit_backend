@@ -740,4 +740,34 @@ class MemberControllerTest {
 
     verifyNoInteractions(memberProfileService);
   }
+
+  @Test
+  @DisplayName("선호 테마를 3개 이상 선택하면 400을 반환한다")
+  void rejectsTooManyPreferredThemes() throws Exception {
+    // given
+    UsernamePasswordAuthenticationToken principal =
+        new UsernamePasswordAuthenticationToken("member-1", null);
+
+    // when
+    ResultActions response =
+        mockMvc.perform(
+            patch("/api/v1/members/me")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(
+                    """
+                                    {
+                                      "preferredThemes": ["조용함", "로맨틱", "아늑함"]
+                                    }
+                                    """)
+                .principal(principal));
+
+    // then
+    response
+        .andExpect(status().isBadRequest())
+        .andExpect(jsonPath("$.success").value(false))
+        .andExpect(jsonPath("$.code").value("INVALID_REQUEST"))
+        .andExpect(jsonPath("$.message").value("선호 테마는 최대 2개까지 선택할 수 있습니다."));
+
+    verifyNoInteractions(memberProfileService);
+  }
 }

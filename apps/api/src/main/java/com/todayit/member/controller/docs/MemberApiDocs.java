@@ -320,7 +320,7 @@ public interface MemberApiDocs {
                             - 요청에서 생략하거나 null로 전달한 항목은 기존 값을 유지합니다.
                             - `preferredRegions`: 지정된 30개 지역 중 최대 1개 선택. 배열 안에 지역 코드 객체를 1개 전달합니다.
                             - `preferredRegions: []`: 선호 지역 선택 해제
-                            - `preferredThemes`: 코스 콘셉트와 동일한 테마 이름을 사용하며, 여러 테마를 선택할 수 있습니다. 중복 선택은 허용하지 않습니다.
+                            - `preferredThemes`: 코스 콘셉트와 동일한 테마 이름을 사용하며, 최대 2개까지 선택할 수 있습니다. 중복 선택은 허용하지 않습니다.
                             - `preferredThemes: []`: 모든 선호 테마 선택 해제
                             - `nickname`: 마지막 실제 변경 후 90일이 지나야 다시 변경할 수 있습니다.
                             - 선호 지역 또는 테마를 새로 저장하려면 PREFERENCE 약관 동의가 필요합니다.
@@ -413,7 +413,7 @@ public interface MemberApiDocs {
                                 + "\"updatedAt\":\"2026-11-09T04:00:00\"}}"))),
     @ApiResponse(
         responseCode = "400",
-        description = "입력값 오류, 선호 지역 개수 초과, 닉네임 변경 주기 위반 또는 선호정보 약관 미동의",
+        description = "입력값 오류, 선호 지역·테마 개수 초과, 닉네임 변경 주기 위반 또는 선호정보 약관 미동의",
         content =
             @Content(
                 mediaType = MediaType.APPLICATION_JSON_VALUE,
@@ -429,6 +429,11 @@ public interface MemberApiDocs {
                       value =
                           "{\"success\":false,\"code\":\"INVALID_REQUEST\","
                               + "\"message\":\"선호 지역은 1개만 선택할 수 있습니다.\"}"),
+                  @ExampleObject(
+                      name = "선호 테마 개수 초과",
+                      value =
+                          "{\"success\":false,\"code\":\"INVALID_REQUEST\","
+                              + "\"message\":\"선호 테마는 최대 2개까지 선택할 수 있습니다.\"}"),
                   @ExampleObject(
                       name = "닉네임 변경 주기 위반",
                       value =
@@ -524,7 +529,7 @@ public interface MemberApiDocs {
                     - 이메일은 본인 조회에서만 반환하며, 소셜 회원의 이메일은 `null`입니다.
                     - 등록한 프로필 이미지가 없으면 `profileImage`는 `null`을 반환합니다.
                     - 선호 지역과 선호 테마가 설정되지 않았으면 각각 빈 배열(`[]`)을 반환합니다.
-                    - 선호 테마는 코스 콘셉트와 동일한 테마 이름으로 반환합니다.
+                    - 선호 테마는 코스 콘셉트와 동일한 테마 이름으로 최대 2개까지 반환합니다.
                     - 선호 테마는 회원이 선택한 순서대로 반환합니다.
                     """,
       security = @SecurityRequirement(name = OpenApiConfig.BEARER_AUTH))

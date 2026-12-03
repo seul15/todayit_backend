@@ -6,6 +6,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
@@ -578,7 +579,7 @@ class MemberProfileServiceTest {
     when(memberAgreementRepository.existsAgreedActiveAgreement(memberId, "PREFERENCE"))
         .thenReturn(true);
 
-    org.mockito.Mockito.doThrow(new InvalidRequestException("지원하지 않는 코스 콘셉트입니다."))
+    doThrow(new InvalidRequestException("지원하지 않는 코스 콘셉트입니다."))
         .when(courseQueryService)
         .validateThemes(themes);
 

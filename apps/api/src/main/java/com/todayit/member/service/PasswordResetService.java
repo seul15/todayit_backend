@@ -9,6 +9,7 @@ import com.todayit.member.entity.Member;
 import com.todayit.member.entity.MemberProvider;
 import com.todayit.member.exception.EmailVerificationCodeExpiredException;
 import com.todayit.member.exception.EmailVerificationResendTooSoonException;
+import com.todayit.member.exception.InvalidEmailVerificationCodeException;
 import com.todayit.member.exception.InvalidEmailVerificationTokenException;
 import com.todayit.member.repository.MemberRepository;
 import com.todayit.member.repository.PasswordBlocklistRepository;
@@ -64,8 +65,9 @@ public class PasswordResetService {
    * <p>외부 이메일 발송은 DB 트랜잭션 밖에서 수행합니다.
    *
    * @param email 인증번호 발송을 요청한 이메일
-   * @throws EmailVerificationResendTooSoonException 재발송 대기 시간이 지나지 않은 경우
-   * @throws BusinessException 발송 횟수를 초과하거나 이메일 발송에 실패한 경우
+   * @throws EmailVerificationResendTooSoonException 발급 중이거나 재발송 대기 시간이 지나지 않은 경우
+   * @throws BusinessException 발송 제한 초과, 이메일 발송 또는 인증번호 활성화 실패
+   * @throws IllegalStateException Redis에서 인증번호 발급 상태를 확인할 수 없는 경우
    */
   public void requestVerificationCode(String email) {
     String normalizedEmail = EmailNormalizer.normalize(email);
@@ -91,7 +93,11 @@ public class PasswordResetService {
    * @param email 인증 대상 이메일
    * @param verificationCode 사용자가 입력한 인증번호
    * @return 인증 완료 또는 자동 재발급 결과
-   * @throws EmailVerificationCodeExpiredException 재설정 대상 회원이 없거나 인증번호가 유효하지 않은 경우
+   * @throws EmailVerificationCodeExpiredException 재설정 대상 회원이 없거나 인증번호가 만료된 경우
+   * @throws InvalidEmailVerificationCodeException 인증번호가 올바르지 않은 경우
+   * @throws EmailVerificationResendTooSoonException 자동 재발급 요청이 중복된 경우
+   * @throws BusinessException 발송 제한 초과, 이메일 발송 또는 인증번호 활성화 실패
+   * @throws IllegalStateException Redis 인증번호 검증 결과를 확인할 수 없는 경우
    */
   public EmailVerificationConfirmResult confirmVerificationCode(
       String email, String verificationCode) {
