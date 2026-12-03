@@ -93,9 +93,10 @@ public class PasswordResetService {
    * @param email 인증 대상 이메일
    * @param verificationCode 사용자가 입력한 인증번호
    * @return 인증 완료 또는 자동 재발급 결과
-   * @throws EmailVerificationCodeExpiredException 재설정 대상 회원이 없거나 인증번호가 만료된 경우
+   * @throws EmailVerificationCodeExpiredException 재설정 대상 회원이 없거나 인증번호가 만료·교체되었거나 발급 대상 회원이 일치하지 않는
+   *     경우
    * @throws InvalidEmailVerificationCodeException 인증번호가 올바르지 않은 경우
-   * @throws EmailVerificationResendTooSoonException 자동 재발급 요청이 중복된 경우
+   * @throws EmailVerificationResendTooSoonException 다른 인증번호 발급 요청이 진행 중인 경우
    * @throws BusinessException 발송 제한 초과, 이메일 발송 또는 인증번호 활성화 실패
    * @throws IllegalStateException Redis 인증번호 검증 결과를 확인할 수 없는 경우
    */

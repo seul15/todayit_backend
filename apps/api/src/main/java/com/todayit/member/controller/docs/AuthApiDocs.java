@@ -187,6 +187,19 @@ public interface AuthApiDocs {
                                                                             """)
                 })),
     @ApiResponse(
+        responseCode = "404",
+        description = "인증 완료 후 로그인 토큰 발급 전에 회원이 탈퇴하거나 비활성화된 경우",
+        content =
+            @Content(
+                mediaType = MediaType.APPLICATION_JSON_VALUE,
+                schema = @Schema(implementation = ErrorResponse.class),
+                examples =
+                    @ExampleObject(
+                        name = "로그인 토큰 발급 대상 회원 없음",
+                        value =
+                            "{\"success\":false,\"code\":\"MEMBER_NOT_FOUND\","
+                                + "\"message\":\"회원을 찾을 수 없습니다.\"}"))),
+    @ApiResponse(
         responseCode = "500",
         description = "Google 인증 서버 통신 장애",
         content =
@@ -296,6 +309,19 @@ public interface AuthApiDocs {
                                                               "message": "Kakao 인증에 실패했습니다."
                                                             }
                                                             """))),
+    @ApiResponse(
+        responseCode = "404",
+        description = "인증 완료 후 로그인 토큰 발급 전에 회원이 탈퇴하거나 비활성화된 경우",
+        content =
+            @Content(
+                mediaType = MediaType.APPLICATION_JSON_VALUE,
+                schema = @Schema(implementation = ErrorResponse.class),
+                examples =
+                    @ExampleObject(
+                        name = "로그인 토큰 발급 대상 회원 없음",
+                        value =
+                            "{\"success\":false,\"code\":\"MEMBER_NOT_FOUND\","
+                                + "\"message\":\"회원을 찾을 수 없습니다.\"}"))),
     @ApiResponse(
         responseCode = "500",
         description = "Kakao 인증 서버 통신 장애",
@@ -834,7 +860,10 @@ public interface AuthApiDocs {
 
                     ### 인증 실패 및 자동 재발급
                     - 인증번호가 올바르지 않으면 failureCount와 maxFailureCount를 반환합니다.
-                    - 3회 오입력하면 기존 인증번호를 즉시 무효화하고 새 번호를 발송합니다.
+                    - 3회 오입력하면 기존 인증번호를 즉시 무효화하고 자동 재발급을 진행합니다.
+                    - 기존 번호 무효화와 자동 재발급 진행 상태 선점은 원자적으로 처리합니다.
+                    - 다른 인증번호 발급 요청이 진행 중이면 중복 발급하지 않으며 재발송 제한 오류를 반환합니다.
+                    - 검증 중 인증번호가 교체되면 인증번호 만료 오류를 반환합니다.
                     - 자동 재발급 성공 시 failureCount와 maxFailureCount가 모두 3인 인증번호 오류를 반환하므로 새 번호를 입력해야 합니다.
                     - 자동 재발급에는 1분 대기시간을 적용하지 않지만 발송 횟수 제한은 적용합니다.
                     - 자동 재발급 실패 또는 발송 제한 발생 시 기존 번호는 복구하지 않습니다.
@@ -953,7 +982,7 @@ public interface AuthApiDocs {
                       value =
                           "{\"success\":false,\"code\":\"EMAIL_VERIFICATION_CODE_INVALID\",\"message\":\"인증번호가 올바르지 않습니다.\",\"failureCount\":3,\"maxFailureCount\":3}"),
                   @ExampleObject(
-                      name = "인증번호 만료 또는 재설정 대상 회원 불일치",
+                      name = "다른 인증번호 발급 요청 진행 중",
                       value =
                           "{\"success\":false,\"code\":\"EMAIL_VERIFICATION_CODE_EXPIRED\",\"message\":\"인증번호가 만료되었거나 존재하지 않습니다.\"}"),
                   @ExampleObject(

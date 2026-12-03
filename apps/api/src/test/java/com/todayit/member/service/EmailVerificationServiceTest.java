@@ -109,7 +109,10 @@ public class EmailVerificationServiceTest {
                     "auth:email-verification:pending:" + suffix)),
             eq(submittedCode),
             eq("3"),
-            eq(GENERATION + ":")))
+            eq(GENERATION + ":"),
+            anyString(),
+            eq("120000"),
+            anyString()))
         .thenReturn(result);
   }
 
@@ -243,7 +246,10 @@ public class EmailVerificationServiceTest {
             eq(List.of(codeKey, attemptKey, resendKey, pendingKey)),
             eq(verificationCode),
             eq("3"),
-            eq(GENERATION + ":"));
+            eq(GENERATION + ":"),
+            anyString(),
+            eq("120000"),
+            eq(GENERATION + ":" + verificationCode));
 
     verify(valueOperations).set(tokenKey, GENERATION + ":" + keySuffix, Duration.ofMinutes(30));
   }
@@ -343,6 +349,10 @@ public class EmailVerificationServiceTest {
     assertFalse("123456".equals(reissuedCode));
 
     verify(resendEmailClient).sendVerificationCode(email, reissuedCode);
+
+    // 검증 Lua에서 이미 발급 진행 상태를 선점했으므로 다시 선점하지 않습니다.
+    verify(valueOperations, never())
+        .setIfAbsent(eq(pendingKey), anyString(), eq(Duration.ofMinutes(2)));
   }
 
   @Test
@@ -501,6 +511,9 @@ public class EmailVerificationServiceTest {
             eq(code),
             eq("3"),
             eq(MEMBER_ID + ":"),
+            anyString(),
+            eq("120000"),
+            eq(MEMBER_ID + ":" + code),
             eq("auth:email-verification:token:"),
             eq("PASSWORD_RESET_MEMBER:" + MEMBER_ID),
             eq("1800000"),
@@ -530,6 +543,9 @@ public class EmailVerificationServiceTest {
             eq(code),
             eq("3"),
             eq(MEMBER_ID + ":"),
+            anyString(),
+            eq("120000"),
+            eq(MEMBER_ID + ":" + code),
             eq("auth:email-verification:token:"),
             eq("PASSWORD_RESET_MEMBER:" + MEMBER_ID),
             eq("1800000"),
@@ -610,5 +626,36 @@ public class EmailVerificationServiceTest {
         () ->
             emailVerificationService.confirmCode(
                 "test@test.com", EmailVerificationPurpose.SIGNUP, "123456"));
+  }
+
+  @Test
+  @DisplayName("다른 인증번호 발급 요청이 진행 중이면 자동 재발급을 중복 실행하지 않는다")
+  void rejectsAutomaticReissueWhileIssuanceIsPending() {
+    // Given
+    String email = "test@test.com";
+    EmailVerificationPurpose purpose = EmailVerificationPurpose.SIGNUP;
+
+    String suffix = "SIGNUP:" + email;
+    String codeKey = "auth:email-verification:code:" + suffix;
+    String pendingKey = "auth:email-verification:pending:" + suffix;
+
+    when(valueOperations.get(codeKey)).thenReturn(GENERATION + ":123456");
+
+    // 기존 번호는 무효화했지만 다른 발급 요청이 진행 중인 상황
+    mockVerificationResult(email, purpose, "999999", -4L);
+
+    // When
+    EmailVerificationResendTooSoonException exception =
+        assertThrows(
+            EmailVerificationResendTooSoonException.class,
+            () -> emailVerificationService.confirmCode(email, purpose, "999999"));
+
+    // Then
+    assertEquals(MemberErrorCode.EMAIL_VERIFICATION_RESEND_TOO_SOON, exception.getErrorCode());
+
+    verify(resendEmailClient, never()).sendVerificationCode(anyString(), anyString());
+
+    verify(valueOperations, never())
+        .setIfAbsent(eq(pendingKey), anyString(), eq(Duration.ofMinutes(2)));
   }
 }

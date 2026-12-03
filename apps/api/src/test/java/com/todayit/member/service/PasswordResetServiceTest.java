@@ -7,6 +7,7 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 import com.todayit.common.auth.service.LoginAttemptService;
@@ -238,5 +239,28 @@ class PasswordResetServiceTest {
         () -> passwordResetService.confirmVerificationCode(EMAIL, "123456"));
 
     verify(emailVerificationService, never()).confirmCode(any(), any(), any(), any());
+  }
+
+  @Test
+  @DisplayName("비밀번호 정책을 위반하면 토큰을 소비하거나 비밀번호를 변경하지 않는다")
+  void rejectsPasswordPolicyViolation() {
+    // Given
+    String invalidPassword = "short";
+
+    // When
+    InvalidRequestException exception =
+        assertThrows(
+            InvalidRequestException.class,
+            () -> passwordResetService.resetPassword(RESET_TOKEN, invalidPassword));
+
+    // Then
+    assertEquals("비밀번호는 10자 이상 72자 이하로 입력해 주세요.", exception.getMessage());
+
+    verifyNoInteractions(
+        memberRepository,
+        passwordBlocklistRepository,
+        emailVerificationService,
+        passwordEncoder,
+        loginAttemptService);
   }
 }

@@ -286,7 +286,7 @@ public class AuthController implements AuthApiDocs {
    * @return 인증 완료 토큰과 유효 시간
    * @throws InvalidRequestException 필수 요청값 또는 인증번호 형식이 잘못된 경우
    * @throws InvalidEmailVerificationCodeException 인증번호가 올바르지 않거나 최대 실패 횟수에 도달한 경우
-   * @throws EmailVerificationCodeExpiredException 인증번호가 만료되었거나 인증 대상이 일치하지 않는 경우
+   * @throws EmailVerificationCodeExpiredException 인증번호가 없거나 만료·교체되었거나 인증 대상이 다른 경우
    * @throws BusinessException 인증번호 자동 재발급 또는 이메일 발송에 실패한 경우
    */
   @Override
@@ -327,7 +327,7 @@ public class AuthController implements AuthApiDocs {
    *
    * @param request 재설정 토큰과 새 비밀번호
    * @return 응답 본문 없음
-   * @throws InvalidRequestException 필수 요청값 또는 비밀번호 형식이 잘못된 경우
+   * @throws InvalidRequestException 필수 요청값이 누락되거나 비밀번호 정책을 위반하거나 기존 비밀번호와 동일한 경우
    * @throws InvalidEmailVerificationTokenException 인증 토큰이 유효하지 않은 경우
    */
   @Override

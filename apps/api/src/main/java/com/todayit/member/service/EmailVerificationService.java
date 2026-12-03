@@ -150,66 +150,84 @@ public class EmailVerificationService {
           Long.class);
 
   /**
-   * 인증번호 검증과 입력 실패 횟수 변경을 원자적으로 처리합니다.
+   * 인증번호 검증, 입력 실패 횟수 변경 및 자동 재발급 선점을 원자적으로 처리합니다.
    *
    * <p>비밀번호 재설정에서는 발급 당시 회원 식별자를 검증하고, 인증번호 소비와 최신 재설정 토큰 발급을 함께 처리합니다.
    *
    * <p>KEYS[1]: 인증번호 Key KEYS[2]: 입력 실패 횟수 Key KEYS[3]: 재발송 제한 Key KEYS[4]: 발급 진행 중 Key KEYS[5]:
    * 회원별 최신 재설정 토큰 Key (PASSWORD_RESET 전용) KEYS[6]: 새 재설정 토큰 정보 Key (PASSWORD_RESET 전용)
    *
-   * <p>ARGV[1]: 제출한 인증번호 ARGV[2]: 최대 입력 실패 횟수 ARGV[3]: 가입 인증 세대 또는 재설정 대상 회원 식별자 접두사 ARGV[4]: 토큰 정보
-   * Key 접두사 (PASSWORD_RESET 전용) ARGV[5]: 재설정 토큰 저장값 (PASSWORD_RESET 전용) ARGV[6]: 토큰 유효시간(ms)
-   * (PASSWORD_RESET 전용) ARGV[7]: 새 재설정 토큰 (PASSWORD_RESET 전용)
+   * <p>ARGV[1]: 제출한 인증번호 ARGV[2]: 최대 입력 실패 횟수 ARGV[3]: 가입 인증 세대 또는 재설정 대상 회원 식별자 접두사 ARGV[4]: 자동
+   * 재발급 요청 식별자 ARGV[5]: 발급 진행 상태 유효시간(ms) ARGV[6]: 검증 요청에서 조회한 기존 인증번호 저장값 ARGV[7]: 토큰 정보 Key 접두사
+   * (PASSWORD_RESET 전용) ARGV[8]: 재설정 토큰 저장값 (PASSWORD_RESET 전용) ARGV[9]: 토큰 유효시간(ms)
+   * (PASSWORD_RESET 전용) ARGV[10]: 새 재설정 토큰 (PASSWORD_RESET 전용)
    *
-   * <p>반환값: -1: 인증 성공 -2: 인증번호 없음, 만료 또는 인증 대상 불일치 -3: 최대 실패 횟수 도달, 기존 번호 무효화 양수: 현재 입력 실패 횟수
+   * <p>반환값: -1: 인증 성공 -2: 인증번호 없음, 만료, 교체 또는 인증 대상 불일치 -3: 기존 번호 무효화 및 자동 재발급 선점 성공 -4: 기존 번호 무효화,
+   * 다른 발급 요청 진행 중 양수: 현재 입력 실패 횟수
    */
   private static final RedisScript<Long> VERIFY_CODE_SCRIPT =
       RedisScript.of(
           """
-                  local currentCode = redis.call('GET', KEYS[1])
+                          local currentCode = redis.call('GET', KEYS[1])
 
-                  if not currentCode then
-                    return -2
-                  end
+                          if not currentCode then
+                            return -2
+                          end
 
-                  -- 인증번호 발급 당시의 인증정보가 다르면 기존 번호와 실패 기록을 변경하지 않음
-                  if ARGV[3] ~= ''
-                      and string.sub(currentCode, 1, string.len(ARGV[3])) ~= ARGV[3] then
-                    return -2
-                  end
+                          -- 인증번호 조회 이후 다른 요청이 새 번호로 교체한 경우 검증하지 않음
+                          if currentCode ~= ARGV[6] then
+                            return -2
+                          end
 
-                  -- 올바른 인증번호는 한 번만 소비
-                  if currentCode == ARGV[3] .. ARGV[1] then
-                    -- 비밀번호 재설정은 인증번호 검증과 토큰 발급을 함께 처리
-                    if #KEYS == 6 then
-                      local previous = redis.call('GET', KEYS[5])
+                          -- 인증번호 발급 당시의 인증정보가 다르면 기존 번호와 실패 기록을 변경하지 않음
+                          if ARGV[3] ~= ''
+                              and string.sub(currentCode, 1, string.len(ARGV[3])) ~= ARGV[3] then
+                            return -2
+                          end
 
-                      if previous then
-                        redis.call('DEL', ARGV[4] .. previous)
-                      end
+                          -- 올바른 인증번호는 한 번만 소비
+                          if currentCode == ARGV[3] .. ARGV[1] then
+                            -- 비밀번호 재설정은 인증번호 검증과 토큰 발급을 함께 처리
+                            if #KEYS == 6 then
+                              local previous = redis.call('GET', KEYS[5])
 
-                      redis.call('SET', KEYS[6], ARGV[5], 'PX', ARGV[6])
-                      redis.call('SET', KEYS[5], ARGV[7], 'PX', ARGV[6])
-                    end
+                              if previous then
+                                redis.call('DEL', ARGV[7] .. previous)
+                              end
 
-                    redis.call('DEL', KEYS[1], KEYS[2], KEYS[3], KEYS[4])
-                    return -1
-                  end
+                              redis.call('SET', KEYS[6], ARGV[8], 'PX', ARGV[9])
+                              redis.call('SET', KEYS[5], ARGV[10], 'PX', ARGV[9])
+                            end
 
-                  local remainingTtl = redis.call('PTTL', KEYS[1])
-                  local failureCount = redis.call('INCR', KEYS[2])
+                            redis.call('DEL', KEYS[1], KEYS[2], KEYS[3], KEYS[4])
+                            return -1
+                          end
 
-                  if failureCount == 1 then
-                    redis.call('PEXPIRE', KEYS[2], remainingTtl)
-                  end
+                          local remainingTtl = redis.call('PTTL', KEYS[1])
+                          local failureCount = redis.call('INCR', KEYS[2])
 
-                  if failureCount >= tonumber(ARGV[2]) then
-                    redis.call('DEL', KEYS[1], KEYS[2])
-                    return -3
-                  end
+                          if failureCount == 1 then
+                            redis.call('PEXPIRE', KEYS[2], remainingTtl)
+                          end
 
-                  return failureCount
-                  """,
+                          if failureCount >= tonumber(ARGV[2]) then
+                            -- 최대 실패 횟수에 도달한 인증번호는 즉시 무효화
+                            redis.call('DEL', KEYS[1], KEYS[2])
+
+                            -- 기존 번호 무효화와 자동 재발급 선점을 함께 처리
+                            local reserved = redis.call(
+                                'SET', KEYS[4], ARGV[4],
+                                'NX', 'PX', tonumber(ARGV[5]))
+
+                            if not reserved then
+                              return -4
+                            end
+
+                            return -3
+                          end
+
+                          return failureCount
+                          """,
           Long.class);
 
   /**
@@ -384,7 +402,7 @@ public class EmailVerificationService {
    * @param verificationCode 사용자가 입력한 인증번호
    * @return 인증 완료 또는 자동 재발급 결과
    * @throws IllegalArgumentException 회원 식별자 없이 비밀번호 재설정 인증을 요청한 경우
-   * @throws EmailVerificationCodeExpiredException 인증번호가 없거나 만료된 경우
+   * @throws EmailVerificationCodeExpiredException 인증번호가 없거나 만료·교체되었거나 인증 대상이 다른 경우
    * @throws InvalidEmailVerificationCodeException 인증번호가 틀린 경우
    * @throws EmailVerificationResendTooSoonException 자동 재발급 요청이 중복된 경우
    * @throws BusinessException 발송 제한 초과, 이메일 발송 또는 인증번호 활성화 실패
@@ -401,7 +419,7 @@ public class EmailVerificationService {
    *
    * <p>비밀번호 재설정에서는 인증번호 발급 당시의 회원과 현재 재설정 대상 회원이 일치해야 합니다.
    *
-   * <p>인증 성공, 실패 횟수 증가, 최대 실패 횟수 도달 시 무효화를 하나의 Redis Lua 스크립트로 처리합니다.
+   * <p>인증 성공, 실패 횟수 증가, 최대 실패 횟수 도달 시 무효화 및 자동 재발급 선점을 하나의 Redis Lua 스크립트로 처리합니다.
    *
    * <p>비밀번호 재설정 인증에 성공하면 인증번호 소비와 최신 재설정 토큰 발급을 동일한 Lua 스크립트에서 처리하여 탈퇴 시 인증정보 삭제와의 일관성을 유지합니다.
    *
@@ -411,9 +429,9 @@ public class EmailVerificationService {
    * @param memberId 비밀번호 재설정 대상 회원 식별자, 회원가입은 null
    * @return 인증 완료 또는 자동 재발급 결과
    * @throws IllegalArgumentException 비밀번호 재설정 대상 회원 식별자가 없는 경우
-   * @throws EmailVerificationCodeExpiredException 인증번호가 없거나 만료되었거나 인증 대상이 다른 경우
+   * @throws EmailVerificationCodeExpiredException 인증번호가 없거나 만료·교체되었거나 인증 대상이 다른 경우
    * @throws InvalidEmailVerificationCodeException 인증번호가 틀린 경우
-   * @throws EmailVerificationResendTooSoonException 자동 재발급 요청이 중복된 경우
+   * @throws EmailVerificationResendTooSoonException 다른 인증번호 발급 요청이 진행 중인 경우
    * @throws BusinessException 발송 제한 초과, 이메일 발송 또는 인증번호 활성화 실패
    * @throws IllegalStateException Redis 인증번호 검증 결과를 확인할 수 없는 경우
    */
@@ -443,6 +461,11 @@ public class EmailVerificationService {
     String pendingKey = PENDING_KEY_PREFIX + keySuffix;
 
     String previousCode = redisTemplate.opsForValue().get(codeKey);
+    String expectedCode = previousCode == null ? "" : previousCode;
+
+    // 최대 실패 횟수 도달 시 Lua에서 사용할 자동 재발급 요청 식별자
+    String requestId = UUID.randomUUID().toString();
+    String pendingTtlMillis = String.valueOf(PENDING_ISSUE_TTL.toMillis());
 
     String resetToken = null;
     Long result;
@@ -464,20 +487,26 @@ public class EmailVerificationService {
               verificationCode,
               String.valueOf(maxFailureCount),
               codePrefix,
+              requestId,
+              pendingTtlMillis,
+              expectedCode,
               TOKEN_KEY_PREFIX,
               PASSWORD_RESET_MEMBER_PREFIX + memberId,
               String.valueOf(verificationTokenTtl.toMillis()),
               resetToken);
 
     } else {
-      // 회원가입은 기존 인증번호 검증 방식을 유지합니다.
+      // 회원가입 인증번호 검증 및 자동 재발급 선점
       result =
           redisTemplate.execute(
               VERIFY_CODE_SCRIPT,
               List.of(codeKey, attemptKey, resendKey, pendingKey),
               verificationCode,
               String.valueOf(maxFailureCount),
-              codePrefix);
+              codePrefix,
+              requestId,
+              pendingTtlMillis,
+              expectedCode);
     }
 
     if (result == null) {
@@ -496,7 +525,12 @@ public class EmailVerificationService {
     }
 
     if (result == -3L) {
-      return reissueAfterThreeFailures(normalizedEmail, keySuffix, previousCode, codePrefix);
+      return reissueAfterThreeFailures(
+          normalizedEmail, keySuffix, previousCode, codePrefix, requestId);
+    }
+
+    if (result == -4L) {
+      throw new EmailVerificationResendTooSoonException();
     }
 
     if (result <= 0L) {
@@ -509,20 +543,21 @@ public class EmailVerificationService {
   /**
    * 최대 실패 횟수에 도달한 인증번호를 자동 재발급합니다.
    *
-   * <p>기존 인증번호는 검증 Lua 스크립트에서 이미 삭제되었습니다. 자동 재발급이 실패하더라도 해당 번호를 복구하지 않습니다.
+   * <p>검증 Lua 스크립트에서 기존 인증번호를 무효화하고 발급 진행 상태를 선점한 요청만 자동 재발급을 수행합니다.
+   *
+   * <p>자동 재발급이 실패하더라도 기존 인증번호를 복구하지 않습니다.
    *
    * @param email 인증 대상 이메일
    * @param keySuffix 인증 대상 Redis Key 접미사
    * @param previousCode 무효화된 이전 인증번호 저장값
    * @param codePrefix 회원가입 인증 세대 또는 비밀번호 재설정 회원 식별자 접두사
+   * @param requestId 검증 Lua 스크립트에서 선점한 발급 요청 식별자
    * @return 자동 재발급 결과
-   * @throws EmailVerificationResendTooSoonException 다른 발급 요청이 진행 중인 경우
-   * @throws BusinessException 발송 제한 또는 이메일 발송 실패
+   * @throws BusinessException 발송 제한 초과, 이메일 발송 또는 인증번호 활성화 실패
+   * @throws IllegalStateException Redis 발송 제한 정보를 확인할 수 없는 경우
    */
   private EmailVerificationConfirmResult reissueAfterThreeFailures(
-      String email, String keySuffix, String previousCode, String codePrefix) {
-
-    String requestId = reservePendingIssuance(keySuffix);
+      String email, String keySuffix, String previousCode, String codePrefix, String requestId) {
 
     try {
       // 자동 재발급은 기존 1분 재발송 제한 검사 제외
@@ -532,7 +567,7 @@ public class EmailVerificationService {
 
       sendVerificationEmail(email, verificationCode, keySuffix, requestId);
 
-      // 자동 재발급에서도 기존 가입 인증 세대 또는 재설정 대상 회원 식별자를 유지합니다.
+      // 기존 가입 인증 세대 또는 재설정 대상 회원 식별자를 유지합니다.
       activateSentCode(keySuffix, codePrefix + verificationCode, requestId);
 
       return EmailVerificationConfirmResult.reissued();
