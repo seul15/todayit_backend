@@ -192,10 +192,10 @@ public interface MemberRepository extends JpaRepository<Member, String> {
       @Param("updatedAt") LocalDateTime updatedAt);
 
   /**
-   * 선호 테마 배열과 수정 시각을 변경합니다.
+   * 선호 테마 이름 배열과 수정 시각을 변경합니다.
    *
    * @param memberId 회원 식별자
-   * @param themeCodes 쉼표로 구분한 테마 코드, 빈 문자열이면 전체 해제
+   * @param themeNames 쉼표로 구분한 테마 이름, 빈 문자열이면 전체 해제
    * @param updatedAt 수정 시각
    * @return 변경된 행 수
    */
@@ -203,16 +203,16 @@ public interface MemberRepository extends JpaRepository<Member, String> {
   @Query(
       value =
           """
-        UPDATE member
-        SET preferred_theme =
-            CAST(string_to_array(:themeCodes, ',') AS varchar(20)[]),
-            updated_at = :updatedAt
-        WHERE member_id = :memberId
-        """,
+                  UPDATE member
+                  SET preferred_theme =
+                      CAST(string_to_array(:themeNames, ',') AS varchar(20)[]),
+                      updated_at = :updatedAt
+                  WHERE member_id = :memberId
+                  """,
       nativeQuery = true)
   int updatePreferredThemes(
       @Param("memberId") String memberId,
-      @Param("themeCodes") String themeCodes,
+      @Param("themeNames") String themeNames,
       @Param("updatedAt") LocalDateTime updatedAt);
 
   /**

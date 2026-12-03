@@ -5,7 +5,6 @@ import static org.assertj.core.api.Assertions.assertThat;
 import com.todayit.member.entity.Member;
 import com.todayit.region.entity.Region;
 import com.todayit.region.repository.RegionRepository;
-import com.todayit.theme.Theme;
 import jakarta.persistence.EntityManager;
 import java.time.LocalDateTime;
 import org.junit.jupiter.api.DisplayName;
@@ -64,7 +63,7 @@ class MemberPreferenceRepositoryTest {
 
     memberRepository.updatePreferredRegion(member.getId(), region, now);
 
-    memberRepository.updatePreferredThemes(member.getId(), "QUIET,ROMANTIC", now);
+    memberRepository.updatePreferredThemes(member.getId(), "조용함,로맨틱", now);
 
     entityManager.clear();
 
@@ -76,15 +75,20 @@ class MemberPreferenceRepositoryTest {
     assertThat(loaded.getPreferredRegion().getSidoCode()).isEqualTo("11");
     assertThat(loaded.getPreferredRegion().getSigunguCode()).isEqualTo("110");
 
-    assertThat(loaded.getPreferredThemes()).containsExactly(Theme.QUIET, Theme.ROMANTIC);
+    assertThat(loaded.getPreferredThemes()).containsExactly("조용함", "로맨틱");
 
     assertThat(loaded.getNickname()).isEqualTo("선호수정검증");
 
+    // When
     memberRepository.updatePreferredRegion(member.getId(), null, now);
+    memberRepository.updatePreferredThemes(member.getId(), "", now);
+
     entityManager.clear();
 
+    // Then
     Member cleared = memberRepository.findById(member.getId()).orElseThrow();
 
     assertThat(cleared.getPreferredRegion()).isNull();
+    assertThat(cleared.getPreferredThemes()).isEmpty();
   }
 }

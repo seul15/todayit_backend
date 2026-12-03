@@ -2,7 +2,6 @@ package com.todayit.member.dto.response;
 
 import com.todayit.member.entity.PreferredRegionCode;
 import com.todayit.member.service.model.MemberProfileDetailsResult;
-import com.todayit.theme.Theme;
 import io.swagger.v3.oas.annotations.media.Schema;
 import java.time.LocalDateTime;
 import java.util.List;
@@ -14,7 +13,7 @@ import java.util.List;
  * @param nickname 닉네임
  * @param profileImage 등록된 프로필 이미지 URL, 미등록 시 null
  * @param preferredRegions 선호 지역
- * @param preferredThemes 선호 테마 목록
+ * @param preferredThemes 선호 테마 이름 목록
  * @param updatedAt 회원정보 최종 수정 시각
  */
 @Schema(description = "회원 프로필 수정 응답")
@@ -37,10 +36,10 @@ public record MemberProfileResponse(
             requiredMode = Schema.RequiredMode.REQUIRED)
         List<PreferredRegionCode> preferredRegions,
     @Schema(
-            description = "선호 테마 코드 목록입니다. 설정하지 않았으면 빈 배열을 반환합니다.",
-            example = "[\"QUIET\",\"ROMANTIC\"]",
+            description = "선호 테마 이름 목록입니다. 코스 콘셉트와 동일한 이름을 사용하며, 설정하지 않았으면 빈 배열을 반환합니다.",
+            example = "[\"조용함\",\"로맨틱\"]",
             requiredMode = Schema.RequiredMode.REQUIRED)
-        List<Theme> preferredThemes,
+        List<String> preferredThemes,
     @Schema(
             description = "회원정보 최종 수정 시각입니다. 수정 이력이 없으면 null일 수 있습니다.",
             example = "2026-11-11T07:00:00",

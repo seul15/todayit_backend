@@ -1,7 +1,6 @@
 package com.todayit.member.entity;
 
 import com.todayit.region.entity.Region;
-import com.todayit.theme.Theme;
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
 import jakarta.persistence.EnumType;
@@ -43,10 +42,10 @@ public class Member {
   @JoinColumn(name = "preferred_region")
   private Region preferredRegion;
 
-  // PostgreSQL 문자열 배열에 선호 테마 코드 저장
+  // 기존 코스 테마와 동일한 이름을 PostgreSQL 문자열 배열로 저장
   @JdbcTypeCode(SqlTypes.ARRAY)
   @Column(name = "preferred_theme", columnDefinition = "varchar(20)[]")
-  private String[] preferredThemeCodes;
+  private String[] preferredThemeNames;
 
   @Enumerated(EnumType.STRING)
   @Column(name = "provider", nullable = false, length = 20)
@@ -219,16 +218,16 @@ public class Member {
   }
 
   /**
-   * 회원이 선택한 선호 테마 목록을 반환합니다.
+   * 회원이 선택한 선호 테마 이름 목록을 반환합니다.
    *
-   * @return 선호 테마 목록, 설정하지 않았으면 빈 목록
+   * @return 선호 테마 이름 목록, 설정하지 않았으면 빈 목록
    */
-  public List<Theme> getPreferredThemes() {
-    if (preferredThemeCodes == null) {
+  public List<String> getPreferredThemes() {
+    if (preferredThemeNames == null) {
       return List.of();
     }
 
-    return Arrays.stream(preferredThemeCodes).map(Theme::valueOf).toList();
+    return List.copyOf(Arrays.asList(preferredThemeNames));
   }
 
   /**

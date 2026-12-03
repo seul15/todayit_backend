@@ -2,7 +2,6 @@ package com.todayit.member.service.command;
 
 import com.todayit.common.exception.InvalidRequestException;
 import com.todayit.member.entity.PreferredRegionCode;
-import com.todayit.theme.Theme;
 import java.util.HashSet;
 import java.util.List;
 
@@ -11,10 +10,10 @@ import java.util.List;
  *
  * @param nickname 변경할 닉네임
  * @param preferredRegions 변경할 선호 지역
- * @param preferredThemes 변경할 선호 테마 목록
+ * @param preferredThemes 변경할 선호 테마 이름 목록
  */
 public record MemberProfileCommand(
-    String nickname, List<PreferredRegionCode> preferredRegions, List<Theme> preferredThemes) {
+    String nickname, List<PreferredRegionCode> preferredRegions, List<String> preferredThemes) {
 
   /**
    * 프로필 수정 요청의 입력값을 검증합니다.
@@ -43,7 +42,10 @@ public record MemberProfileCommand(
     }
 
     if (preferredThemes != null) {
-      if (preferredThemes.stream().anyMatch(theme -> theme == null)) {
+      if (preferredThemes.stream()
+          .anyMatch(
+              theme ->
+                  theme == null || theme.isBlank() || theme.length() > 20 || theme.contains(","))) {
         throw new InvalidRequestException("선호 테마 목록이 올바르지 않습니다.");
       }
 
@@ -53,6 +55,7 @@ public record MemberProfileCommand(
     }
 
     preferredRegions = preferredRegions == null ? null : List.copyOf(preferredRegions);
+
     preferredThemes = preferredThemes == null ? null : List.copyOf(preferredThemes);
   }
 }

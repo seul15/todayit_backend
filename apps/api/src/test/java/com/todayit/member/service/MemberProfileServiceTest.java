@@ -13,6 +13,8 @@ import static org.mockito.Mockito.when;
 
 import com.todayit.common.auth.service.LoginAttemptService;
 import com.todayit.common.exception.BusinessException;
+import com.todayit.common.exception.InvalidRequestException;
+import com.todayit.course.service.CourseQueryService;
 import com.todayit.member.entity.Member;
 import com.todayit.member.entity.MemberProvider;
 import com.todayit.member.entity.PreferredRegionCode;
@@ -26,7 +28,6 @@ import com.todayit.member.service.model.MemberProfileResult;
 import com.todayit.region.entity.Region;
 import com.todayit.region.exception.RegionException;
 import com.todayit.region.repository.RegionRepository;
-import com.todayit.theme.Theme;
 import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Optional;
@@ -54,6 +55,7 @@ class MemberProfileServiceTest {
   @Mock private EmailVerificationService emailVerificationService;
   @Mock private LoginAttemptService loginAttemptService;
   @Mock private SignupProofService signupProofService;
+  @Mock private CourseQueryService courseQueryService;
 
   private MemberProfileService service;
 
@@ -68,7 +70,8 @@ class MemberProfileServiceTest {
             memberRoleRepository,
             emailVerificationService,
             loginAttemptService,
-            signupProofService);
+            signupProofService,
+            courseQueryService);
   }
 
   @Test
@@ -216,9 +219,7 @@ class MemberProfileServiceTest {
 
     MemberProfileCommand command =
         new MemberProfileCommand(
-            "새닉네임",
-            List.of(new PreferredRegionCode("11", "110")),
-            List.of(Theme.QUIET, Theme.ROMANTIC));
+            "새닉네임", List.of(new PreferredRegionCode("11", "110")), List.of("조용함", "로맨틱"));
 
     // When
     MemberProfileDetailsResult result = service.updateProfile(memberId, command);
@@ -227,7 +228,7 @@ class MemberProfileServiceTest {
     assertThat(result.memberId()).isEqualTo(memberId);
     assertThat(result.nickname()).isEqualTo("새닉네임");
     assertThat(result.preferredRegions()).containsExactly(new PreferredRegionCode("11", "110"));
-    assertThat(result.preferredThemes()).containsExactly(Theme.QUIET, Theme.ROMANTIC);
+    assertThat(result.preferredThemes()).containsExactly("조용함", "로맨틱");
     assertThat(result.updatedAt()).isNotNull();
 
     verify(memberRepository).updateNickname(eq(memberId), eq("새닉네임"), any(LocalDateTime.class));
@@ -236,7 +237,9 @@ class MemberProfileServiceTest {
         .updatePreferredRegion(eq(memberId), eq(region), any(LocalDateTime.class));
 
     verify(memberRepository)
-        .updatePreferredThemes(eq(memberId), eq("QUIET,ROMANTIC"), any(LocalDateTime.class));
+        .updatePreferredThemes(eq(memberId), eq("조용함,로맨틱"), any(LocalDateTime.class));
+
+    verify(courseQueryService).validateThemes(List.of("조용함", "로맨틱"));
 
     verify(regionRepository).findIdsByCodes("11", "110");
     verify(regionRepository).findById(1);
@@ -254,7 +257,7 @@ class MemberProfileServiceTest {
     when(region.getRegionId()).thenReturn(1);
 
     ReflectionTestUtils.setField(member, "preferredRegion", region);
-    ReflectionTestUtils.setField(member, "preferredThemeCodes", new String[] {"QUIET"});
+    ReflectionTestUtils.setField(member, "preferredThemeNames", new String[] {"조용함"});
 
     when(memberRepository.findByIdForUpdate(member.getId())).thenReturn(Optional.of(member));
 
@@ -272,6 +275,8 @@ class MemberProfileServiceTest {
 
     verify(memberRepository)
         .updatePreferredThemes(eq(member.getId()), eq(""), any(LocalDateTime.class));
+
+    verify(courseQueryService, never()).validateThemes(any());
   }
 
   @Test
@@ -304,7 +309,7 @@ class MemberProfileServiceTest {
 
     when(memberRepository.findByIdForUpdate(memberId)).thenReturn(Optional.of(member));
 
-    MemberProfileCommand command = new MemberProfileCommand(null, null, List.of(Theme.QUIET));
+    MemberProfileCommand command = new MemberProfileCommand(null, null, List.of("조용함"));
 
     // When & Then
     assertThatThrownBy(() -> service.updateProfile(memberId, command))
@@ -317,6 +322,11 @@ class MemberProfileServiceTest {
     assertThat(member.getPreferredThemes()).isEmpty();
 
     verify(memberAgreementRepository).existsAgreedActiveAgreement(memberId, "PREFERENCE");
+
+    verify(courseQueryService, never()).validateThemes(any());
+
+    verify(memberRepository, never())
+        .updatePreferredThemes(anyString(), anyString(), any(LocalDateTime.class));
   }
 
   @Test
@@ -342,6 +352,8 @@ class MemberProfileServiceTest {
     verify(memberRepository).updateNickname(eq(memberId), eq("새닉네임"), any(LocalDateTime.class));
 
     verify(memberAgreementRepository, never()).existsAgreedActiveAgreement(memberId, "PREFERENCE");
+
+    verify(courseQueryService, never()).validateThemes(any());
   }
 
   @Test
@@ -550,5 +562,93 @@ class MemberProfileServiceTest {
     // When & Then
     assertThat(service.findWithdrawnMembersWithProfileFiles("member-1"))
         .containsExactly("member-2");
+  }
+
+  @Test
+  @DisplayName("코스 테마에 등록되지 않은 선호 테마는 저장할 수 없다")
+  void rejectsUnknownPreferredTheme() {
+    // Given
+    Member member = Member.createLocal("test@example.com", "encoded-password", "테스트회원");
+
+    String memberId = member.getId();
+    List<String> themes = List.of("없는테마");
+
+    when(memberRepository.findByIdForUpdate(memberId)).thenReturn(Optional.of(member));
+
+    when(memberAgreementRepository.existsAgreedActiveAgreement(memberId, "PREFERENCE"))
+        .thenReturn(true);
+
+    org.mockito.Mockito.doThrow(new InvalidRequestException("지원하지 않는 코스 콘셉트입니다."))
+        .when(courseQueryService)
+        .validateThemes(themes);
+
+    MemberProfileCommand command = new MemberProfileCommand(null, null, themes);
+
+    // When & Then
+    assertThatThrownBy(() -> service.updateProfile(memberId, command))
+        .isInstanceOf(InvalidRequestException.class)
+        .hasMessage("지원하지 않는 코스 콘셉트입니다.");
+
+    verify(memberRepository, never())
+        .updatePreferredThemes(anyString(), anyString(), any(LocalDateTime.class));
+  }
+
+  @Test
+  @DisplayName("기존 선호 테마와 동일하면 수정 시각을 변경하지 않는다")
+  void keepsUnchangedPreferredThemes() {
+    // Given
+    Member member = Member.createLocal("test@example.com", "encoded-password", "테스트회원");
+
+    String memberId = member.getId();
+    List<String> themes = List.of("조용함", "로맨틱");
+
+    ReflectionTestUtils.setField(member, "preferredThemeNames", new String[] {"조용함", "로맨틱"});
+
+    when(memberRepository.findByIdForUpdate(memberId)).thenReturn(Optional.of(member));
+
+    when(memberAgreementRepository.existsAgreedActiveAgreement(memberId, "PREFERENCE"))
+        .thenReturn(true);
+
+    MemberProfileCommand command = new MemberProfileCommand(null, null, themes);
+
+    // When
+    MemberProfileDetailsResult result = service.updateProfile(memberId, command);
+
+    // Then
+    assertThat(result.preferredThemes()).containsExactlyElementsOf(themes);
+    assertThat(result.updatedAt()).isEqualTo(member.getUpdatedAt());
+
+    verify(courseQueryService).validateThemes(themes);
+
+    verify(memberRepository, never())
+        .updatePreferredThemes(anyString(), anyString(), any(LocalDateTime.class));
+  }
+
+  @Test
+  @DisplayName("선호 테마를 생략하면 기존 선호 테마를 유지한다")
+  void keepsPreferredThemesWhenOmitted() {
+    // Given
+    Member member = Member.createLocal("test@example.com", "encoded-password", "기존닉네임");
+
+    String memberId = member.getId();
+
+    ReflectionTestUtils.setField(member, "preferredThemeNames", new String[] {"조용함", "로맨틱"});
+
+    when(memberRepository.findByIdForUpdate(memberId)).thenReturn(Optional.of(member));
+
+    when(signupService.isNicknameAvailable("새닉네임")).thenReturn(true);
+
+    MemberProfileCommand command = new MemberProfileCommand("새닉네임", null, null);
+
+    // When
+    MemberProfileDetailsResult result = service.updateProfile(memberId, command);
+
+    // Then
+    assertThat(result.preferredThemes()).containsExactly("조용함", "로맨틱");
+
+    verify(courseQueryService, never()).validateThemes(any());
+
+    verify(memberRepository, never())
+        .updatePreferredThemes(anyString(), anyString(), any(LocalDateTime.class));
   }
 }

@@ -367,7 +367,7 @@ class MemberWithdrawalConcurrencyTest {
                     SET provider = 'LOCAL',
                         email = ?,
                         password = 'encoded-password',
-                        preferred_theme = ARRAY['QUIET']::varchar(20)[],
+                        preferred_theme = ARRAY['조용함']::varchar(20)[],
                         nickname_updated_at = CURRENT_TIMESTAMP
                     WHERE member_id = ?
                     """,

@@ -21,7 +21,7 @@ import com.todayit.common.pagination.PageResult;
 import com.todayit.course.exception.CourseErrorCode;
 import com.todayit.course.exception.CourseException;
 import com.todayit.course.service.CourseFacade;
-import com.todayit.course.service.CoursePlaceQueryService;
+import com.todayit.course.service.CourseQueryService;
 import com.todayit.member.service.GoogleLoginService;
 import com.todayit.member.service.KakaoLoginService;
 import com.todayit.member.service.LoginFacade;
@@ -85,7 +85,7 @@ public class SecurityConfigTest {
 
   @MockitoBean private PlaceCommandService placeCommandService;
 
-  @MockitoBean private CoursePlaceQueryService coursePlaceQueryService;
+  @MockitoBean private CourseQueryService coursePlaceQueryService;
 
   @MockitoBean private GoogleLoginService googleLoginService;
 

@@ -3,6 +3,7 @@ package com.todayit.member.service;
 import com.todayit.common.auth.service.LoginAttemptService;
 import com.todayit.common.exception.BusinessException;
 import com.todayit.common.exception.InvalidRequestException;
+import com.todayit.course.service.CourseQueryService;
 import com.todayit.member.entity.Member;
 import com.todayit.member.entity.MemberProvider;
 import com.todayit.member.entity.PreferredRegionCode;
@@ -17,7 +18,6 @@ import com.todayit.region.entity.Region;
 import com.todayit.region.exception.RegionErrorCode;
 import com.todayit.region.exception.RegionException;
 import com.todayit.region.repository.RegionRepository;
-import com.todayit.theme.Theme;
 import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Objects;
@@ -33,7 +33,6 @@ public class MemberProfileService {
 
   private static final String PROFILE_IMAGE_AGREEMENT_CODE = "PROFILE_IMAGE";
   private static final String PREFERENCE_AGREEMENT_CODE = "PREFERENCE";
-
   private static final Set<PreferredRegionCode> ALLOWED_PREFERRED_REGIONS =
       Set.of(
           // 서울특별시
@@ -88,6 +87,7 @@ public class MemberProfileService {
   private final EmailVerificationService emailVerificationService;
   private final LoginAttemptService loginAttemptService;
   private final SignupProofService signupProofService;
+  private final CourseQueryService courseQueryService;
 
   /**
    * 회원 프로필 변경 및 탈퇴 처리에 필요한 저장소와 서비스를 주입받습니다.
@@ -100,6 +100,7 @@ public class MemberProfileService {
    * @param emailVerificationService 이메일 인증 서비스
    * @param loginAttemptService 로그인 실패 횟수 관리 서비스
    * @param signupProofService 가입 인증 세대 관리 서비스
+   * @param courseQueryService 코스 테마 검증 서비스
    */
   public MemberProfileService(
       MemberRepository memberRepository,
@@ -109,7 +110,8 @@ public class MemberProfileService {
       MemberRoleRepository memberRoleRepository,
       EmailVerificationService emailVerificationService,
       LoginAttemptService loginAttemptService,
-      SignupProofService signupProofService) {
+      SignupProofService signupProofService,
+      CourseQueryService courseQueryService) {
 
     this.memberRepository = memberRepository;
     this.memberAgreementRepository = memberAgreementRepository;
@@ -119,6 +121,7 @@ public class MemberProfileService {
     this.emailVerificationService = emailVerificationService;
     this.loginAttemptService = loginAttemptService;
     this.signupProofService = signupProofService;
+    this.courseQueryService = courseQueryService;
   }
 
   /**
@@ -145,11 +148,13 @@ public class MemberProfileService {
    *
    * <p>요청에서 생략한 필드는 유지하며, 닉네임 변경 정책, 선호 지역 및 약관 동의 여부를 확인한 후 변경합니다.
    *
+   * <p>선호 테마는 기존 코스 콘셉트와 동일한 테마 목록을 기준으로 검증합니다.
+   *
    * @param memberId 변경할 회원 식별자
    * @param command 회원 프로필 변경 정보
    * @return 변경된 회원 프로필 정보
-   * @throws BusinessException 회원이 없거나 닉네임 변경 정책을 위반한 경우
-   * @throws InvalidRequestException 수정 항목이 없거나 입력값이 잘못된 경우
+   * @throws BusinessException 회원이 없거나 닉네임 변경 정책을 위반하거나 선호정보 약관에 동의하지 않은 경우
+   * @throws InvalidRequestException 수정 항목이 없거나 입력값 또는 선호 테마가 올바르지 않은 경우
    * @throws RegionException 선택할 수 없거나 존재하지 않는 지역인 경우
    */
   @Transactional
@@ -169,7 +174,7 @@ public class MemberProfileService {
         regions == null || regions.isEmpty() ? null : resolvePreferredRegion(regions.get(0));
 
     // 3. 선호 테마
-    List<Theme> themes = command.preferredThemes();
+    List<String> themes = command.preferredThemes();
 
     // 4. 선호정보 약관 동의 확인
     boolean settingPreference =
@@ -181,9 +186,14 @@ public class MemberProfileService {
       throw new BusinessException(MemberErrorCode.PREFERENCE_CONSENT_REQUIRED);
     }
 
+    // 기존 코스와 동일한 테마 목록을 기준으로 검증합니다.
+    if (themes != null && !themes.isEmpty()) {
+      courseQueryService.validateThemes(themes);
+    }
+
     // 변경 전 값 보관
     Region currentRegion = member.getPreferredRegion();
-    List<Theme> currentThemes = member.getPreferredThemes();
+    List<String> currentThemes = member.getPreferredThemes();
 
     boolean changed = false;
 
@@ -223,9 +233,8 @@ public class MemberProfileService {
 
     // 7. 선호 테마 변경
     if (themes != null && !currentThemes.equals(themes)) {
-      String themeCodes = String.join(",", themes.stream().map(Theme::name).toList());
+      memberRepository.updatePreferredThemes(memberId, String.join(",", themes), now);
 
-      memberRepository.updatePreferredThemes(memberId, themeCodes, now);
       changed = true;
     }
 

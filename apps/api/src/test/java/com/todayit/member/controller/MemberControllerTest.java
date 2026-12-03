@@ -39,7 +39,6 @@ import com.todayit.place.entity.Category;
 import com.todayit.place.service.PlaceScrapQueryService;
 import com.todayit.place.service.model.PlaceResult;
 import com.todayit.place.service.model.PlaceScrapSort;
-import com.todayit.theme.Theme;
 import java.math.BigDecimal;
 import java.time.LocalDateTime;
 import java.util.List;
@@ -47,6 +46,8 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.http.MediaType;
@@ -247,7 +248,7 @@ class MemberControllerTest {
             "새닉네임",
             null,
             List.of(new PreferredRegionCode("11", "110")),
-            List.of(Theme.QUIET, Theme.ROMANTIC),
+            List.of("조용함", "로맨틱"),
             updatedAt);
 
     when(memberProfileService.updateProfile(eq(memberId), any(MemberProfileCommand.class)))
@@ -268,7 +269,7 @@ class MemberControllerTest {
                                   "sigunguCode": "110"
                                 }
                               ],
-                              "preferredThemes": ["QUIET", "ROMANTIC"]
+                              "preferredThemes": ["조용함", "로맨틱"]
                             }
                             """)
                 .principal(new UsernamePasswordAuthenticationToken(memberId, null)));
@@ -281,8 +282,8 @@ class MemberControllerTest {
         .andExpect(jsonPath("$.data.nickname").value("새닉네임"))
         .andExpect(jsonPath("$.data.preferredRegions[0].sidoCode").value("11"))
         .andExpect(jsonPath("$.data.preferredRegions[0].sigunguCode").value("110"))
-        .andExpect(jsonPath("$.data.preferredThemes[0]").value("QUIET"))
-        .andExpect(jsonPath("$.data.preferredThemes[1]").value("ROMANTIC"))
+        .andExpect(jsonPath("$.data.preferredThemes[0]").value("조용함"))
+        .andExpect(jsonPath("$.data.preferredThemes[1]").value("로맨틱"))
         .andExpect(jsonPath("$.data.updatedAt").value("2026-11-09T04:00:00"));
 
     verify(memberProfileService)
@@ -290,9 +291,7 @@ class MemberControllerTest {
             eq(memberId),
             eq(
                 new MemberProfileCommand(
-                    "새닉네임",
-                    List.of(new PreferredRegionCode("11", "110")),
-                    List.of(Theme.QUIET, Theme.ROMANTIC))));
+                    "새닉네임", List.of(new PreferredRegionCode("11", "110")), List.of("조용함", "로맨틱"))));
   }
 
   @Test
@@ -312,7 +311,7 @@ class MemberControllerTest {
                 .content(
                     """
                                     {
-                                      "preferredThemes": ["QUIET"]
+                                      "preferredThemes": ["조용함"]
                                     }
                                     """)
                 .principal(new UsernamePasswordAuthenticationToken(memberId, null)));
@@ -347,24 +346,30 @@ class MemberControllerTest {
   }
 
   @Test
-  @DisplayName("잘못된 테마 코드를 전달하면 400을 반환한다")
+  @DisplayName("등록되지 않은 선호 테마를 전달하면 400을 반환한다")
   void rejectsUnknownTheme() throws Exception {
     // given
-    UsernamePasswordAuthenticationToken principal =
-        new UsernamePasswordAuthenticationToken("member-1", null);
+    String memberId = "member-1";
+
+    MemberProfileCommand command = new MemberProfileCommand(null, null, List.of("없는테마"));
+
+    when(memberProfileService.updateProfile(memberId, command))
+        .thenThrow(new InvalidRequestException("지원하지 않는 코스 콘셉트입니다."));
 
     // when
     ResultActions response =
         mockMvc.perform(
             patch("/api/v1/members/me")
                 .contentType(MediaType.APPLICATION_JSON)
-                .content("{\"preferredThemes\":[\"UNKNOWN_THEME\"]}")
-                .principal(principal));
+                .content("{\"preferredThemes\":[\"없는테마\"]}")
+                .principal(new UsernamePasswordAuthenticationToken(memberId, null)));
 
     // then
     response
         .andExpect(status().isBadRequest())
-        .andExpect(jsonPath("$.code").value("INVALID_REQUEST"));
+        .andExpect(jsonPath("$.success").value(false))
+        .andExpect(jsonPath("$.code").value("INVALID_REQUEST"))
+        .andExpect(jsonPath("$.message").value("지원하지 않는 코스 콘셉트입니다."));
   }
 
   @Test
@@ -381,7 +386,7 @@ class MemberControllerTest {
             "테스트회원",
             null,
             List.of(new PreferredRegionCode("11", "110")),
-            List.of(Theme.QUIET),
+            List.of("조용함"),
             updatedAt);
 
     when(memberProfileService.findProfile(memberId)).thenReturn(result);
@@ -401,7 +406,7 @@ class MemberControllerTest {
         .andExpect(jsonPath("$.data.nickname").value("테스트회원"))
         .andExpect(jsonPath("$.data.preferredRegions[0].sidoCode").value("11"))
         .andExpect(jsonPath("$.data.preferredRegions[0].sigunguCode").value("110"))
-        .andExpect(jsonPath("$.data.preferredThemes[0]").value("QUIET"));
+        .andExpect(jsonPath("$.data.preferredThemes[0]").value("조용함"));
     verify(memberProfileService).findProfile(memberId);
   }
 
@@ -673,5 +678,66 @@ class MemberControllerTest {
     response.andExpect(status().isMethodNotAllowed());
 
     verifyNoInteractions(memberWithdrawalService);
+  }
+
+  @ParameterizedTest
+  @ValueSource(
+      strings = {
+        "{\"preferredThemes\":[null]}",
+        "{\"preferredThemes\":[\"\"]}",
+        "{\"preferredThemes\":[\" \"]}",
+        "{\"preferredThemes\":[\"조용함,로맨틱\"]}",
+        "{\"preferredThemes\":[\"123456789012345678901\"]}"
+      })
+  @DisplayName("잘못된 선호 테마 목록을 전달하면 400을 반환한다")
+  void rejectsInvalidPreferredThemes(String request) throws Exception {
+    // given
+    UsernamePasswordAuthenticationToken principal =
+        new UsernamePasswordAuthenticationToken("member-1", null);
+
+    // when
+    ResultActions response =
+        mockMvc.perform(
+            patch("/api/v1/members/me")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(request)
+                .principal(principal));
+
+    // then
+    response
+        .andExpect(status().isBadRequest())
+        .andExpect(jsonPath("$.code").value("INVALID_REQUEST"))
+        .andExpect(jsonPath("$.message").value("선호 테마 목록이 올바르지 않습니다."));
+
+    verifyNoInteractions(memberProfileService);
+  }
+
+  @Test
+  @DisplayName("선호 테마를 중복 선택하면 400을 반환한다")
+  void rejectsDuplicatedPreferredThemes() throws Exception {
+    // given
+    UsernamePasswordAuthenticationToken principal =
+        new UsernamePasswordAuthenticationToken("member-1", null);
+
+    // when
+    ResultActions response =
+        mockMvc.perform(
+            patch("/api/v1/members/me")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(
+                    """
+                                    {
+                                      "preferredThemes": ["조용함", "조용함"]
+                                    }
+                                    """)
+                .principal(principal));
+
+    // then
+    response
+        .andExpect(status().isBadRequest())
+        .andExpect(jsonPath("$.code").value("INVALID_REQUEST"))
+        .andExpect(jsonPath("$.message").value("선호 테마를 중복 선택할 수 없습니다."));
+
+    verifyNoInteractions(memberProfileService);
   }
 }
