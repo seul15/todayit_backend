@@ -189,9 +189,12 @@ class EmailVerificationRedisIntegrationTest {
         redisTemplate.getExpire(
             "auth:email-verification:reset-token:" + memberId, TimeUnit.SECONDS);
 
-    // Then: 두 Key 모두 30분 이내에 만료되도록 설정돼야 합니다.
-    assertTrue(tokenTtl != null && tokenTtl > 0 && tokenTtl <= 1800);
-    assertTrue(latestTokenTtl != null && latestTokenTtl > 0 && latestTokenTtl <= 1800);
+    // Then: Redis 조회 및 테스트 실행 지연을 고려하여 최대 10초의 오차를 허용합니다.
+    assertNotNull(tokenTtl);
+    assertNotNull(latestTokenTtl);
+
+    assertTrue(tokenTtl >= 1790 && tokenTtl <= 1800);
+    assertTrue(latestTokenTtl >= 1790 && latestTokenTtl <= 1800);
 
     // 만료되어 토큰 정보가 사라진 상황을 재현합니다.
     redisTemplate.delete("auth:email-verification:token:" + token);
@@ -259,18 +262,34 @@ class EmailVerificationRedisIntegrationTest {
     String email = UUID.randomUUID() + "@test.com";
     String memberId = UUID.randomUUID().toString();
 
-    String code = service.issueCode(email, EmailVerificationPurpose.PASSWORD_RESET, memberId);
+    String signupCode = service.issueCode(email, EmailVerificationPurpose.SIGNUP);
+
+    String signupToken =
+        service.confirmCode(email, EmailVerificationPurpose.SIGNUP, signupCode).verificationToken();
+
+    String resetCode = service.issueCode(email, EmailVerificationPurpose.PASSWORD_RESET, memberId);
 
     String resetToken =
         service
-            .confirmCode(email, EmailVerificationPurpose.PASSWORD_RESET, code, memberId)
+            .confirmCode(email, EmailVerificationPurpose.PASSWORD_RESET, resetCode, memberId)
             .verificationToken();
 
-    // When & Then
-    assertThrows(
-        InvalidEmailVerificationTokenException.class,
-        () ->
-            service.validateVerificationToken(email, EmailVerificationPurpose.SIGNUP, resetToken));
+    // When & Then: 유효한 가입 인증 세대와 가입 토큰이 존재하는 상태입니다.
+    service.validateVerificationToken(email, EmailVerificationPurpose.SIGNUP, signupToken);
+
+    InvalidEmailVerificationTokenException exception =
+        assertThrows(
+            InvalidEmailVerificationTokenException.class,
+            () ->
+                service.validateVerificationToken(
+                    email, EmailVerificationPurpose.SIGNUP, resetToken));
+
+    assertEquals(MemberErrorCode.EMAIL_VERIFICATION_TOKEN_INVALID, exception.getErrorCode());
+
+    // 목적이 다른 검증 요청으로 정상 토큰까지 무효화되지 않아야 합니다.
+    service.validateVerificationToken(email, EmailVerificationPurpose.SIGNUP, signupToken);
+
+    assertEquals(memberId, service.findPasswordResetMemberId(resetToken));
   }
 
   @Test
@@ -621,19 +640,36 @@ class EmailVerificationRedisIntegrationTest {
     // Given
     GoogleSignupTokenService google =
         new GoogleSignupTokenService(redisTemplate, new ObjectMapper(), signupProofService);
+
     String id = UUID.randomUUID().toString();
     GoogleIdentity identity = new GoogleIdentity(id, null, false);
+
     String first = google.issue(identity);
     String second = google.issue(identity);
+
     assertEquals(identity, google.getVerifiedIdentity(first));
 
     // When
     signupProofService.revoke(MemberProvider.GOOGLE, id);
+
     // Then
-    assertThrows(BusinessException.class, () -> google.getVerifiedIdentity(first));
-    assertThrows(BusinessException.class, () -> google.getVerifiedIdentity(second));
+    BusinessException firstException =
+        assertThrows(BusinessException.class, () -> google.getVerifiedIdentity(first));
+
+    BusinessException secondException =
+        assertThrows(BusinessException.class, () -> google.getVerifiedIdentity(second));
+
+    assertEquals(MemberErrorCode.GOOGLE_SIGNUP_TOKEN_INVALID, firstException.getErrorCode());
+
+    assertEquals(MemberErrorCode.GOOGLE_SIGNUP_TOKEN_INVALID, secondException.getErrorCode());
+
+    // 새 가입 토큰은 사용할 수 있지만 이전 토큰은 복구되지 않습니다.
     assertEquals(identity, google.getVerifiedIdentity(google.issue(identity)));
-    assertThrows(BusinessException.class, () -> google.getVerifiedIdentity(first));
+
+    BusinessException revokedException =
+        assertThrows(BusinessException.class, () -> google.getVerifiedIdentity(first));
+
+    assertEquals(MemberErrorCode.GOOGLE_SIGNUP_TOKEN_INVALID, revokedException.getErrorCode());
   }
 
   @Test
@@ -653,7 +689,10 @@ class EmailVerificationRedisIntegrationTest {
     // When
     signupProofService.revoke(MemberProvider.KAKAO, id);
     // Then
-    assertThrows(BusinessException.class, () -> kakao.getVerifiedIdentity(oldKakao));
+    BusinessException exception =
+        assertThrows(BusinessException.class, () -> kakao.getVerifiedIdentity(oldKakao));
+
+    assertEquals(MemberErrorCode.KAKAO_SIGNUP_TOKEN_INVALID, exception.getErrorCode());
     assertEquals(googleIdentity, google.getVerifiedIdentity(googleToken));
     assertEquals(identity, kakao.getVerifiedIdentity(kakao.issue(identity)));
   }

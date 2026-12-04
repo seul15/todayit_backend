@@ -2,6 +2,7 @@ package com.todayit.member.service;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
@@ -10,12 +11,11 @@ import com.todayit.common.auth.jwt.JwtTokenProvider;
 import com.todayit.common.auth.token.RefreshTokenResult;
 import com.todayit.common.auth.token.RefreshTokenService;
 import com.todayit.common.exception.BusinessException;
-import com.todayit.member.repository.MemberRepository;
+import com.todayit.member.exception.MemberErrorCode;
 import com.todayit.member.service.command.LoginCommand;
 import com.todayit.member.service.model.LoginResult;
 import com.todayit.member.service.model.MemberLoginResult;
 import java.util.List;
-import java.util.Optional;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -31,15 +31,12 @@ class LoginFacadeTest {
   @Mock private JwtTokenProvider jwtTokenProvider;
 
   @Mock private RefreshTokenService refreshTokenService;
-  @Mock private MemberRepository memberRepository;
 
   private LoginFacade loginFacade;
 
   @BeforeEach
   void setUp() {
-    loginFacade =
-        new LoginFacade(
-            memberLoginService, jwtTokenProvider, refreshTokenService, memberRepository);
+    loginFacade = new LoginFacade(memberLoginService, jwtTokenProvider, refreshTokenService);
   }
 
   @Test
@@ -66,7 +63,6 @@ class LoginFacadeTest {
     when(refreshTokenService.create(memberId)).thenReturn(refreshTokenResult);
     when(jwtTokenProvider.createAccessToken(memberId, roles, sessionId)).thenReturn(accessToken);
     when(jwtTokenProvider.getAccessTokenExpirationSeconds()).thenReturn(expiresIn);
-    when(memberRepository.findActiveStatusForUpdate(memberId)).thenReturn(Optional.of(true));
 
     // When
     LoginResult result = loginFacade.login(command);
@@ -82,6 +78,7 @@ class LoginFacadeTest {
     assertEquals(expiresIn, result.expiresIn());
 
     verify(memberLoginService).login(command);
+    verify(memberLoginService).validateActiveMemberForTokenIssuance(memberId);
     verify(refreshTokenService).create(memberId);
     verify(jwtTokenProvider).createAccessToken(memberId, roles, sessionId);
     verify(jwtTokenProvider).getAccessTokenExpirationSeconds();
@@ -95,10 +92,16 @@ class LoginFacadeTest {
 
     MemberLoginResult result = new MemberLoginResult(memberId, "테스트", false, List.of("USER"));
 
-    when(memberRepository.findActiveStatusForUpdate(memberId)).thenReturn(Optional.of(false));
+    doThrow(new BusinessException(MemberErrorCode.MEMBER_NOT_FOUND))
+        .when(memberLoginService)
+        .validateActiveMemberForTokenIssuance(memberId);
 
-    // When & Then
-    assertThrows(BusinessException.class, () -> loginFacade.issueTokens(result));
+    // When
+    BusinessException exception =
+        assertThrows(BusinessException.class, () -> loginFacade.issueTokens(result));
+
+    // Then
+    assertEquals(MemberErrorCode.MEMBER_NOT_FOUND, exception.getErrorCode());
 
     verifyNoInteractions(refreshTokenService, jwtTokenProvider);
   }
@@ -111,10 +114,16 @@ class LoginFacadeTest {
 
     MemberLoginResult result = new MemberLoginResult(memberId, "테스트", false, List.of("USER"));
 
-    when(memberRepository.findActiveStatusForUpdate(memberId)).thenReturn(Optional.empty());
+    doThrow(new BusinessException(MemberErrorCode.MEMBER_NOT_FOUND))
+        .when(memberLoginService)
+        .validateActiveMemberForTokenIssuance(memberId);
 
-    // When & Then
-    assertThrows(BusinessException.class, () -> loginFacade.issueTokens(result));
+    // When
+    BusinessException exception =
+        assertThrows(BusinessException.class, () -> loginFacade.issueTokens(result));
+
+    // Then
+    assertEquals(MemberErrorCode.MEMBER_NOT_FOUND, exception.getErrorCode());
 
     verifyNoInteractions(refreshTokenService, jwtTokenProvider);
   }

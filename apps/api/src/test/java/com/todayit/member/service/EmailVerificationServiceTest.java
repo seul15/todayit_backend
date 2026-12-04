@@ -557,12 +557,16 @@ public class EmailVerificationServiceTest {
   void rejectsSignupTokenForPasswordReset() {
     // Given
     when(valueOperations.get("auth:email-verification:token:signup-token"))
-        .thenReturn("SIGNUP:test@test.com");
+        .thenReturn(GENERATION + ":SIGNUP:test@test.com");
 
-    // When & Then
-    assertThrows(
-        InvalidEmailVerificationTokenException.class,
-        () -> emailVerificationService.findPasswordResetMemberId("signup-token"));
+    // When
+    InvalidEmailVerificationTokenException exception =
+        assertThrows(
+            InvalidEmailVerificationTokenException.class,
+            () -> emailVerificationService.findPasswordResetMemberId("signup-token"));
+
+    // Then
+    assertEquals(MemberErrorCode.EMAIL_VERIFICATION_TOKEN_INVALID, exception.getErrorCode());
   }
 
   @Test

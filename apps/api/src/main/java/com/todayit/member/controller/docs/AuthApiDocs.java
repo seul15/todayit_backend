@@ -169,7 +169,7 @@ public interface AuthApiDocs {
                 })),
     @ApiResponse(
         responseCode = "401",
-        description = "Google 인증 실패",
+        description = "Google 인증 실패 또는 토큰 발급 전 회원 비활성화",
         content =
             @Content(
                 mediaType = MediaType.APPLICATION_JSON_VALUE,
@@ -186,19 +186,6 @@ public interface AuthApiDocs {
                                                                             }
                                                                             """)
                 })),
-    @ApiResponse(
-        responseCode = "404",
-        description = "인증 완료 후 로그인 토큰 발급 전에 회원이 탈퇴하거나 비활성화된 경우",
-        content =
-            @Content(
-                mediaType = MediaType.APPLICATION_JSON_VALUE,
-                schema = @Schema(implementation = ErrorResponse.class),
-                examples =
-                    @ExampleObject(
-                        name = "로그인 토큰 발급 대상 회원 없음",
-                        value =
-                            "{\"success\":false,\"code\":\"MEMBER_NOT_FOUND\","
-                                + "\"message\":\"회원을 찾을 수 없습니다.\"}"))),
     @ApiResponse(
         responseCode = "500",
         description = "Google 인증 서버 통신 장애",
@@ -294,7 +281,7 @@ public interface AuthApiDocs {
                 })),
     @ApiResponse(
         responseCode = "401",
-        description = "Kakao 인증 실패",
+        description = "Kakao 인증 실패 또는 토큰 발급 전 회원 비활성화",
         content =
             @Content(
                 mediaType = MediaType.APPLICATION_JSON_VALUE,
@@ -309,19 +296,6 @@ public interface AuthApiDocs {
                                                               "message": "Kakao 인증에 실패했습니다."
                                                             }
                                                             """))),
-    @ApiResponse(
-        responseCode = "404",
-        description = "인증 완료 후 로그인 토큰 발급 전에 회원이 탈퇴하거나 비활성화된 경우",
-        content =
-            @Content(
-                mediaType = MediaType.APPLICATION_JSON_VALUE,
-                schema = @Schema(implementation = ErrorResponse.class),
-                examples =
-                    @ExampleObject(
-                        name = "로그인 토큰 발급 대상 회원 없음",
-                        value =
-                            "{\"success\":false,\"code\":\"MEMBER_NOT_FOUND\","
-                                + "\"message\":\"회원을 찾을 수 없습니다.\"}"))),
     @ApiResponse(
         responseCode = "500",
         description = "Kakao 인증 서버 통신 장애",

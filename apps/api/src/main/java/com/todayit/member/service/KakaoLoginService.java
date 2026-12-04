@@ -113,7 +113,18 @@ public class KakaoLoginService {
         new MemberLoginResult(member.getId(), member.getNickname(), false, roles);
 
     // 기존 LOCAL 및 GOOGLE 로그인과 동일하게 토큰 발급
-    LoginResult loginResult = loginFacade.issueTokens(authenticatedMember);
+    LoginResult loginResult;
+
+    try {
+      loginResult = loginFacade.issueTokens(authenticatedMember);
+    } catch (BusinessException exception) {
+      // 토큰 발급 직전에 탈퇴한 회원도 기존 Kakao 인증 실패 응답으로 처리합니다.
+      if (exception.getErrorCode() == MemberErrorCode.MEMBER_NOT_FOUND) {
+        throw new BusinessException(MemberErrorCode.KAKAO_AUTHENTICATION_FAILED);
+      }
+
+      throw exception;
+    }
 
     return KakaoLoginResult.existingMember(loginResult);
   }

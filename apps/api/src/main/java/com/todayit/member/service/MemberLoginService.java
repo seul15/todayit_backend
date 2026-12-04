@@ -1,10 +1,12 @@
 package com.todayit.member.service;
 
 import com.todayit.common.auth.service.LoginAttemptService;
+import com.todayit.common.exception.BusinessException;
 import com.todayit.member.entity.Member;
 import com.todayit.member.entity.MemberProvider;
 import com.todayit.member.exception.LoginFailedException;
 import com.todayit.member.exception.LoginLockedException;
+import com.todayit.member.exception.MemberErrorCode;
 import com.todayit.member.repository.MemberRepository;
 import com.todayit.member.service.command.LoginCommand;
 import com.todayit.member.service.model.MemberLoginResult;
@@ -12,6 +14,7 @@ import com.todayit.member.util.EmailNormalizer;
 import java.util.List;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
 /** 로컬 회원의 로그인 인증을 처리합니다. */
@@ -103,6 +106,23 @@ public class MemberLoginService {
 
     // 인증 완료된 회원 정보 리턴
     return new MemberLoginResult(member.getId(), member.getNickname(), false, roles);
+  }
+
+  /**
+   * 로그인 토큰 발급 전 회원 행을 잠그고 최신 활성 상태를 확인합니다.
+   *
+   * <p>토큰 발급이 완료될 때까지 회원 행 잠금을 유지하기 위해 호출자의 트랜잭션에 참여합니다.
+   *
+   * @param memberId 로그인 토큰 발급 대상 회원 식별자
+   * @throws BusinessException 회원이 없거나 비활성화된 경우
+   */
+  @Transactional(propagation = Propagation.MANDATORY)
+  public void validateActiveMemberForTokenIssuance(String memberId) {
+    boolean active = memberRepository.findActiveStatusForUpdate(memberId).orElse(false);
+
+    if (!active) {
+      throw new BusinessException(MemberErrorCode.MEMBER_NOT_FOUND);
+    }
   }
 
   private void performDummyPasswordCheck(String password) {

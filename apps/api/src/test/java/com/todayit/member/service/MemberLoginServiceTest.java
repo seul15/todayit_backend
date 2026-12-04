@@ -1,5 +1,6 @@
 package com.todayit.member.service;
 
+import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.anyString;
@@ -9,10 +10,12 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import com.todayit.common.auth.service.LoginAttemptService;
+import com.todayit.common.exception.BusinessException;
 import com.todayit.member.entity.Member;
 import com.todayit.member.entity.MemberProvider;
 import com.todayit.member.exception.LoginFailedException;
 import com.todayit.member.exception.LoginLockedException;
+import com.todayit.member.exception.MemberErrorCode;
 import com.todayit.member.repository.MemberRepository;
 import com.todayit.member.service.command.LoginCommand;
 import com.todayit.member.service.model.MemberLoginResult;
@@ -238,5 +241,53 @@ class MemberLoginServiceTest {
     assertEquals("회원 권한 정보가 없습니다.", exception.getMessage());
 
     verify(loginAttemptService, never()).resetFailures(email);
+  }
+
+  @Test
+  @DisplayName("활성 회원은 로그인 토큰 발급 전 검증에 성공한다")
+  void validatesActiveMemberForTokenIssuance() {
+    // Given
+    String memberId = "member-1";
+
+    when(memberRepository.findActiveStatusForUpdate(memberId)).thenReturn(Optional.of(true));
+
+    // When & Then
+    assertDoesNotThrow(() -> memberLoginService.validateActiveMemberForTokenIssuance(memberId));
+  }
+
+  @Test
+  @DisplayName("비활성 회원은 로그인 토큰을 발급할 수 없다")
+  void rejectsInactiveMemberForTokenIssuance() {
+    // Given
+    String memberId = "member-1";
+
+    when(memberRepository.findActiveStatusForUpdate(memberId)).thenReturn(Optional.of(false));
+
+    // When
+    BusinessException exception =
+        assertThrows(
+            BusinessException.class,
+            () -> memberLoginService.validateActiveMemberForTokenIssuance(memberId));
+
+    // Then
+    assertEquals(MemberErrorCode.MEMBER_NOT_FOUND, exception.getErrorCode());
+  }
+
+  @Test
+  @DisplayName("존재하지 않는 회원은 로그인 토큰을 발급할 수 없다")
+  void rejectsMissingMemberForTokenIssuance() {
+    // Given
+    String memberId = "missing-member";
+
+    when(memberRepository.findActiveStatusForUpdate(memberId)).thenReturn(Optional.empty());
+
+    // When
+    BusinessException exception =
+        assertThrows(
+            BusinessException.class,
+            () -> memberLoginService.validateActiveMemberForTokenIssuance(memberId));
+
+    // Then
+    assertEquals(MemberErrorCode.MEMBER_NOT_FOUND, exception.getErrorCode());
   }
 }

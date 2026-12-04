@@ -171,4 +171,34 @@ class GoogleLoginServiceTest {
     // Then
     assertThat(exception.getErrorCode()).isEqualTo(MemberErrorCode.GOOGLE_AUTH_SERVER_ERROR);
   }
+
+  @Test
+  @DisplayName("Google 로그인 토큰 발급 직전 탈퇴하면 인증 실패 오류를 반환한다")
+  void rejectsLoginWhenMemberWithdrawsBeforeTokenIssuance() {
+    // Given
+    GoogleIdentity identity = new GoogleIdentity("google-123", "test@gmail.com", true);
+
+    when(googleOAuthClient.authenticate("code", "redirect-uri")).thenReturn(identity);
+
+    when(memberRepository.findByProviderAndProviderUserId(MemberProvider.GOOGLE, "google-123"))
+        .thenReturn(Optional.of(member));
+
+    when(member.isActive()).thenReturn(true);
+    when(member.getId()).thenReturn("member-1");
+    when(member.getNickname()).thenReturn("테스트");
+
+    when(memberRepository.findRoleNamesByMemberId("member-1")).thenReturn(List.of("USER"));
+
+    when(loginFacade.issueTokens(any(MemberLoginResult.class)))
+        .thenThrow(new BusinessException(MemberErrorCode.MEMBER_NOT_FOUND));
+
+    // When
+    BusinessException exception =
+        assertThrows(BusinessException.class, () -> service.login("code", "redirect-uri"));
+
+    // Then
+    assertThat(exception.getErrorCode()).isEqualTo(MemberErrorCode.GOOGLE_AUTHENTICATION_FAILED);
+
+    verify(googleSignupTokenService, never()).issue(any());
+  }
 }

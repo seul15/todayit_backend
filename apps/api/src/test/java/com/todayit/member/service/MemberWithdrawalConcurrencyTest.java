@@ -531,9 +531,36 @@ class MemberWithdrawalConcurrencyTest {
     assertThat(countCourseRows("course_scrap", publicCourseId)).isEqualTo(2);
     assertThat(countCourseRows("course_member_like", otherCourseId)).isEqualTo(2);
     assertThat(countCourseRows("course_scrap", otherCourseId)).isEqualTo(2);
+
+    // 탈퇴 회원과 다른 회원의 스크랩이 모두 유효 상태로 유지되는지 확인합니다.
+    for (int courseId : List.of(publicCourseId, privateCourseId, otherCourseId)) {
+      for (String scrapMemberId : List.of(memberId, otherMemberId)) {
+        assertThat(
+                jdbc.queryForObject(
+                    """
+                        SELECT COUNT(*)
+                        FROM course_scrap
+                        WHERE member_id = ?
+                          AND course_id = ?
+                          AND is_active = TRUE
+                          AND is_delete = FALSE
+                        """,
+                    Integer.class,
+                    scrapMemberId,
+                    courseId))
+            .isEqualTo(1);
+      }
+    }
+
     assertThat(
             jdbc.queryForObject(
-                "SELECT COUNT(*) FROM place_scrap WHERE member_id = ? AND place_id = ?",
+                """
+                    SELECT COUNT(*)
+                    FROM place_scrap
+                    WHERE member_id = ?
+                      AND place_id = ?
+                      AND is_deleted = FALSE
+                    """,
                 Integer.class,
                 memberId,
                 placeId))

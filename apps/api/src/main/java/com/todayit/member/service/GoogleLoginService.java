@@ -109,7 +109,18 @@ public class GoogleLoginService {
         new MemberLoginResult(member.getId(), member.getNickname(), false, roles);
 
     // LOCAL 로그인과 동일한 방식으로 Access Token 및 Refresh Token 발급
-    LoginResult loginResult = loginFacade.issueTokens(authenticatedMember);
+    LoginResult loginResult;
+
+    try {
+      loginResult = loginFacade.issueTokens(authenticatedMember);
+    } catch (BusinessException exception) {
+      // 토큰 발급 직전에 탈퇴한 회원도 기존 Google 인증 실패 응답으로 처리합니다.
+      if (exception.getErrorCode() == MemberErrorCode.MEMBER_NOT_FOUND) {
+        throw new BusinessException(MemberErrorCode.GOOGLE_AUTHENTICATION_FAILED);
+      }
+
+      throw exception;
+    }
 
     // 기존 회원은 별도 회원가입 없이 Today-it에 로그인
     return GoogleLoginResult.existingMember(loginResult);
