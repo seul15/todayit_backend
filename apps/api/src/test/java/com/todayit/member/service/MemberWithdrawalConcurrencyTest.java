@@ -6,7 +6,9 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.doThrow;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.reset;
+import static org.mockito.Mockito.verify;
 
 import com.todayit.common.auth.jwt.JwtTokenProvider;
 import com.todayit.common.auth.token.RefreshTokenService;
@@ -33,7 +35,9 @@ import com.todayit.member.service.command.SignupCommand;
 import com.todayit.member.service.model.LoginResult;
 import com.todayit.member.service.model.MemberLoginResult;
 import com.todayit.member.service.model.TokenRefreshResult;
+import java.time.Duration;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.CountDownLatch;
@@ -57,6 +61,10 @@ import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
+import org.springframework.transaction.IllegalTransactionStateException;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
+import org.springframework.transaction.support.TransactionTemplate;
 import org.testcontainers.containers.GenericContainer;
 import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
@@ -107,6 +115,8 @@ class MemberWithdrawalConcurrencyTest {
   @Autowired private TokenRefreshService tokenRefreshService;
   @Autowired private KakaoSignupTokenService kakaoSignupTokenService;
   @Autowired private MemberWithdrawalService memberWithdrawalService;
+  @Autowired private LoginRequestService loginRequestService;
+  @Autowired private PlatformTransactionManager transactionManager;
 
   @MockitoSpyBean private EmailVerificationService emailVerificationService;
   @MockitoBean private ResendEmailClient resendEmailClient;
@@ -1252,5 +1262,207 @@ class MemberWithdrawalConcurrencyTest {
     assertThat(newMember.isActive()).isTrue();
 
     assertInactiveMember();
+  }
+
+  @Test
+  @DisplayName("동일 이메일의 동시 로그인 요청은 기존 로그인 트랜잭션 진입 전에 거부된다")
+  void rejectsConcurrentLoginBeforeTransaction() throws Exception {
+    // Given
+    String email = prepareLocalMember();
+    String key = "auth:login:in-progress:" + email;
+
+    LoginCommand firstCommand = new LoginCommand(email, "CurrentPassword123!");
+
+    LoginCommand duplicateCommand =
+        new LoginCommand(" " + email.toUpperCase(Locale.ROOT) + " ", "CurrentPassword123!");
+
+    CountDownLatch beforeCreate = new CountDownLatch(1);
+    CountDownLatch continueCreate = new CountDownLatch(1);
+
+    // 첫 번째 요청이 회원 행을 잠근 상태에서 토큰 발급 직전까지 진행합니다.
+    doAnswer(
+            invocation -> {
+              assertThat(TransactionSynchronizationManager.isActualTransactionActive()).isTrue();
+
+              pauseRequest(beforeCreate, continueCreate);
+
+              return invocation.callRealMethod();
+            })
+        .when(refreshTokenService)
+        .create(memberId);
+
+    try (ExecutorService executor = Executors.newFixedThreadPool(2)) {
+      Future<LoginResult> first = executor.submit(() -> loginRequestService.login(firstCommand));
+
+      try {
+        assertThat(beforeCreate.await(10, TimeUnit.SECONDS)).isTrue();
+
+        // When
+        Future<LoginResult> duplicate =
+            executor.submit(() -> loginRequestService.login(duplicateCommand));
+
+        // Then: 첫 번째 트랜잭션이 종료되지 않았더라도 즉시 거부되어야 합니다.
+        ExecutionException failure =
+            assertThrows(ExecutionException.class, () -> duplicate.get(5, TimeUnit.SECONDS));
+
+        assertThat(failure.getCause())
+            .isInstanceOfSatisfying(
+                BusinessException.class,
+                exception ->
+                    assertThat(exception.getErrorCode())
+                        .isEqualTo(MemberErrorCode.LOGIN_IN_PROGRESS));
+
+        // 중복 요청은 기존 회원 로그인 서비스까지 도달하지 않습니다.
+        verify(memberLoginService, never()).login(duplicateCommand);
+
+        // 동시 요청 거부는 비밀번호 실패 횟수에 포함하지 않습니다.
+        assertThat(redisTemplate.hasKey("auth:login:attempt:" + email)).isFalse();
+
+        // 선점 상태는 비정상 종료를 대비한 5분 TTL을 갖습니다.
+        assertThat(redisTemplate.getExpire(key, TimeUnit.SECONDS)).isBetween(290L, 300L);
+
+      } finally {
+        continueCreate.countDown();
+      }
+
+      LoginResult result = first.get(20, TimeUnit.SECONDS);
+
+      assertThat(result.accessToken()).isNotBlank();
+      assertThat(result.refreshToken()).isNotBlank();
+    }
+
+    // 기존 로그인 트랜잭션 종료 이후 선점 상태가 제거됩니다.
+    assertThat(redisTemplate.hasKey(key)).isFalse();
+
+    // 첫 번째 요청 완료 후 동일 이메일로 다시 로그인할 수 있습니다.
+    LoginResult retried = loginRequestService.login(firstCommand);
+
+    assertThat(retried.accessToken()).isNotBlank();
+  }
+
+  @Test
+  @DisplayName("다른 이메일의 로그인 요청은 기존 선점 상태에 영향을 받지 않는다")
+  void allowsLoginForDifferentEmail() {
+    // Given
+    String email = prepareLocalMember();
+
+    String otherEmail = "other-" + memberId + "@test.com";
+    String otherKey = "auth:login:in-progress:" + otherEmail;
+
+    redisTemplate.opsForValue().set(otherKey, UUID.randomUUID().toString(), Duration.ofMinutes(5));
+
+    try {
+      // When
+      LoginResult result =
+          loginRequestService.login(new LoginCommand(email, "CurrentPassword123!"));
+
+      // Then
+      assertThat(result.accessToken()).isNotBlank();
+      assertThat(result.refreshToken()).isNotBlank();
+
+      assertThat(redisTemplate.hasKey(otherKey)).isTrue();
+
+      assertThat(redisTemplate.hasKey("auth:login:in-progress:" + email)).isFalse();
+
+    } finally {
+      redisTemplate.delete(otherKey);
+    }
+  }
+
+  @Test
+  @DisplayName("로그인에 실패해도 요청 선점 상태를 해제하고 실패 횟수는 유지한다")
+  void releasesLoginRequestAfterAuthenticationFailure() {
+    // Given
+    String email = prepareLocalMember();
+    String key = "auth:login:in-progress:" + email;
+    String attemptKey = "auth:login:attempt:" + email;
+
+    try {
+      // When
+      LoginFailedException exception =
+          assertThrows(
+              LoginFailedException.class,
+              () -> loginRequestService.login(new LoginCommand(email, "wrong-password")));
+
+      // Then
+      assertThat(exception.getErrorCode()).isEqualTo(MemberErrorCode.LOGIN_FAILED);
+
+      assertThat(redisTemplate.hasKey(key)).isFalse();
+
+      assertThat(redisTemplate.opsForValue().get(attemptKey)).isEqualTo("1");
+
+      // 선점 해제 이후에는 올바른 비밀번호로 다시 로그인할 수 있습니다.
+      LoginResult result =
+          loginRequestService.login(new LoginCommand(email, "CurrentPassword123!"));
+
+      assertThat(result.accessToken()).isNotBlank();
+
+      assertThat(redisTemplate.hasKey(attemptKey)).isFalse();
+
+    } finally {
+      redisTemplate.delete(List.of(key, attemptKey));
+    }
+  }
+
+  @Test
+  @DisplayName("이전 로그인 요청은 새로 선점된 요청의 상태를 삭제하지 않는다")
+  void preservesNewLoginRequestOwnership() {
+    // Given
+    String email = prepareLocalMember();
+    String key = "auth:login:in-progress:" + email;
+    String newRequestId = UUID.randomUUID().toString();
+
+    doAnswer(
+            invocation -> {
+              // 기존 선점 상태의 만료와 새로운 요청의 선점을 재현합니다.
+              redisTemplate.delete(key);
+
+              assertThat(
+                      redisTemplate
+                          .opsForValue()
+                          .setIfAbsent(key, newRequestId, Duration.ofMinutes(5)))
+                  .isTrue();
+
+              return invocation.callRealMethod();
+            })
+        .when(refreshTokenService)
+        .create(memberId);
+
+    try {
+      // When
+      LoginResult result =
+          loginRequestService.login(new LoginCommand(email, "CurrentPassword123!"));
+
+      // Then
+      assertThat(result.accessToken()).isNotBlank();
+
+      assertThat(redisTemplate.opsForValue().get(key)).isEqualTo(newRequestId);
+
+    } finally {
+      redisTemplate.delete(key);
+    }
+  }
+
+  @Test
+  @DisplayName("이미 시작된 DB 트랜잭션에서는 로그인 요청 선점을 수행하지 않는다")
+  void rejectsLoginRequestInsideTransaction() {
+    // Given
+    String email = prepareLocalMember();
+    String key = "auth:login:in-progress:" + email;
+
+    LoginCommand command = new LoginCommand(email, "CurrentPassword123!");
+
+    TransactionTemplate transactionTemplate = new TransactionTemplate(transactionManager);
+
+    // When & Then
+    assertThrows(
+        IllegalTransactionStateException.class,
+        () ->
+            transactionTemplate.executeWithoutResult(
+                transaction -> loginRequestService.login(command)));
+
+    assertThat(redisTemplate.hasKey(key)).isFalse();
+
+    verify(memberLoginService, never()).login(command);
   }
 }

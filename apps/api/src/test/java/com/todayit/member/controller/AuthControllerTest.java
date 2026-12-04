@@ -27,7 +27,7 @@ import com.todayit.member.exception.MemberErrorCode;
 import com.todayit.member.service.EmailVerificationService;
 import com.todayit.member.service.GoogleLoginService;
 import com.todayit.member.service.KakaoLoginService;
-import com.todayit.member.service.LoginFacade;
+import com.todayit.member.service.LoginRequestService;
 import com.todayit.member.service.LogoutService;
 import com.todayit.member.service.PasswordResetService;
 import com.todayit.member.service.SignupFacade;
@@ -57,7 +57,7 @@ import tools.jackson.databind.ObjectMapper;
 @ExtendWith(MockitoExtension.class)
 class AuthControllerTest {
 
-  @Mock private LoginFacade loginFacade;
+  @Mock private LoginRequestService loginRequestService;
 
   @Mock private LogoutService logoutService;
 
@@ -82,7 +82,7 @@ class AuthControllerTest {
   void setUp() {
     AuthController authController =
         new AuthController(
-            loginFacade,
+            loginRequestService,
             logoutService,
             signupService,
             emailVerificationService,
@@ -110,7 +110,7 @@ class AuthControllerTest {
 
     LoginResult result = new LoginResult(member, "access-token", "refresh-token", 1800L);
 
-    when(loginFacade.login(any())).thenReturn(result);
+    when(loginRequestService.login(any())).thenReturn(result);
 
     // When
     ResultActions response =
@@ -132,7 +132,7 @@ class AuthControllerTest {
         .andExpect(jsonPath("$.data.member.roles[0]").value("DEV"))
         .andExpect(jsonPath("$.data.member.roles[1]").value("USER"));
 
-    verify(loginFacade).login(any());
+    verify(loginRequestService).login(any());
   }
 
   @Test
@@ -141,7 +141,7 @@ class AuthControllerTest {
     // Given
     LoginRequest request = new LoginRequest("test@test.com", "wrong-password");
 
-    when(loginFacade.login(any())).thenThrow(new LoginFailedException(3));
+    when(loginRequestService.login(any())).thenThrow(new LoginFailedException(3));
 
     // When
     ResultActions response =
@@ -165,7 +165,7 @@ class AuthControllerTest {
     // Given
     LoginRequest request = new LoginRequest("test@test.com", "wrong-password");
 
-    when(loginFacade.login(any())).thenThrow(new LoginLockedException());
+    when(loginRequestService.login(any())).thenThrow(new LoginLockedException());
 
     // When
     ResultActions response =
@@ -233,7 +233,7 @@ class AuthControllerTest {
         .andExpect(jsonPath("$.code").value("INVALID_REQUEST"))
         .andExpect(jsonPath("$.message").value("이메일은 필수입니다."));
 
-    verify(loginFacade, never()).login(any());
+    verify(loginRequestService, never()).login(any());
   }
 
   @Test
@@ -552,7 +552,7 @@ class AuthControllerTest {
         .andExpect(jsonPath("$.code").value("INVALID_REQUEST"))
         .andExpect(jsonPath("$.message").value("비밀번호는 UTF-8 기준 72바이트 이하로 입력해 주세요."));
 
-    verify(loginFacade, never()).login(any());
+    verify(loginRequestService, never()).login(any());
   }
 
   @Test
@@ -1031,5 +1031,31 @@ class AuthControllerTest {
 
     // 입력값 검증에서 거부하므로 인증번호 검증 서비스는 호출하지 않음
     verify(emailVerificationService, never()).confirmCode(any(), any(), any());
+  }
+
+  @Test
+  @DisplayName("동일 이메일의 로그인 요청이 진행 중이면 409를 반환한다")
+  void returnsConflictWhenLoginIsInProgress() throws Exception {
+    // Given
+    LoginRequest request = new LoginRequest("test@test.com", "password");
+
+    when(loginRequestService.login(any()))
+        .thenThrow(new BusinessException(MemberErrorCode.LOGIN_IN_PROGRESS));
+
+    // When
+    ResultActions response =
+        mockMvc.perform(
+            post("/api/v1/auth/login")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(objectMapper.writeValueAsString(request)));
+
+    // Then
+    response
+        .andExpect(status().isConflict())
+        .andExpect(jsonPath("$.success").value(false))
+        .andExpect(jsonPath("$.code").value("LOGIN_IN_PROGRESS"))
+        .andExpect(jsonPath("$.message").value("로그인 요청을 처리 중입니다. 잠시 후 다시 시도해 주세요."))
+        .andExpect(jsonPath("$.failureCount").doesNotExist())
+        .andExpect(jsonPath("$.maxFailureCount").doesNotExist());
   }
 }

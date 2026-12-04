@@ -26,10 +26,12 @@ import com.todayit.member.entity.Member;
 import com.todayit.member.exception.EmailVerificationCodeExpiredException;
 import com.todayit.member.exception.InvalidEmailVerificationCodeException;
 import com.todayit.member.exception.InvalidEmailVerificationTokenException;
+import com.todayit.member.exception.LoginFailedException;
+import com.todayit.member.exception.LoginLockedException;
 import com.todayit.member.service.EmailVerificationService;
 import com.todayit.member.service.GoogleLoginService;
 import com.todayit.member.service.KakaoLoginService;
-import com.todayit.member.service.LoginFacade;
+import com.todayit.member.service.LoginRequestService;
 import com.todayit.member.service.LogoutService;
 import com.todayit.member.service.PasswordResetService;
 import com.todayit.member.service.SignupFacade;
@@ -57,7 +59,7 @@ import org.springframework.web.bind.annotation.RestController;
 @RestController
 @RequestMapping("/api/v1/auth")
 public class AuthController implements AuthApiDocs {
-  private final LoginFacade loginFacade;
+  private final LoginRequestService loginRequestService;
   private final LogoutService logoutService;
   private final SignupService signupService;
   private final EmailVerificationService emailVerificationService;
@@ -70,7 +72,7 @@ public class AuthController implements AuthApiDocs {
   /**
    * 인증과 회원가입 처리에 필요한 서비스를 받습니다.
    *
-   * @param loginFacade 로그인 처리 Facade
+   * @param loginRequestService 동시 로그인 요청 제한 및 로그인 처리 Service
    * @param logoutService 로그아웃 처리 Service
    * @param signupService 회원가입 처리 Service
    * @param emailVerificationService 이메일 인증 처리 Service
@@ -81,7 +83,7 @@ public class AuthController implements AuthApiDocs {
    * @param passwordResetService 비밀번호 재설정 Service
    */
   public AuthController(
-      LoginFacade loginFacade,
+      LoginRequestService loginRequestService,
       LogoutService logoutService,
       SignupService signupService,
       EmailVerificationService emailVerificationService,
@@ -91,7 +93,7 @@ public class AuthController implements AuthApiDocs {
       SignupFacade signupFacade,
       PasswordResetService passwordResetService) {
 
-    this.loginFacade = loginFacade;
+    this.loginRequestService = loginRequestService;
     this.logoutService = logoutService;
     this.signupService = signupService;
     this.emailVerificationService = emailVerificationService;
@@ -105,19 +107,23 @@ public class AuthController implements AuthApiDocs {
   /**
    * 이메일과 비밀번호로 로그인합니다.
    *
+   * <p>동일 이메일의 로그인 요청이 진행 중이면 중복 요청을 제한합니다.
+   *
    * @param request 로그인 요청
    * @return 로그인 성공 정보와 토큰
+   * @throws InvalidRequestException 필수 입력값이 누락되거나 비밀번호 길이가 올바르지 않은 경우
+   * @throws LoginFailedException 이메일 또는 비밀번호가 올바르지 않은 경우
+   * @throws LoginLockedException 로그인 실패 횟수가 5회 이상인 경우
+   * @throws BusinessException 동일 이메일의 로그인 요청이 진행 중이거나 인증 이후 회원이 비활성화된 경우
+   * @throws IllegalStateException 로그인 요청 처리 상태를 확인할 수 없거나 회원 권한 정보가 없는 경우
    */
   @Override
   @PostMapping("/login")
   public ResponseEntity<CommonResponse<LoginResponse>> login(@RequestBody LoginRequest request) {
-    // 이메일, 비밀번호 입력됐는지 확인
     request.validate();
 
-    // 로그인 요청을 서비스에서 사용할 형태로 변환
-    LoginResult result = loginFacade.login(request.toCommand());
+    LoginResult result = loginRequestService.login(request.toCommand());
 
-    // 로그인 결과를 API 응답으로 리턴
     return ResponseEntity.ok(CommonResponse.success(LoginResponse.from(result)));
   }
 

@@ -42,7 +42,17 @@ public interface AuthApiDocs {
    * @param request 로그인 요청
    * @return 회원 정보와 인증 토큰
    */
-  @Operation(summary = "로그인", description = "로컬 계정의 이메일과 비밀번호를 확인하고 Access/Refresh Token을 발급합니다.")
+  @Operation(
+      summary = "로그인",
+      description =
+          """
+                  로컬 계정의 이메일과 비밀번호를 확인하고 Access/Refresh Token을 발급합니다.
+
+                  - 동일 이메일의 로그인 요청이 진행 중이면 중복 요청을 제한합니다.
+                  - 동시 요청 제한 시 HTTP 409를 반환합니다.
+                  - 동시 요청 제한은 로그인 실패 횟수에 포함하지 않습니다.
+                  - 기존 로그인 요청이 완료된 이후 다시 요청할 수 있습니다.
+                  """)
   @ApiResponses({
     @ApiResponse(
         responseCode = "200",
@@ -91,7 +101,20 @@ public interface AuthApiDocs {
                       name = "로그인 잠금",
                       value =
                           "{\"success\":false,\"code\":\"LOGIN_LOCKED\",\"message\":\"로그인 시도 횟수를 초과했습니다. 비밀번호를 변경해주세요.\",\"failureCount\":5,\"maxFailureCount\":5}")
-                }))
+                })),
+    @ApiResponse(
+        responseCode = "409",
+        description = "동일 이메일의 로그인 요청 처리 중",
+        content =
+            @Content(
+                mediaType = MediaType.APPLICATION_JSON_VALUE,
+                schema = @Schema(implementation = ErrorResponse.class),
+                examples =
+                    @ExampleObject(
+                        name = "동시 로그인 요청 제한",
+                        value =
+                            "{\"success\":false,\"code\":\"LOGIN_IN_PROGRESS\","
+                                + "\"message\":\"로그인 요청을 처리 중입니다. 잠시 후 다시 시도해 주세요.\"}")))
   })
   ResponseEntity<CommonResponse<LoginResponse>> login(LoginRequest request);
 

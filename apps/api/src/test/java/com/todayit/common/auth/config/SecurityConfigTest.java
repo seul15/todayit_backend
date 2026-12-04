@@ -24,7 +24,7 @@ import com.todayit.course.service.CourseFacade;
 import com.todayit.course.service.CourseQueryService;
 import com.todayit.member.service.GoogleLoginService;
 import com.todayit.member.service.KakaoLoginService;
-import com.todayit.member.service.LoginFacade;
+import com.todayit.member.service.LoginRequestService;
 import com.todayit.member.service.MemberWithdrawalService;
 import com.todayit.member.service.PasswordResetService;
 import com.todayit.member.service.model.GoogleLoginResult;
@@ -73,7 +73,7 @@ import org.springframework.web.bind.annotation.RestController;
 public class SecurityConfigTest {
 
   private final MockMvc mockMvc;
-  @MockitoBean private LoginFacade loginFacade;
+  @MockitoBean private LoginRequestService loginRequestService;
 
   @MockitoBean private JwtTokenProvider jwtTokenProvider;
 
@@ -167,7 +167,7 @@ public class SecurityConfigTest {
 
     LoginResult loginResult = new LoginResult(member, "access-token", "refresh-token", 1800L);
 
-    when(loginFacade.login(any())).thenReturn(loginResult);
+    when(loginRequestService.login(any())).thenReturn(loginResult);
 
     // When
     ResultActions result =

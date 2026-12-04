@@ -78,6 +78,8 @@ public enum MemberErrorCode implements ErrorCode {
       "구글 계정 연결 해제에 실패했습니다. 잠시 후 다시 시도해 주세요.",
       ErrorStatus.INTERNAL_SERVER_ERROR),
 
+  LOGIN_IN_PROGRESS("LOGIN_IN_PROGRESS", "로그인 요청을 처리 중입니다. 잠시 후 다시 시도해 주세요.", ErrorStatus.CONFLICT),
+
   MEMBER_NOT_FOUND("MEMBER_NOT_FOUND", "회원을 찾을 수 없습니다.", ErrorStatus.NOT_FOUND),
 
   PROFILE_IMAGE_CONSENT_REQUIRED(
