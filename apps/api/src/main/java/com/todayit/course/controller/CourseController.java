@@ -2,26 +2,33 @@ package com.todayit.course.controller;
 
 import com.todayit.common.pagination.PageResponse;
 import com.todayit.common.pagination.PageResult;
+import com.todayit.common.pagination.PaginationValidator;
 import com.todayit.common.response.CommonResponse;
 import com.todayit.course.controller.docs.CourseApiDocs;
 import com.todayit.course.dto.request.AddCoursePlaceRequest;
+import com.todayit.course.dto.request.ConfirmCourseRequest;
 import com.todayit.course.dto.request.CourseRecommendationRequest;
 import com.todayit.course.dto.request.CourseSearchRequest;
 import com.todayit.course.dto.request.CreateCourseRequest;
+import com.todayit.course.dto.request.SaveCourseDraftRequest;
 import com.todayit.course.dto.request.UpdateCourseConditionsRequest;
 import com.todayit.course.dto.request.UpdateCoursePlaceOrdersRequest;
 import com.todayit.course.dto.request.UpdateCourseTransportRequest;
 import com.todayit.course.dto.request.UpdateCourseVisibilityRequest;
 import com.todayit.course.dto.response.AddCoursePlaceResponse;
 import com.todayit.course.dto.response.CancelCourseScrapResponse;
+import com.todayit.course.dto.response.ConfirmCourseResponse;
 import com.todayit.course.dto.response.CopyCourseResponse;
 import com.todayit.course.dto.response.CourseCardResponse;
 import com.todayit.course.dto.response.CourseDetailResponse;
+import com.todayit.course.dto.response.CourseEstimatedTimeResponse;
 import com.todayit.course.dto.response.CourseLikeResponse;
 import com.todayit.course.dto.response.CourseScrapResponse;
 import com.todayit.course.dto.response.CreateCourseResponse;
+import com.todayit.course.dto.response.DraftCourseCardResponse;
 import com.todayit.course.dto.response.RecommendedCoursesResponse;
 import com.todayit.course.dto.response.RemoveCoursePlaceResponse;
+import com.todayit.course.dto.response.SaveCourseDraftResponse;
 import com.todayit.course.dto.response.UpdateCourseConditionsResponse;
 import com.todayit.course.dto.response.UpdateCoursePlaceOrdersResponse;
 import com.todayit.course.dto.response.UpdateCourseTransportResponse;
@@ -30,8 +37,12 @@ import com.todayit.course.service.CourseFacade;
 import com.todayit.course.service.CourseRecommendationFacade;
 import com.todayit.course.service.command.AddCoursePlaceCommand;
 import com.todayit.course.service.command.UpdateCoursePlaceOrdersCommand;
+import com.todayit.course.service.model.ConfirmCourseResult;
 import com.todayit.course.service.model.CourseCardResult;
+import com.todayit.course.service.model.DraftCourseCardResult;
+import com.todayit.course.service.model.MyCourseSort;
 import com.todayit.course.service.model.RemoveCoursePlaceResult;
+import com.todayit.course.service.model.SaveCourseDraftResult;
 import com.todayit.course.service.model.UpdateCourseConditionsResult;
 import com.todayit.course.service.model.UpdateCoursePlaceOrdersResult;
 import com.todayit.course.service.model.UpdateCourseTransportResult;
@@ -49,6 +60,7 @@ import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 /** 코스 API 요청을 처리합니다. */
@@ -57,6 +69,8 @@ import org.springframework.web.bind.annotation.RestController;
 public class CourseController implements CourseApiDocs {
 
   private static final Logger LOG = LoggerFactory.getLogger(CourseController.class);
+  private static final int DEFAULT_PAGE = 0;
+  private static final int DEFAULT_SIZE = 20;
 
   private final CourseFacade courseFacade;
   private final CourseRecommendationFacade recommendations;
@@ -360,5 +374,108 @@ public class CourseController implements CourseApiDocs {
         courseFacade.updateCourseTransport(authentication.getName(), courseId, request.transport());
     LOG.info("코스 이동수단 변경 완료: courseId={}", courseId);
     return ResponseEntity.ok(CommonResponse.success(UpdateCourseTransportResponse.from(result)));
+  }
+
+  /**
+   * 인증된 회원이 작성한 임시저장(DRAFT) 코스 목록을 조회합니다.
+   *
+   * @param page 페이지 번호 (0부터 시작, 기본값 0)
+   * @param size 페이지 크기 (1 이상, 기본값 20)
+   * @param sort 정렬 기준 (LATEST 또는 OLDEST, 기본값 LATEST)
+   * @param authentication 인증된 회원 정보
+   * @return 임시저장 코스 카드 페이지 응답
+   */
+  @Override
+  @GetMapping("/drafts")
+  public ResponseEntity<CommonResponse<PageResponse<DraftCourseCardResponse>>> findDraftCourses(
+      @RequestParam(defaultValue = "" + DEFAULT_PAGE) int page,
+      @RequestParam(defaultValue = "" + DEFAULT_SIZE) int size,
+      @RequestParam(defaultValue = "LATEST") MyCourseSort sort,
+      Authentication authentication) {
+    PaginationValidator.validate(page, size);
+    PageResult<DraftCourseCardResult> result =
+        courseFacade.findDraftCourses(authentication.getName(), page, size, sort);
+    PageResponse<DraftCourseCardResponse> response =
+        PageResponse.from(result, DraftCourseCardResponse::from);
+    LOG.info(
+        "임시저장 코스 목록 조회 완료: page={}, size={}, sort={}, count={}",
+        response.page(),
+        response.size(),
+        sort,
+        response.content().size());
+    return ResponseEntity.ok(CommonResponse.success(response));
+  }
+
+  /**
+   * 임시저장(DRAFT) 코스를 최초 생성하거나 기존 DRAFT 코스를 갱신합니다.
+   *
+   * @param request 임시저장 요청 본문
+   * @param authentication 인증된 회원 정보
+   * @return 임시저장 결과 응답 (최초 생성 201 Created, 갱신 200 OK)
+   */
+  @Override
+  @PostMapping("/drafts")
+  public ResponseEntity<CommonResponse<SaveCourseDraftResponse>> saveDraft(
+      @RequestBody SaveCourseDraftRequest request, Authentication authentication) {
+    request.validate();
+    SaveCourseDraftResult result =
+        courseFacade.saveDraft(authentication.getName(), request.toCommand());
+    SaveCourseDraftResponse response = SaveCourseDraftResponse.from(result);
+    HttpStatus status = result.created() ? HttpStatus.CREATED : HttpStatus.OK;
+    LOG.info(
+        "코스 임시저장 완료: courseId={}, created={}, version={}, placeCount={}",
+        response.courseId(),
+        result.created(),
+        response.version(),
+        response.places().size());
+    return ResponseEntity.status(status).body(CommonResponse.success(response));
+  }
+
+  /**
+   * 코스 식별자로 저장된 예상시간 스냅샷을 조회합니다.
+   *
+   * @param courseId 코스 식별자
+   * @param authentication 선택 인증 정보
+   * @return 저장된 예상시간 스냅샷 응답
+   */
+  @Override
+  @GetMapping("/{courseId}/estimated-time")
+  public ResponseEntity<CommonResponse<CourseEstimatedTimeResponse>> getCourseEstimatedTime(
+      @PathVariable int courseId, Authentication authentication) {
+    String memberId = authentication != null ? authentication.getName() : null;
+    CourseEstimatedTimeResponse response =
+        CourseEstimatedTimeResponse.from(courseFacade.getCourseEstimatedTime(courseId, memberId));
+    LOG.info(
+        "코스 예상시간 조회 완료: courseId={}, basedOnVersion={}, estimatedTotalMinutes={}",
+        courseId,
+        response.basedOnVersion(),
+        response.estimatedTotalMinutes());
+    return ResponseEntity.ok(CommonResponse.success(response));
+  }
+
+  /**
+   * 임시저장(DRAFT) 코스를 검증하고 소개 생성 후 ACTIVE 상태로 최종 확정합니다.
+   *
+   * @param courseId 확정할 코스 식별자
+   * @param request 최종 확정 요청 본문
+   * @param authentication 인증된 작성자 정보
+   * @return 최종 확정 결과 응답
+   */
+  @Override
+  @PostMapping("/{courseId}/confirm")
+  public ResponseEntity<CommonResponse<ConfirmCourseResponse>> confirmCourse(
+      @PathVariable int courseId,
+      @RequestBody ConfirmCourseRequest request,
+      Authentication authentication) {
+    request.validate();
+    ConfirmCourseResult result =
+        courseFacade.confirmCourse(authentication.getName(), request.toCommand(courseId));
+    ConfirmCourseResponse response = ConfirmCourseResponse.from(result);
+    LOG.info(
+        "코스 최종 확정 완료: courseId={}, status={}, visibility={}",
+        response.courseId(),
+        response.status(),
+        response.visibility());
+    return ResponseEntity.ok(CommonResponse.success(response));
   }
 }

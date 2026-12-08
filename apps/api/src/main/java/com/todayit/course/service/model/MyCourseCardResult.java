@@ -12,7 +12,7 @@ import java.util.List;
  * @param title 코스 제목
  * @param status 코스 상태
  * @param visibility 코스 공개 범위
- * @param thumbnailUrl 코스 대표 썸네일 이미지 URL
+ * @param places 방문 순서대로 정렬된 장소 요약 목록, 없으면 빈 목록
  * @param placeCount 포함된 장소 수
  * @param sidoName 시·도 이름
  * @param sigunguName 시·군·구 이름
@@ -28,7 +28,7 @@ public record MyCourseCardResult(
     String title,
     CourseStatus status,
     CourseVisibility visibility,
-    String thumbnailUrl,
+    List<CourseCardPlaceResult> places,
     int placeCount,
     String sidoName,
     String sigunguName,
@@ -41,6 +41,7 @@ public record MyCourseCardResult(
 
   /** 방어적 복사를 수행합니다. */
   public MyCourseCardResult {
+    places = places == null ? List.of() : List.copyOf(places);
     themes = themes != null ? List.copyOf(themes) : List.of();
   }
 }

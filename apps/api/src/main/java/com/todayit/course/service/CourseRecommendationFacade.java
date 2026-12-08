@@ -5,6 +5,7 @@ import com.todayit.common.exception.InvalidRequestException;
 import com.todayit.course.entity.Course;
 import com.todayit.course.entity.CoursePlace;
 import com.todayit.course.service.command.CourseRecommendationCommand;
+import com.todayit.course.service.model.CourseCardPlaceResult;
 import com.todayit.course.service.model.CoursePlaceItem;
 import com.todayit.course.service.model.CoursePlaceRegion;
 import com.todayit.course.service.model.CourseRecommendationProfile;
@@ -21,6 +22,7 @@ import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 import java.util.stream.Collectors;
 import org.slf4j.Logger;
@@ -91,7 +93,8 @@ public class CourseRecommendationFacade {
   /**
    * 공개·확정 코스를 회원별 추천 순서로 반환합니다.
    *
-   * <p>최근 활동은 30일, 인기는 14일을 사용합니다. 검증된 시간 저장 기능이 연결되기 전에는 시간 상한 요청의 모든 코스를 미확인으로 제외합니다.
+   * <p>최근 활동은 30일, 인기는 14일을 사용합니다. 시간 상한 요청은 저장된 총 예상시간({@code estimatedTotalMinutes}) 중 미만료 값만
+   * 대상으로 필터링합니다.
    *
    * @param memberId 인증된 회원 식별자
    * @param command 검증된 필터
@@ -104,10 +107,6 @@ public class CourseRecommendationFacade {
       String memberId, CourseRecommendationCommand command) {
     CourseRecommendationProfile profile = members.getRecommendationProfile(memberId);
     recommendations.validateThemes(command.themes());
-    if (command.durationMinutes() != null) {
-      LOG.info("추천 코스 조회 완료: 예상시간 미확인으로 시간 필터 결과 없음");
-      return List.of();
-    }
     LocalDateTime now = LocalDateTime.now(clock);
     List<Course> candidates = recommendations.findCandidates();
     if (candidates.isEmpty()) {
@@ -145,6 +144,13 @@ public class CourseRecommendationFacade {
     for (Course course : candidates) {
       Set<String> themes = themeNames(course);
       if (command.transport() != null && command.transport() != course.getTransport()) {
+        continue;
+      }
+      if (command.durationMinutes() != null
+          && (course.getEstimatedTotalMinutes() == null
+              || course.getTimeExpiresAt() == null
+              || now.isAfter(course.getTimeExpiresAt())
+              || course.getEstimatedTotalMinutes() > command.durationMinutes())) {
         continue;
       }
       if (!command.themes().isEmpty() && command.themes().stream().noneMatch(themes::contains)) {
@@ -202,36 +208,82 @@ public class CourseRecommendationFacade {
     Map<Integer, Long> likeCounts = counts(recommendations.countLikes(rankedIds));
     Map<Integer, CoursePlaceItem> placeDetails = places.findPlacesByIds(placeIds);
     List<RecommendedCourseResult> results =
-        rankedIds.stream().map(id -> toCard(byId.get(id), placeDetails, likeCounts)).toList();
+        rankedIds.stream().map(id -> toCard(byId.get(id), placeDetails, likeCounts, now)).toList();
     LOG.info("추천 코스 조회 완료: 후보 {}건, 결과 {}건", candidates.size(), results.size());
     return results;
   }
 
+  /**
+   * 추천 코스에 방문 순서대로 정렬된 장소 요약 목록, 미만료 예상 소요시간, 좋아요 수를 채운다.
+   *
+   * @param course 카드로 표시할 추천 코스
+   * @param details 장소 식별자별 조회 결과
+   * @param likeCounts 코스 식별자별 좋아요 수
+   * @param now 예상시간 만료 여부를 판단하는 기준 시각
+   * @return 사용자에게 표시할 추천 코스 카드
+   */
   private RecommendedCourseResult toCard(
-      Course course, Map<Integer, CoursePlaceItem> details, Map<Integer, Long> likeCounts) {
-    CoursePlaceItem first =
+      Course course,
+      Map<Integer, CoursePlaceItem> details,
+      Map<Integer, Long> likeCounts,
+      LocalDateTime now) {
+    List<CourseCardPlaceResult> cardPlaces =
         course.getCoursePlaces().stream()
-            .min(Comparator.comparingInt(CoursePlace::getOrder))
-            .map(p -> details.get(p.getPlaceId()))
-            .orElse(null);
+            .sorted(Comparator.comparingInt(CoursePlace::getOrder))
+            .map(
+                p -> {
+                  CoursePlaceItem item = details.get(p.getPlaceId());
+                  if (item == null) {
+                    return null;
+                  }
+                  String imageUrl =
+                      item.imageUrl() != null && !item.imageUrl().isBlank()
+                          ? item.imageUrl()
+                          : null;
+                  return new CourseCardPlaceResult(
+                      p.getOrder(), item.placeId(), item.name(), item.category(), imageUrl);
+                })
+            .filter(Objects::nonNull)
+            .toList();
+    Integer durationMinutes =
+        course.getEstimatedTotalMinutes() != null
+                && course.getTimeExpiresAt() != null
+                && !now.isAfter(course.getTimeExpiresAt())
+            ? course.getEstimatedTotalMinutes()
+            : null;
     return new RecommendedCourseResult(
         course.getCourseId(),
         course.getTitle(),
         course.getCourseSummary(),
-        first == null ? null : first.imageUrl(),
+        cardPlaces,
         regionQueryService.getRegionSummary(
             course.getRegions().stream().map(r -> r.getRegionId()).toList()),
         themeNames(course).stream().sorted().toList(),
+        durationMinutes,
         course.getTransport(),
         course.getCoursePlaces().size(),
         likeCounts.getOrDefault(course.getCourseId(), 0L),
+        course.getCreatedAt(),
         course.getUpdatedAt());
   }
 
+  /**
+   * 중복된 테마 이름을 하나로 합쳐 추천 유사도와 카드 표시의 기준으로 사용한다.
+   *
+   * @param course 테마를 읽을 코스
+   * @return 순서를 보장하지 않는 고유 테마 이름 집합
+   */
   private Set<String> themeNames(Course course) {
     return course.getThemes().stream().map(t -> t.getTheme().getName()).collect(Collectors.toSet());
   }
 
+  /**
+   * 시도 코드만 지정하면 해당 시도의 장소를 고르고, 시군구까지 지정하면 두 코드가 일치하는 장소를 고른다.
+   *
+   * @param placeRegions 추천 후보 장소의 지역 정보
+   * @param region 시도 코드 또는 시도와 시군구를 결합한 코드, 지역 조건이 없으면 null
+   * @return 일치한 장소 식별자 집합, 지역 조건이 없으면 빈 집합
+   */
   private Set<Integer> matchingPlaces(List<CoursePlaceRegion> placeRegions, String region) {
     if (region == null) {
       return Set.of();
@@ -246,6 +298,13 @@ public class CourseRecommendationFacade {
         .collect(Collectors.toSet());
   }
 
+  /**
+   * 후보 테마와 최근 좋아요 또는 스크랩한 코스의 테마를 비교한다. 각 교집합의 크기를 합집합의 크기로 나눈 뒤 평균을 구한다.
+   *
+   * @param themes 추천 후보의 테마 이름
+   * @param history 최근 활동 코스별 테마 이름 집합
+   * @return 0에서 1 사이의 평균 유사도, 후보 테마나 최근 활동이 없으면 0
+   */
   private double similarity(Set<String> themes, List<Set<String>> history) {
     if (themes.isEmpty() || history.isEmpty()) {
       return 0.0;
@@ -261,6 +320,12 @@ public class CourseRecommendationFacade {
         .orElse(0.0);
   }
 
+  /**
+   * DB가 반환하는 집계 숫자를 카드 조회에 사용하는 코스 식별자와 좋아요 수 타입으로 변환한다.
+   *
+   * @param rows 각 행에 코스 식별자와 좋아요 수가 순서대로 들어 있는 집계 결과
+   * @return 코스 식별자별 좋아요 수
+   */
   private Map<Integer, Long> counts(List<Object[]> rows) {
     return rows.stream()
         .collect(

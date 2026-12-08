@@ -20,6 +20,8 @@ import com.todayit.common.auth.token.RefreshTokenService;
 import com.todayit.common.pagination.PageResult;
 import com.todayit.course.service.CourseFacade;
 import com.todayit.course.service.CourseRecommendationFacade;
+import com.todayit.course.service.model.CourseEstimatedTimeResult;
+import java.time.LocalDateTime;
 import java.util.List;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -221,6 +223,89 @@ class CourseSecurityTest {
 
     // then
     result.andExpect(status().isUnauthorized());
+    verifyNoInteractions(facade);
+  }
+
+  @Test
+  @DisplayName("임시저장 코스 목록 조회는 공개 상세 경로와 구분하여 비회원 요청을 거부한다")
+  void rejectsAnonymousDraftCourses() throws Exception {
+    // given
+    String path = "/api/v1/courses/drafts";
+
+    // when
+    ResultActions result = mvc.perform(get(path));
+
+    // then
+    result
+        .andExpect(status().isUnauthorized())
+        .andExpect(jsonPath("$.code").value("AUTHENTICATION_REQUIRED"))
+        .andExpect(jsonPath("$.message").value("인증이 필요합니다."));
+    verifyNoInteractions(facade);
+  }
+
+  @Test
+  @DisplayName("코스 임시저장 요청은 비회원 요청을 거부한다")
+  void rejectsAnonymousSaveCourseDraft() throws Exception {
+    // given
+    String request = "{\"places\":[{\"placeId\":12,\"order\":1}]}";
+
+    // when
+    ResultActions result =
+        mvc.perform(
+            post("/api/v1/courses/drafts")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(request));
+
+    // then
+    result
+        .andExpect(status().isUnauthorized())
+        .andExpect(jsonPath("$.code").value("AUTHENTICATION_REQUIRED"));
+    verifyNoInteractions(facade);
+  }
+
+  @Test
+  @DisplayName("코스 예상시간 조회는 비회원 요청도 허용한다")
+  void allowsAnonymousCourseEstimatedTimeLookup() throws Exception {
+    // given
+    CourseEstimatedTimeResult expected =
+        new CourseEstimatedTimeResult(
+            120,
+            25,
+            145,
+            2L,
+            LocalDateTime.of(2026, 11, 15, 10, 5),
+            LocalDateTime.of(2026, 11, 16, 10, 5));
+    when(facade.getCourseEstimatedTime(1, null)).thenReturn(expected);
+
+    // when
+    ResultActions result = mvc.perform(get("/api/v1/courses/1/estimated-time"));
+
+    // then
+    result
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.success").value(true))
+        .andExpect(jsonPath("$.data.estimatedTotalMinutes").value(145));
+    verify(facade).getCourseEstimatedTime(1, null);
+  }
+
+  @Test
+  @DisplayName("코스 최종 확정은 비회원 요청을 거부한다")
+  void rejectsAnonymousCourseConfirm() throws Exception {
+    // given
+    String request =
+        "{\"coursePlaceIds\":[501,502],\"transport\":\"WALKING\",\"visibility\":\"PUBLIC\"}";
+
+    // when
+    ResultActions result =
+        mvc.perform(
+            post("/api/v1/courses/101/confirm")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(request));
+
+    // then
+    result
+        .andExpect(status().isUnauthorized())
+        .andExpect(jsonPath("$.code").value("AUTHENTICATION_REQUIRED"));
     verifyNoInteractions(facade);
   }
 }

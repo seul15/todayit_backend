@@ -6,13 +6,17 @@ import com.todayit.place.client.external.culture.CulturePlaceDataSource;
 import com.todayit.place.client.external.redtable.RedtablePlaceDataSource;
 import com.todayit.place.client.external.support.PlaceSourceHttpClient;
 import com.todayit.place.client.external.tourapi.TourApiPlaceDataSource;
+import com.todayit.place.client.external.tourapi.TourApiRequestBudget;
 import java.time.Duration;
 import java.util.List;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.http.client.reactive.ReactorClientHttpConnector;
 import org.springframework.web.reactive.function.client.WebClient;
+import reactor.netty.http.client.HttpClient;
 
 /** 명시적으로 활성화한 원천만 등록합니다. 등록 또는 앱 시작 시 HTTP 호출은 하지 않습니다. */
 @Configuration(proxyBeanMethods = false)
@@ -23,15 +27,20 @@ public class PlaceSourceConfiguration {
    * TourAPI 원천을 등록합니다.
    *
    * @param properties 공급원별 인증·호출 설정
+   * @param budget 배포 환경이 제공하는 TourAPI 요청 예산
    * @return TourAPI 구현체
    */
   @Bean
   @ConditionalOnProperty(name = "todayit.place.sources.tourapi.enabled", havingValue = "true")
-  public TourApiPlaceDataSource tourApiPlaceDataSource(PlaceSourceProperties properties) {
+  public TourApiPlaceDataSource tourApiPlaceDataSource(
+      PlaceSourceProperties properties, ObjectProvider<TourApiRequestBudget> budget) {
     TourApiProperties tourapi = properties.tourapi();
     return new TourApiPlaceDataSource(
         http(
-            "https://apis.data.go.kr/B551011/KorService2", tourapi.serviceKey(), tourapi.timeout()),
+            "https://apis.data.go.kr/B551011/KorService2",
+            tourapi.serviceKey(),
+            tourapi.timeout(),
+            budget.getIfAvailable(() -> () -> {})::reserve),
         tourapi.mobileApp());
   }
 
@@ -87,10 +96,35 @@ public class PlaceSourceConfiguration {
    * @throws IllegalArgumentException 제한 시간이 양수가 아닐 때
    */
   private PlaceSourceHttpClient http(String baseUrl, String key, Duration timeout) {
+    return new PlaceSourceHttpClient(httpBuilder().build(), baseUrl, key, timeout);
+  }
+
+  /**
+   * 요청 예산 예약 한 건이 HTTP 요청 시도 한 건에 대응하도록 전송 계층 자동 재시도를 끈다.
+   *
+   * @param baseUrl 고정된 공급원 API 주소
+   * @param key URL 인코딩 전 발급키
+   * @param timeout 공급원 응답을 기다릴 최대 시간
+   * @param reserveRequest 전송 전에 실행할 요청 예산 예약 함수
+   * @return 요청 예산을 적용하는 공급원 HTTP 클라이언트
+   * @throws IllegalArgumentException 제한 시간이 양수가 아닐 때
+   */
+  private PlaceSourceHttpClient http(
+      String baseUrl, String key, Duration timeout, Runnable reserveRequest) {
     WebClient client =
-        WebClient.builder()
-            .codecs(codecs -> codecs.defaultCodecs().maxInMemorySize(2 * 1024 * 1024))
+        httpBuilder()
+            .clientConnector(new ReactorClientHttpConnector(HttpClient.create().disableRetry(true)))
             .build();
-    return new PlaceSourceHttpClient(client, baseUrl, key, timeout);
+    return new PlaceSourceHttpClient(client, baseUrl, key, timeout, reserveRequest);
+  }
+
+  /**
+   * 외부 응답을 디코딩할 때 사용할 메모리를 응답당 2 MiB로 제한한다.
+   *
+   * @return 공통 응답 크기 제한이 적용된 HTTP 클라이언트 빌더
+   */
+  private WebClient.Builder httpBuilder() {
+    return WebClient.builder()
+        .codecs(codecs -> codecs.defaultCodecs().maxInMemorySize(2 * 1024 * 1024));
   }
 }

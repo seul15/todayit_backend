@@ -8,10 +8,10 @@ import io.swagger.v3.oas.annotations.media.Schema;
  *
  * @param courseId 생성된 코스 식별자
  */
-@Schema(description = "새로 생성한 임시 코스 식별자 정보입니다.")
+@Schema(description = "코스 생성 응답입니다.")
 public record CreateCourseResponse(
     @Schema(
-            description = "생성된 코스의 식별자입니다.",
+            description = "새로 생성된 임시저장(`DRAFT`) 코스의 식별자입니다.",
             example = "1",
             requiredMode = Schema.RequiredMode.REQUIRED)
         int courseId) {

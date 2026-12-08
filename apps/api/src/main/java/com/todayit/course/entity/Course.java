@@ -61,6 +61,24 @@ public class Course {
   @Column(name = "view_count", nullable = false)
   private int viewCount;
 
+  @Column(name = "version", nullable = false)
+  private long version = 1L;
+
+  @Column(name = "total_travel_minutes")
+  private Integer totalTravelMinutes;
+
+  @Column(name = "estimated_total_minutes")
+  private Integer estimatedTotalMinutes;
+
+  @Column(name = "time_estimate_version")
+  private Long timeEstimateVersion;
+
+  @Column(name = "time_calculated_at")
+  private LocalDateTime timeCalculatedAt;
+
+  @Column(name = "time_expires_at")
+  private LocalDateTime timeExpiresAt;
+
   @Column(name = "created_at", nullable = false, updatable = false)
   private LocalDateTime createdAt;
 
@@ -172,6 +190,25 @@ public class Course {
   }
 
   /**
+   * 임시저장(FAPI-020) 최초 요청으로 제목·콘셉트가 비어 있는 비공개 DRAFT 코스를 생성합니다.
+   *
+   * @param memberId 작성자 식별자
+   * @param transport 이동수단, 미입력 시 null
+   * @param startAt 방문 시작 시각, 미입력 시 null
+   * @param endAt 방문 종료 시각, 미입력 시 null
+   * @param createdAt 서버 생성 시각
+   * @return 초기 버전 1의 비공개 DRAFT 코스
+   */
+  public static Course createDraftForSave(
+      String memberId,
+      CourseTransport transport,
+      LocalDateTime startAt,
+      LocalDateTime endAt,
+      LocalDateTime createdAt) {
+    return new Course(memberId, null, transport, startAt, endAt, List.of(), createdAt);
+  }
+
+  /**
    * 원본 확정 코스로부터 복사된 새 임시 코스를 생성합니다.
    *
    * @param memberId 복사를 수행하는 회원 식별자
@@ -238,6 +275,30 @@ public class Course {
 
   public int getViewCount() {
     return viewCount;
+  }
+
+  public long getVersion() {
+    return version;
+  }
+
+  public Integer getTotalTravelMinutes() {
+    return totalTravelMinutes;
+  }
+
+  public Integer getEstimatedTotalMinutes() {
+    return estimatedTotalMinutes;
+  }
+
+  public Long getTimeEstimateVersion() {
+    return timeEstimateVersion;
+  }
+
+  public LocalDateTime getTimeCalculatedAt() {
+    return timeCalculatedAt;
+  }
+
+  public LocalDateTime getTimeExpiresAt() {
+    return timeExpiresAt;
   }
 
   public LocalDateTime getCreatedAt() {

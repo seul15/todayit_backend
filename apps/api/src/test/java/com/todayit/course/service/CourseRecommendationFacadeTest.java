@@ -14,6 +14,7 @@ import com.todayit.course.entity.CourseTransport;
 import com.todayit.course.entity.CourseVisibility;
 import com.todayit.course.entity.Theme;
 import com.todayit.course.service.command.CourseRecommendationCommand;
+import com.todayit.course.service.model.CourseCardPlaceResult;
 import com.todayit.course.service.model.CoursePlaceItem;
 import com.todayit.course.service.model.CoursePlaceRegion;
 import com.todayit.course.service.model.CourseRecommendationProfile;
@@ -128,12 +129,17 @@ class CourseRecommendationFacadeTest {
   }
 
   @Test
-  @DisplayName("장소 지역, 테마(콘셉트), 이동수단 필터를 함께 적용하고 첫 번째 장소 이미지를 대표 이미지로 설정한다")
+  @DisplayName("장소 지역, 테마(콘셉트), 이동수단 필터를 함께 적용하고 방문 순서대로 장소 요약 목록과 예상시간·생성일시를 설정한다")
   void filtersByPlaceRegionConceptAndTransportTogether() {
     // given
     when(members.getRecommendationProfile("member"))
         .thenReturn(new CourseRecommendationProfile(true, null, null));
     Course matching = course(1, "감성적");
+    LocalDateTime now = LocalDateTime.now(CLOCK);
+    ReflectionTestUtils.setField(matching, "estimatedTotalMinutes", 150);
+    ReflectionTestUtils.setField(matching, "timeExpiresAt", now.plusHours(1));
+    matching.getCoursePlaces().add(CoursePlace.create(matching, 14, 3, 30));
+    matching.getCoursePlaces().add(CoursePlace.create(matching, 15, 2, 30));
     matching.getCoursePlaces().add(CoursePlace.create(matching, 12, 1, 30));
     Course other = course(2, "감성적");
     other.getCoursePlaces().add(CoursePlace.create(other, 13, 1, 30));
@@ -143,7 +149,11 @@ class CourseRecommendationFacadeTest {
             List.of(
                 new CoursePlaceRegion(12, "11", "110"), new CoursePlaceRegion(13, "41", "110")));
     when(places.findPlacesByIds(any()))
-        .thenReturn(Map.of(12, new CoursePlaceItem(12, "카페", "CAFE", null, null, null, "image")));
+        .thenReturn(
+            Map.of(
+                12, new CoursePlaceItem(12, "카페", "CAFE", null, null, null, "image-1"),
+                15, new CoursePlaceItem(15, "식당", "RESTAURANT", null, null, null, null),
+                14, new CoursePlaceItem(14, "공원", "NATURE_WALK", null, null, null, "image-3")));
 
     // when
     List<RecommendedCourseResult> results =
@@ -151,23 +161,49 @@ class CourseRecommendationFacadeTest {
 
     // then
     assertThat(results).extracting(RecommendedCourseResult::courseId).containsExactly(1);
-    assertThat(results.getFirst().thumbnailUrl()).isEqualTo("image");
+    RecommendedCourseResult card = results.getFirst();
+    assertThat(card.places())
+        .containsExactly(
+            new CourseCardPlaceResult(1, 12, "카페", "CAFE", "image-1"),
+            new CourseCardPlaceResult(2, 15, "식당", "RESTAURANT", null),
+            new CourseCardPlaceResult(3, 14, "공원", "NATURE_WALK", "image-3"));
+    assertThat(card.durationMinutes()).isEqualTo(150);
+    assertThat(card.createdAt()).isEqualTo(matching.getCreatedAt());
   }
 
   @Test
-  @DisplayName("durationMinutes 필터가 있으면 방문 예정 시각 차이를 대체 사용하지 않고 총 예상시간이 미확인인 코스를 제외한다")
-  void excludesUnverifiedTimesInsteadOfUsingVisitSchedule() {
+  @DisplayName("durationMinutes 필터는 미만료 총 예상시간 상한 이하인 코스만 포함하고 미확인·만료·상한 초과는 제외한다")
+  void filtersRecommendationsByNonExpiredEstimatedTotalMinutes() {
     // given
     when(members.getRecommendationProfile("member"))
         .thenReturn(new CourseRecommendationProfile(true, null, null));
+    LocalDateTime now = LocalDateTime.now(CLOCK);
+    Course validWithinLimit = course(1, "감성적");
+    ReflectionTestUtils.setField(validWithinLimit, "estimatedTotalMinutes", 120);
+    ReflectionTestUtils.setField(validWithinLimit, "timeExpiresAt", now.plusHours(1));
+
+    Course validOverLimit = course(2, "감성적");
+    ReflectionTestUtils.setField(validOverLimit, "estimatedTotalMinutes", 121);
+    ReflectionTestUtils.setField(validOverLimit, "timeExpiresAt", now.plusHours(1));
+
+    Course expiredWithinLimit = course(3, "감성적");
+    ReflectionTestUtils.setField(expiredWithinLimit, "estimatedTotalMinutes", 60);
+    ReflectionTestUtils.setField(expiredWithinLimit, "timeExpiresAt", now.minusMinutes(1));
+
+    Course unverifiedWithSchedule = course(4, "감성적");
+    ReflectionTestUtils.setField(unverifiedWithSchedule, "startAt", now);
+    ReflectionTestUtils.setField(unverifiedWithSchedule, "endAt", now.plusMinutes(60));
+
+    when(queries.findCandidates())
+        .thenReturn(
+            List.of(validWithinLimit, validOverLimit, expiredWithinLimit, unverifiedWithSchedule));
 
     // when
     List<RecommendedCourseResult> results =
         facade.recommend("member", command(null, List.of(), 120, null));
 
     // then
-    assertThat(results).isEmpty();
-    verify(queries, never()).findCandidates();
+    assertThat(results).extracting(RecommendedCourseResult::courseId).containsExactly(1);
   }
 
   @Test

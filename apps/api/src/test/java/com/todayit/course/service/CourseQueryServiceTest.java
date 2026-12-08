@@ -21,6 +21,7 @@ import com.todayit.course.repository.CourseScrapRepository;
 import com.todayit.course.service.model.CourseResult;
 import com.todayit.course.service.model.CourseScrapSort;
 import com.todayit.course.service.model.CourseSort;
+import com.todayit.course.service.model.MyCourseSort;
 import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Optional;
@@ -259,5 +260,41 @@ class CourseQueryServiceTest {
     // then
     assertThat(result).isEqualTo(expectedPage);
     verify(courseScrapRepository).findScrappedCoursesOldest("member-1", pageRequest);
+  }
+
+  @Test
+  @DisplayName("임시저장 코스를 최신순으로 조회한다")
+  void findsDraftCoursesLatest() {
+    // given
+    CourseQueryService service = new CourseQueryService(courseRepository, courseScrapRepository);
+    PageRequest pageRequest = PageRequest.of(0, 20);
+    Page<Course> expectedPage = new PageImpl<>(List.of(course), pageRequest, 1);
+    when(courseRepository.findDraftsByMemberIdLatest("member-1", pageRequest))
+        .thenReturn(expectedPage);
+
+    // when
+    Page<Course> result = service.findDraftCourses("member-1", 0, 20, MyCourseSort.LATEST);
+
+    // then
+    assertThat(result).isEqualTo(expectedPage);
+    verify(courseRepository).findDraftsByMemberIdLatest("member-1", pageRequest);
+  }
+
+  @Test
+  @DisplayName("임시저장 코스를 오래된순으로 조회한다")
+  void findsDraftCoursesOldest() {
+    // given
+    CourseQueryService service = new CourseQueryService(courseRepository, courseScrapRepository);
+    PageRequest pageRequest = PageRequest.of(0, 20);
+    Page<Course> expectedPage = new PageImpl<>(List.of(course), pageRequest, 1);
+    when(courseRepository.findDraftsByMemberIdOldest("member-1", pageRequest))
+        .thenReturn(expectedPage);
+
+    // when
+    Page<Course> result = service.findDraftCourses("member-1", 0, 20, MyCourseSort.OLDEST);
+
+    // then
+    assertThat(result).isEqualTo(expectedPage);
+    verify(courseRepository).findDraftsByMemberIdOldest("member-1", pageRequest);
   }
 }

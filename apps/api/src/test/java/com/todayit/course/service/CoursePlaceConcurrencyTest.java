@@ -6,12 +6,16 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import com.todayit.course.exception.CourseErrorCode;
 import com.todayit.course.exception.CourseException;
 import com.todayit.course.service.command.AddCoursePlaceCommand;
+import com.todayit.course.service.command.SaveCourseDraftCommand;
+import com.todayit.course.service.command.SaveCourseDraftTimeEstimateCommand;
 import com.todayit.course.service.command.UpdateCoursePlaceOrdersCommand;
 import com.todayit.course.service.model.AddCoursePlaceEntities;
 import java.sql.Connection;
 import java.sql.PreparedStatement;
+import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutionException;
@@ -270,6 +274,56 @@ class CoursePlaceConcurrencyTest {
       assertThat(waiting.isCancelled()).isTrue();
       assertThat(start.getCount()).isEqualTo(1);
     }
+  }
+
+  @Test
+  @DisplayName("장소를 추가하면 저장된 예상시간 스냅샷이 비워지고 버전이 증가해 이전 버전 이동시간 저장이 무시된다")
+  void invalidatesTimeEstimateAndRejectsStaleEstimateAfterAddPlace() {
+    // given
+    LocalDateTime calculatedAt = LocalDateTime.of(2026, 12, 1, 10, 0);
+    jdbc.update(
+        """
+        update course
+        set total_travel_minutes = 30,
+            estimated_total_minutes = 90,
+            time_estimate_version = 1,
+            time_calculated_at = ?,
+            time_expires_at = ?
+        where course_id = ?
+        """,
+        calculatedAt,
+        calculatedAt.plusHours(24),
+        courseId);
+
+    // when
+    service.addPlace(memberId, new AddCoursePlaceCommand(courseId, firstPlaceId, null, 180));
+    service.saveDraft(
+        memberId,
+        new SaveCourseDraftCommand(
+            courseId,
+            false,
+            null,
+            false,
+            null,
+            false,
+            null,
+            new SaveCourseDraftTimeEstimateCommand(1L, 30, calculatedAt.plusMinutes(5))));
+
+    // then
+    Map<String, Object> row =
+        jdbc.queryForMap(
+            """
+            select version, total_travel_minutes, estimated_total_minutes,
+                   time_estimate_version, time_calculated_at, time_expires_at
+            from course where course_id = ?
+            """,
+            courseId);
+    assertThat(((Number) row.get("version")).longValue()).isEqualTo(2L);
+    assertThat(row.get("total_travel_minutes")).isNull();
+    assertThat(row.get("estimated_total_minutes")).isNull();
+    assertThat(row.get("time_estimate_version")).isNull();
+    assertThat(row.get("time_calculated_at")).isNull();
+    assertThat(row.get("time_expires_at")).isNull();
   }
 
   private void awaitReadyAndStart(

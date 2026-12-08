@@ -15,7 +15,11 @@ import com.todayit.course.entity.CourseTransport;
 import com.todayit.course.service.CourseFacade;
 import com.todayit.course.service.CourseRecommendationFacade;
 import com.todayit.course.service.command.CourseRecommendationCommand;
+import com.todayit.course.service.model.CourseCardPlaceResult;
+import com.todayit.course.service.model.RecommendedCourseResult;
 import com.todayit.member.exception.MemberErrorCode;
+import com.todayit.region.service.model.RegionSummaryResult;
+import java.time.LocalDateTime;
 import java.util.List;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -46,7 +50,29 @@ class CourseRecommendationControllerTest {
   @DisplayName("반복 전달된 themes 쿼리 파라미터를 바인딩하고 인증된 회원 기준으로 추천 코스를 조회한다")
   void bindsRepeatedThemesAndUsesAuthenticatedMember() throws Exception {
     // given
-    when(facade.recommend(eq("member"), any())).thenReturn(List.of());
+    LocalDateTime createdAt = LocalDateTime.of(2026, 11, 20, 10, 0);
+    LocalDateTime updatedAt = LocalDateTime.of(2026, 11, 20, 12, 0);
+    RecommendedCourseResult card =
+        new RecommendedCourseResult(
+            1,
+            "성수 갤러리 데이",
+            "성수동 전시와 카페를 함께 즐기는 코스입니다.",
+            List.of(
+                new CourseCardPlaceResult(
+                    1,
+                    10,
+                    "블루엘리펀트 스페이스 성수",
+                    "EXHIBITION_MUSEUM",
+                    "https://example.com/place-1.jpg")),
+            new RegionSummaryResult("11", "서울특별시", "200", "성동구"),
+            List.of("감성적"),
+            180,
+            CourseTransport.WALKING,
+            1,
+            12L,
+            createdAt,
+            updatedAt);
+    when(facade.recommend(eq("member"), any())).thenReturn(List.of(card));
 
     // when
     ResultActions result =
@@ -62,7 +88,15 @@ class CourseRecommendationControllerTest {
     result
         .andExpect(status().isOk())
         .andExpect(jsonPath("$.success").value(true))
-        .andExpect(jsonPath("$.data.courses").isEmpty());
+        .andExpect(jsonPath("$.data.courses[0].courseId").value(1))
+        .andExpect(jsonPath("$.data.courses[0].places[0].order").value(1))
+        .andExpect(jsonPath("$.data.courses[0].places[0].name").value("블루엘리펀트 스페이스 성수"))
+        .andExpect(jsonPath("$.data.courses[0].places[0].category").value("EXHIBITION_MUSEUM"))
+        .andExpect(
+            jsonPath("$.data.courses[0].places[0].imageUrl")
+                .value("https://example.com/place-1.jpg"))
+        .andExpect(jsonPath("$.data.courses[0].durationMinutes").value(180))
+        .andExpect(jsonPath("$.data.courses[0].createdAt").exists());
     verify(facade)
         .recommend(
             "member",

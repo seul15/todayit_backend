@@ -10,11 +10,21 @@ import io.swagger.v3.oas.annotations.media.Schema;
  * @param courseId 코스 식별자
  * @param transport 변경된 이동수단
  */
-@Schema(description = "코스 이동수단 변경 응답")
+@Schema(description = "코스 이동수단 변경 응답입니다.")
 public record UpdateCourseTransportResponse(
-    @Schema(description = "코스 식별자", example = "1", requiredMode = Schema.RequiredMode.REQUIRED)
+    @Schema(description = "코스 식별자입니다.", example = "1", requiredMode = Schema.RequiredMode.REQUIRED)
         int courseId,
-    @Schema(description = "코스 이동수단", example = "CAR", requiredMode = Schema.RequiredMode.REQUIRED)
+    @Schema(
+            description =
+                """
+                변경된 코스 이동수단입니다.
+
+                - `CAR`: 자동차
+                - `WALKING`: 도보
+                - `PUBLIC_TRANSPORT`: 대중교통
+                """,
+            example = "CAR",
+            requiredMode = Schema.RequiredMode.REQUIRED)
         CourseTransport transport) {
 
   /**

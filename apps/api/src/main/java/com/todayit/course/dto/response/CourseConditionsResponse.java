@@ -14,16 +14,63 @@ import java.time.LocalDateTime;
  * @param durationMinutes 총 소요 시간(분), 없으면 null
  * @param transport 이동 수단
  */
-@Schema(description = "코스 생성 조건 응답")
+@Schema(description = "코스 생성 조건 응답입니다.")
 public record CourseConditionsResponse(
-    @Schema(description = "행정 지역 정보입니다. 설정된 지역이 없으면 null입니다.", nullable = true)
+    @Schema(
+            description =
+                """
+                코스 행정 지역 정보입니다.
+
+                - 설정된 지역이 없으면 `null`을 반환합니다.
+                """,
+            nullable = true,
+            requiredMode = Schema.RequiredMode.REQUIRED)
         CourseConditionRegionResponse region,
-    @Schema(description = "코스 시작 일시입니다.", example = "2026-12-01T10:00:00") LocalDateTime startAt,
-    @Schema(description = "코스 종료 일시입니다.", example = "2026-12-01T14:00:00", nullable = true)
+    @Schema(
+            description =
+                """
+                코스 방문 시작 일시입니다.
+
+                - ISO 8601 형식(`yyyy-MM-dd'T'HH:mm:ss`)으로 반환합니다.
+                """,
+            example = "2026-12-01T10:00:00",
+            requiredMode = Schema.RequiredMode.REQUIRED)
+        LocalDateTime startAt,
+    @Schema(
+            description =
+                """
+                코스 방문 종료 일시입니다.
+
+                - ISO 8601 형식(`yyyy-MM-dd'T'HH:mm:ss`)으로 반환합니다.
+                - 미설정 시 `null`을 반환합니다.
+                """,
+            example = "2026-12-01T14:00:00",
+            nullable = true,
+            requiredMode = Schema.RequiredMode.REQUIRED)
         LocalDateTime endAt,
-    @Schema(description = "총 소요 시간(분)입니다.", example = "240", nullable = true)
+    @Schema(
+            description =
+                """
+                총 예상 소요 시간(분)입니다.
+
+                - 분 단위 정수이며, 미설정 시 `null`을 반환합니다.
+                """,
+            example = "240",
+            nullable = true,
+            requiredMode = Schema.RequiredMode.REQUIRED)
         Integer durationMinutes,
-    @Schema(description = "이동 수단입니다.", example = "CAR") CourseTransport transport) {
+    @Schema(
+            description =
+                """
+                코스의 이동수단입니다.
+
+                - `CAR`: 자동차
+                - `WALKING`: 도보
+                - `PUBLIC_TRANSPORT`: 대중교통
+                """,
+            example = "CAR",
+            requiredMode = Schema.RequiredMode.REQUIRED)
+        CourseTransport transport) {
 
   /**
    * 서비스 계층의 조건 결과 모델로부터 응답 DTO를 생성합니다.

@@ -1,6 +1,7 @@
 package com.todayit.course.repository;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.groups.Tuple.tuple;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
 import com.todayit.course.entity.Course;
@@ -318,6 +319,10 @@ class CourseCreationRepositoryTest {
             LocalDateTime.of(2026, 11, 24, 9, 0));
     course = courses.saveAndFlush(course);
     int courseId = course.getCourseId();
+    LocalDateTime calculatedAt = LocalDateTime.of(2026, 11, 24, 10, 0);
+    courses.updateTimeEstimate(
+        courseId, 30, 90, 1L, calculatedAt, calculatedAt.plusHours(24), calculatedAt);
+    entities.clear();
 
     LocalDateTime newStartAt = LocalDateTime.of(2026, 12, 2, 9, 0);
     LocalDateTime newEndAt = LocalDateTime.of(2026, 12, 2, 18, 0);
@@ -335,6 +340,12 @@ class CourseCreationRepositoryTest {
     assertThat(updated.getStartAt()).isEqualTo(newStartAt);
     assertThat(updated.getEndAt()).isEqualTo(newEndAt);
     assertThat(updated.getTransport()).isEqualTo(CourseTransport.PUBLIC_TRANSPORT);
+    assertThat(updated.getVersion()).isEqualTo(2L);
+    assertThat(updated.getTotalTravelMinutes()).isNull();
+    assertThat(updated.getEstimatedTotalMinutes()).isNull();
+    assertThat(updated.getTimeEstimateVersion()).isNull();
+    assertThat(updated.getTimeCalculatedAt()).isNull();
+    assertThat(updated.getTimeExpiresAt()).isNull();
     assertThat(updated.getUpdatedAt()).isEqualTo(updatedAt);
   }
 
@@ -353,6 +364,10 @@ class CourseCreationRepositoryTest {
             LocalDateTime.of(2026, 11, 24, 9, 0));
     course = courses.saveAndFlush(course);
     int courseId = course.getCourseId();
+    LocalDateTime calculatedAt = LocalDateTime.of(2026, 11, 24, 10, 0);
+    courses.updateTimeEstimate(
+        courseId, 30, 90, 1L, calculatedAt, calculatedAt.plusHours(24), calculatedAt);
+    entities.clear();
 
     LocalDateTime updatedAt = LocalDateTime.of(2026, 11, 24, 16, 0);
 
@@ -364,6 +379,12 @@ class CourseCreationRepositoryTest {
     assertThat(updatedCount).isEqualTo(1);
     Course updated = courses.findById(courseId).orElseThrow();
     assertThat(updated.getTransport()).isEqualTo(CourseTransport.WALKING);
+    assertThat(updated.getVersion()).isEqualTo(2L);
+    assertThat(updated.getTotalTravelMinutes()).isNull();
+    assertThat(updated.getEstimatedTotalMinutes()).isNull();
+    assertThat(updated.getTimeEstimateVersion()).isNull();
+    assertThat(updated.getTimeCalculatedAt()).isNull();
+    assertThat(updated.getTimeExpiresAt()).isNull();
     assertThat(updated.getUpdatedAt()).isEqualTo(updatedAt);
   }
 
@@ -420,46 +441,292 @@ class CourseCreationRepositoryTest {
   }
 
   @Test
-  @DisplayName("시간 구간 검색은 분 경계와 초 단위 차이, 미입력 일정을 구분한다")
-  void filtersByScheduledDurationBoundaries() {
+  @DisplayName("시간 구간 검색은 미만료 예상시간의 분 경계와 만료·미확인 코스를 구분한다")
+  void filtersByNonExpiredEstimatedTotalMinutesBoundaries() {
     // given
-    LocalDateTime start = LocalDateTime.of(2026, 12, 1, 23, 0);
-    for (Long seconds : List.of(0L, 7200L, 7201L, 14400L, 14401L, -60L)) {
+    LocalDateTime now = LocalDateTime.of(2026, 12, 1, 12, 0);
+    LocalDateTime futureExpiresAt = now.plusHours(12);
+    LocalDateTime expiredAt = now.minusMinutes(1);
+    for (Integer minutes : List.of(120, 121, 240, 241)) {
       Course course =
           Course.createDraft(
               "member-1",
-              seconds.toString(),
+              minutes.toString(),
               CourseTransport.CAR,
-              start,
-              start.plusSeconds(seconds),
+              now,
+              now.plusHours(1),
               List.of(),
-              start);
+              now);
       ReflectionTestUtils.setField(course, "status", CourseStatus.ACTIVE);
       ReflectionTestUtils.setField(course, "visibility", CourseVisibility.PUBLIC);
+      ReflectionTestUtils.setField(course, "estimatedTotalMinutes", minutes);
+      ReflectionTestUtils.setField(course, "timeExpiresAt", futureExpiresAt);
       courses.save(course);
     }
     Course missing =
-        Course.createDraft("member-1", "미입력", CourseTransport.CAR, start, null, List.of(), start);
+        Course.createDraft(
+            "member-1", "미입력", CourseTransport.CAR, now, now.plusHours(1), List.of(), now);
     ReflectionTestUtils.setField(missing, "status", CourseStatus.ACTIVE);
     ReflectionTestUtils.setField(missing, "visibility", CourseVisibility.PUBLIC);
-    courses.saveAndFlush(missing);
+    courses.save(missing);
+
+    Course expired =
+        Course.createDraft(
+            "member-1", "만료", CourseTransport.CAR, now, now.plusHours(1), List.of(), now);
+    ReflectionTestUtils.setField(expired, "status", CourseStatus.ACTIVE);
+    ReflectionTestUtils.setField(expired, "visibility", CourseVisibility.PUBLIC);
+    ReflectionTestUtils.setField(expired, "estimatedTotalMinutes", 90);
+    ReflectionTestUtils.setField(expired, "timeExpiresAt", expiredAt);
+    courses.save(expired);
+
+    Course missingExpiry =
+        Course.createDraft(
+            "member-1", "만료시각없음", CourseTransport.CAR, now, now.plusHours(1), List.of(), now);
+    ReflectionTestUtils.setField(missingExpiry, "status", CourseStatus.ACTIVE);
+    ReflectionTestUtils.setField(missingExpiry, "visibility", CourseVisibility.PUBLIC);
+    ReflectionTestUtils.setField(missingExpiry, "estimatedTotalMinutes", 180);
+    courses.saveAndFlush(missingExpiry);
     PageRequest pageable = PageRequest.of(0, 1, Sort.by("courseId"));
+
     // when
     Page<Course> under =
         courses.findPublicActiveCoursesInDuration(
-            List.of(-1), false, List.of(""), false, null, null, 120, pageable);
+            List.of(-1), false, List.of(""), false, null, null, 120, now, pageable);
     Page<Course> middle =
         courses.findPublicActiveCoursesInDuration(
-            List.of(-1), false, List.of(""), false, null, 120, 240, pageable);
+            List.of(-1), false, List.of(""), false, null, 120, 240, now, pageable);
     Page<Course> over =
         courses.findPublicActiveCoursesInDuration(
-            List.of(-1), false, List.of(""), false, null, 240, null, pageable);
+            List.of(-1), false, List.of(""), false, null, 240, null, now, pageable);
+
     // then
     assertThat(under.getTotalElements()).isEqualTo(1);
-    assertThat(under.getContent()).extracting(Course::getTitle).containsExactly("7200");
+    assertThat(under.getContent()).extracting(Course::getTitle).containsExactly("120");
     assertThat(middle.getTotalElements()).isEqualTo(2);
-    assertThat(middle.getContent()).extracting(Course::getTitle).containsExactly("7201");
+    assertThat(middle.getContent()).extracting(Course::getTitle).containsExactly("121");
     assertThat(over.getTotalElements()).isEqualTo(1);
-    assertThat(over.getContent()).extracting(Course::getTitle).containsExactly("14401");
+    assertThat(over.getContent()).extracting(Course::getTitle).containsExactly("241");
+  }
+
+  @Test
+  @DisplayName("임시저장 코스 목록 조회는 본인의 삭제되지 않은 DRAFT만 최근 수정·생성순과 오래된순으로 조회한다")
+  void findsOnlyOwnNonDeletedDraftsOrderedBySavedAt() {
+    // given
+    LocalDateTime baseTime = LocalDateTime.of(2026, 12, 1, 10, 0);
+    Course oldestCreatedUpdatedLater =
+        Course.createDraft("member-1", "먼저 생성 후 나중에 수정", null, null, null, List.of(), baseTime);
+    ReflectionTestUtils.setField(oldestCreatedUpdatedLater, "updatedAt", baseTime.plusHours(5));
+    courses.save(oldestCreatedUpdatedLater);
+
+    Course middleDraft =
+        Course.createDraft(
+            "member-1", "중간 생성 미수정", null, null, null, List.of(), baseTime.plusHours(2));
+    courses.save(middleDraft);
+
+    Course activeCourse =
+        Course.createDraft(
+            "member-1",
+            "확정 코스",
+            CourseTransport.CAR,
+            baseTime,
+            baseTime.plusHours(2),
+            List.of(),
+            baseTime);
+    ReflectionTestUtils.setField(activeCourse, "status", CourseStatus.ACTIVE);
+    courses.save(activeCourse);
+
+    Course deletedDraft =
+        Course.createDraft("member-1", "삭제된 임시저장", null, null, null, List.of(), baseTime);
+    ReflectionTestUtils.setField(deletedDraft, "deletedAt", baseTime.plusHours(1));
+    courses.save(deletedDraft);
+
+    Course otherMemberDraft =
+        Course.createDraft("member-2", "타인의 임시저장", null, null, null, List.of(), baseTime);
+    courses.saveAndFlush(otherMemberDraft);
+    entities.clear();
+
+    PageRequest pageable = PageRequest.of(0, 20);
+
+    // when
+    Page<Course> latest = courses.findDraftsByMemberIdLatest("member-1", pageable);
+    Page<Course> oldest = courses.findDraftsByMemberIdOldest("member-1", pageable);
+
+    // then
+    assertThat(latest.getTotalElements()).isEqualTo(2L);
+    assertThat(latest.getContent())
+        .extracting(Course::getCourseId)
+        .containsExactly(oldestCreatedUpdatedLater.getCourseId(), middleDraft.getCourseId());
+    assertThat(oldest.getTotalElements()).isEqualTo(2L);
+    assertThat(oldest.getContent())
+        .extracting(Course::getCourseId)
+        .containsExactly(middleDraft.getCourseId(), oldestCreatedUpdatedLater.getCourseId());
+  }
+
+  @Test
+  @DisplayName("임시저장 코스의 버전과 일정 및 이동수단을 updateDraft로 갱신하고 영속화한다")
+  void updatesDraftVersionAndFieldsViaUpdateDraft() {
+    // given
+    LocalDateTime createdAt = LocalDateTime.of(2026, 12, 1, 10, 0);
+    Course draft = Course.createDraftForSave("member-1", null, null, null, createdAt);
+    draft.getCoursePlaces().add(CoursePlace.create(draft, 12, 1, 30));
+    draft.getCoursePlaces().add(CoursePlace.create(draft, 34, 2, 45));
+    Course saved = courses.saveAndFlush(draft);
+    int courseId = saved.getCourseId();
+    int firstCoursePlaceId = saved.getCoursePlaces().get(0).getCoursePlaceId();
+    int secondCoursePlaceId = saved.getCoursePlaces().get(1).getCoursePlaceId();
+    entities.clear();
+
+    LocalDateTime startAt = LocalDateTime.of(2026, 12, 2, 11, 0);
+    LocalDateTime endAt = LocalDateTime.of(2026, 12, 2, 15, 0);
+    LocalDateTime updatedAt = LocalDateTime.of(2026, 12, 1, 10, 5);
+
+    // when
+    Course locked = courses.findByIdAndMemberIdForUpdate(courseId, "member-1").orElseThrow();
+    locked.getCoursePlaces().forEach(cp -> cp.setOrder(-cp.getOrder()));
+    courses.saveAndFlush(locked);
+    locked.getCoursePlaces().stream()
+        .filter(cp -> cp.getCoursePlaceId() == secondCoursePlaceId)
+        .findFirst()
+        .orElseThrow()
+        .setOrder(1);
+    locked.getCoursePlaces().stream()
+        .filter(cp -> cp.getCoursePlaceId() == firstCoursePlaceId)
+        .findFirst()
+        .orElseThrow()
+        .setOrder(2);
+    courses.saveAndFlush(locked);
+    courses.updateDraft(
+        courseId,
+        startAt,
+        endAt,
+        CourseTransport.WALKING,
+        2L,
+        null,
+        null,
+        null,
+        null,
+        null,
+        updatedAt);
+    entities.clear();
+
+    // then
+    Course reloaded = courses.findByIdWithPlaces(courseId).orElseThrow();
+    assertThat(reloaded.getVersion()).isEqualTo(2L);
+    assertThat(reloaded.getTransport()).isEqualTo(CourseTransport.WALKING);
+    assertThat(reloaded.getStartAt()).isEqualTo(startAt);
+    assertThat(reloaded.getEndAt()).isEqualTo(endAt);
+    assertThat(reloaded.getUpdatedAt()).isEqualTo(updatedAt);
+    assertThat(reloaded.getCoursePlaces())
+        .extracting(CoursePlace::getCoursePlaceId, CoursePlace::getOrder)
+        .containsExactlyInAnyOrder(tuple(secondCoursePlaceId, 1), tuple(firstCoursePlaceId, 2));
+  }
+
+  @Test
+  @DisplayName("예상 이동시간 스냅샷을 updateTimeEstimate로 저장하면 편집 버전은 유지되고 시간 컬럼이 영속화된다")
+  void persistsTimeEstimateSnapshotWithoutChangingVersion() {
+    // given
+    LocalDateTime createdAt = LocalDateTime.of(2026, 12, 1, 10, 0);
+    Course draft =
+        Course.createDraftForSave("member-1", CourseTransport.WALKING, null, null, createdAt);
+    Course saved = courses.saveAndFlush(draft);
+    int courseId = saved.getCourseId();
+    entities.clear();
+
+    LocalDateTime calculatedAt = LocalDateTime.of(2026, 12, 1, 10, 5);
+    LocalDateTime expiresAt = calculatedAt.plusHours(24);
+    LocalDateTime updatedAt = LocalDateTime.of(2026, 12, 1, 10, 6);
+
+    // when
+    courses.updateTimeEstimate(courseId, 25, 115, 1L, calculatedAt, expiresAt, updatedAt);
+    entities.clear();
+
+    // then
+    Course reloaded = courses.findById(courseId).orElseThrow();
+    assertThat(reloaded.getVersion()).isEqualTo(1L);
+    assertThat(reloaded.getTotalTravelMinutes()).isEqualTo(25);
+    assertThat(reloaded.getEstimatedTotalMinutes()).isEqualTo(115);
+    assertThat(reloaded.getTimeEstimateVersion()).isEqualTo(1L);
+    assertThat(reloaded.getTimeCalculatedAt()).isEqualTo(calculatedAt);
+    assertThat(reloaded.getTimeExpiresAt()).isEqualTo(expiresAt);
+    assertThat(reloaded.getUpdatedAt()).isEqualTo(updatedAt);
+  }
+
+  @Test
+  @DisplayName("등록된 전체 콘셉트를 식별자 오름차순으로 조회한다")
+  void findsAllThemesOrderedByThemeIdAsc() {
+    // given
+    jdbc.update("insert into theme (theme_id, name) values (3, '감성적'), (1, '로맨틱'), (2, '아늑함')");
+
+    // when
+    List<Theme> themes = courses.findAllThemes();
+
+    // then
+    assertThat(themes).extracting(Theme::getName).containsExactly("로맨틱", "아늑함", "감성적");
+  }
+
+  @Test
+  @DisplayName("임시저장 코스를 confirmCourse로 확정하면 제목·소개글·유의사항·상태·공개범위가 영속화된다")
+  void confirmsCourseAndPersistsGeneratedFields() {
+    // given
+    LocalDateTime createdAt = LocalDateTime.of(2026, 12, 1, 10, 0);
+    Course draft =
+        Course.createDraftForSave("member-1", CourseTransport.WALKING, null, null, createdAt);
+    Course saved = courses.saveAndFlush(draft);
+    int courseId = saved.getCourseId();
+    entities.clear();
+    LocalDateTime confirmedAt = LocalDateTime.of(2026, 12, 1, 11, 30);
+
+    // when
+    int updatedCount =
+        courses.confirmCourse(
+            courseId,
+            "성수 카페 외 1곳 코스",
+            "성수 카페 -> 서울숲 순서로 둘러보는 데이트 코스입니다.",
+            List.of("주말 방문 전 예약을 확인하세요.", "편한 신발을 추천합니다."),
+            CourseStatus.ACTIVE,
+            CourseVisibility.PUBLIC,
+            confirmedAt);
+    entities.clear();
+
+    // then
+    assertThat(updatedCount).isEqualTo(1);
+    Course reloaded = courses.findById(courseId).orElseThrow();
+    assertThat(reloaded.getTitle()).isEqualTo("성수 카페 외 1곳 코스");
+    assertThat(reloaded.getCourseSummary()).isEqualTo("성수 카페 -> 서울숲 순서로 둘러보는 데이트 코스입니다.");
+    assertThat(reloaded.getBeforeVisit()).containsExactly("주말 방문 전 예약을 확인하세요.", "편한 신발을 추천합니다.");
+    assertThat(reloaded.getStatus()).isEqualTo(CourseStatus.ACTIVE);
+    assertThat(reloaded.getVisibility()).isEqualTo(CourseVisibility.PUBLIC);
+    assertThat(reloaded.getUpdatedAt()).isEqualTo(confirmedAt);
+  }
+
+  @Test
+  @DisplayName("레포지토리에서 예상시간 스냅샷을 무효화하면 DB의 스냅샷이 비워지고 버전이 증가한다")
+  void persistsTimeEstimateInvalidationAndVersionIncrement() {
+    // given
+    LocalDateTime createdAt = LocalDateTime.of(2026, 12, 1, 10, 0);
+    Course course =
+        Course.createDraftForSave("member-1", CourseTransport.WALKING, null, null, createdAt);
+    course = courses.saveAndFlush(course);
+    int courseId = course.getCourseId();
+    LocalDateTime calculatedAt = LocalDateTime.of(2026, 12, 1, 10, 5);
+    courses.updateTimeEstimate(
+        courseId, 30, 90, 1L, calculatedAt, calculatedAt.plusHours(24), calculatedAt);
+    entities.clear();
+
+    // when
+    LocalDateTime updatedAt = LocalDateTime.of(2026, 12, 1, 11, 0);
+    int updatedCount = courses.invalidateTimeEstimate(courseId, updatedAt);
+    entities.clear();
+
+    // then
+    assertThat(updatedCount).isEqualTo(1);
+    Course reloaded = courses.findById(courseId).orElseThrow();
+    assertThat(reloaded.getVersion()).isEqualTo(2L);
+    assertThat(reloaded.getTotalTravelMinutes()).isNull();
+    assertThat(reloaded.getEstimatedTotalMinutes()).isNull();
+    assertThat(reloaded.getTimeEstimateVersion()).isNull();
+    assertThat(reloaded.getTimeCalculatedAt()).isNull();
+    assertThat(reloaded.getTimeExpiresAt()).isNull();
+    assertThat(reloaded.getUpdatedAt()).isEqualTo(updatedAt);
   }
 }

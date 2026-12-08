@@ -5,27 +5,34 @@ import com.todayit.common.pagination.PageResponse;
 import com.todayit.common.response.CommonResponse;
 import com.todayit.common.response.ErrorResponse;
 import com.todayit.course.dto.request.AddCoursePlaceRequest;
+import com.todayit.course.dto.request.ConfirmCourseRequest;
 import com.todayit.course.dto.request.CourseRecommendationRequest;
 import com.todayit.course.dto.request.CourseSearchRequest;
 import com.todayit.course.dto.request.CreateCourseRequest;
+import com.todayit.course.dto.request.SaveCourseDraftRequest;
 import com.todayit.course.dto.request.UpdateCourseConditionsRequest;
 import com.todayit.course.dto.request.UpdateCoursePlaceOrdersRequest;
 import com.todayit.course.dto.request.UpdateCourseTransportRequest;
 import com.todayit.course.dto.request.UpdateCourseVisibilityRequest;
 import com.todayit.course.dto.response.AddCoursePlaceResponse;
 import com.todayit.course.dto.response.CancelCourseScrapResponse;
+import com.todayit.course.dto.response.ConfirmCourseResponse;
 import com.todayit.course.dto.response.CopyCourseResponse;
 import com.todayit.course.dto.response.CourseCardResponse;
 import com.todayit.course.dto.response.CourseDetailResponse;
+import com.todayit.course.dto.response.CourseEstimatedTimeResponse;
 import com.todayit.course.dto.response.CourseLikeResponse;
 import com.todayit.course.dto.response.CourseScrapResponse;
 import com.todayit.course.dto.response.CreateCourseResponse;
+import com.todayit.course.dto.response.DraftCourseCardResponse;
 import com.todayit.course.dto.response.RecommendedCoursesResponse;
 import com.todayit.course.dto.response.RemoveCoursePlaceResponse;
+import com.todayit.course.dto.response.SaveCourseDraftResponse;
 import com.todayit.course.dto.response.UpdateCourseConditionsResponse;
 import com.todayit.course.dto.response.UpdateCoursePlaceOrdersResponse;
 import com.todayit.course.dto.response.UpdateCourseTransportResponse;
 import com.todayit.course.dto.response.UpdateCourseVisibilityResponse;
+import com.todayit.course.service.model.MyCourseSort;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.Parameter;
 import io.swagger.v3.oas.annotations.media.Content;
@@ -62,7 +69,7 @@ public interface CourseApiDocs {
           - 끝자리가 `0`인 시군구 코드만 시도당 최대 3개로 제한하며, 나머지 코드는 개수 제한에서 제외합니다.
           - `themes`: 등록된 콘셉트 이름을 중복 없이 최대 2개까지 선택할 수 있습니다. 생략하면 전체 콘셉트를 조회합니다.
           - `duration`: 단일 선택 구간(`ALL`: 전체, `UNDER_2_HOURS`: 2시간 이하, `TWO_TO_FOUR_HOURS`: 2~4시간, `OVER_4_HOURS`: 4시간 초과)이며 생략 시 `ALL`을 조회합니다.
-          - 시간 구간은 `endAt - startAt` 기준이며, 시각이 없거나 종료 시각이 시작 시각 이후가 아니면 시간 필터에서 제외합니다.
+          - 시간 구간은 저장된 총 예상시간(`estimatedTotalMinutes`, 미만료) 기준이며, 미확인 또는 만료된 코스는 시간 필터에서 제외합니다.
           - `transport`: `CAR`(자동차), `WALKING`(도보), `PUBLIC_TRANSPORT`(대중교통) 중 선택하며 생략 시 전체 이동수단을 조회합니다.
           - `sort`: `LATEST`(최신순, 기본값) 또는 `POPULAR`(인기순) 중 선택합니다.
           - `page`: 페이지 번호 (0부터 시작, 기본값 0)
@@ -88,7 +95,22 @@ public interface CourseApiDocs {
                             "courseId": 1,
                             "title": "행궁동 로맨틱 산책 코스",
                             "courseSummary": "행궁동 일대를 여유롭게 산책하는 데이트 코스입니다.",
-                            "thumbnailUrl": "https://example.com/place.jpg",
+                            "places": [
+                              {
+                                "order": 1,
+                                "placeId": 10,
+                                "name": "블루엘리펀트 스페이스 성수",
+                                "category": "EXHIBITION_MUSEUM",
+                                "imageUrl": "https://example.com/place-1.jpg"
+                              },
+                              {
+                                "order": 2,
+                                "placeId": 20,
+                                "name": "어니언 성수",
+                                "category": "CAFE_DESSERT",
+                                "imageUrl": "https://example.com/place-2.jpg"
+                              }
+                            ],
                             "region": {
                               "sidoCode": "41",
                               "sidoName": "경기도",
@@ -881,6 +903,7 @@ public interface CourseApiDocs {
                         "originalCourseId": 1,
                         "title": null,
                         "status": "DRAFT",
+                        "version": 1,
                         "places": [
                           {
                             "coursePlaceId": 3,
@@ -1570,7 +1593,7 @@ public interface CourseApiDocs {
 
           - `region`: 시·도 2자리(예: `11`) 또는 시·도+시·군·구 5자리(예: `11110`) 코드로 입력하며 생략 시 전체 지역을 대상으로 합니다.
           - `themes`: 등록된 콘셉트 이름을 같은 키로 반복하여 중복 없이 최대 2개까지 전달합니다.
-          - `durationMinutes`: 검증된 총 예상 소요 시간(분)의 상한이며, 입력 시 시간 미확인 코스는 제외됩니다.
+          - `durationMinutes`: 저장된 총 예상시간(분, 미만료)의 상한이며, 입력 시 미확인 또는 만료된 코스는 제외됩니다.
           - `transport`: `CAR`(자동차), `WALKING`(도보), `PUBLIC_TRANSPORT`(대중교통) 중 선택합니다.
           - 선호정보 이용 미동의 또는 개인화 신호가 없으면 최근 인기순으로 대체합니다.
           - 조회 중 외부 AI를 호출하거나 추천 이유를 생성하지 않습니다.
@@ -1641,5 +1664,614 @@ public interface CourseApiDocs {
   })
   CommonResponse<RecommendedCoursesResponse> recommend(
       @ParameterObject CourseRecommendationRequest request,
+      @Parameter(hidden = true) Authentication authentication);
+
+  /**
+   * 인증된 회원이 작성한 임시저장(DRAFT) 코스 목록을 조회합니다.
+   *
+   * @param page 페이지 번호 (0부터 시작, 기본값 0)
+   * @param size 페이지 크기 (1 이상, 기본값 20)
+   * @param sort 정렬 기준 (LATEST 또는 OLDEST, 기본값 LATEST)
+   * @param authentication 인증된 회원 정보
+   * @return 임시저장 코스 카드 페이지 응답
+   */
+  @Operation(
+      summary = "임시저장 코스 목록 조회",
+      description =
+          """
+          로그인한 회원이 작성한 삭제되지 않은 임시저장(`DRAFT`) 코스 목록을 페이지 단위로 조회합니다.
+
+          - 작성자 본인의 임시저장(`DRAFT`) 코스만 조회하며, 확정(`ACTIVE`)·삭제된 코스는 제외합니다.
+          - 확정 전 AI 생성 결과(`title`, `themes`, `courseSummary`, `beforeVisit`)와 공개 범위(`visibility`)는 응답에 포함하지 않습니다.
+          - `sort`는 최근 수정·생성 시각 기준 `LATEST`(최신순, 기본값) 또는 `OLDEST`(오래된순)를 지원합니다.
+          - `page`는 0부터 시작하며, `size`는 1 이상의 정수를 입력합니다(기본값 20).
+          """,
+      security = @SecurityRequirement(name = OpenApiConfig.BEARER_AUTH))
+  @ApiResponses({
+    @ApiResponse(
+        responseCode = "200",
+        description = "임시저장 코스 목록 조회 성공",
+        useReturnTypeSchema = true,
+        content =
+            @Content(
+                mediaType = MediaType.APPLICATION_JSON_VALUE,
+                examples =
+                    @ExampleObject(
+                        value =
+                            """
+                            {
+                              "success": true,
+                              "data": {
+                                "content": [
+                                  {
+                                    "courseId": 10,
+                                    "status": "DRAFT",
+                                    "version": 2,
+                                    "region": {
+                                      "sidoCode": "11",
+                                      "sidoName": "서울특별시",
+                                      "sigunguCode": "110",
+                                      "sigunguName": "종로구"
+                                    },
+                                    "transport": "WALKING",
+                                    "startAt": "2026-12-01T10:00:00",
+                                    "endAt": "2026-12-01T14:00:00",
+                                    "placeCount": 1,
+                                    "places": [
+                                      {
+                                        "coursePlaceId": 101,
+                                        "placeId": 10,
+                                        "name": "블루보틀 삼청",
+                                        "category": "CAFE_DESSERT",
+                                        "address": "서울특별시 종로구 북촌로 5길",
+                                        "latitude": 37.58123400,
+                                        "longitude": 126.98123400,
+                                        "imageUrl": "https://example.com/images/place-1.jpg",
+                                        "order": 1,
+                                        "stayMinutes": 30
+                                      }
+                                    ],
+                                    "createdAt": "2026-12-01T09:00:00",
+                                    "updatedAt": "2026-12-01T09:30:00"
+                                  }
+                                ],
+                                "page": 0,
+                                "size": 20,
+                                "totalElements": 1,
+                                "totalPages": 1
+                              }
+                            }
+                            """))),
+    @ApiResponse(
+        responseCode = "400",
+        description = "페이지 또는 정렬 조회 조건 오류",
+        content =
+            @Content(
+                mediaType = MediaType.APPLICATION_JSON_VALUE,
+                schema = @Schema(implementation = ErrorResponse.class),
+                examples = {
+                  @ExampleObject(
+                      name = "잘못된 페이지 조건",
+                      value =
+                          """
+                          {"success":false,"code":"INVALID_PAGINATION","message":"페이지 요청값이 올바르지 않습니다."}
+                          """),
+                  @ExampleObject(
+                      name = "잘못된 정렬 기준",
+                      value =
+                          """
+                          {"success":false,"code":"INVALID_REQUEST","message":"요청값이 올바르지 않습니다."}
+                          """)
+                })),
+    @ApiResponse(
+        responseCode = "401",
+        description = "인증 정보가 없거나 유효하지 않은 경우",
+        content =
+            @Content(
+                mediaType = MediaType.APPLICATION_JSON_VALUE,
+                schema = @Schema(implementation = ErrorResponse.class),
+                examples =
+                    @ExampleObject(
+                        value =
+                            """
+                            {"success":false,"code":"AUTHENTICATION_REQUIRED","message":"인증이 필요합니다."}
+                            """))),
+    @ApiResponse(
+        responseCode = "500",
+        description = "서버 내부 오류",
+        content =
+            @Content(
+                mediaType = MediaType.APPLICATION_JSON_VALUE,
+                schema = @Schema(implementation = ErrorResponse.class),
+                examples =
+                    @ExampleObject(
+                        value =
+                            """
+                            {"success":false,"code":"INTERNAL_SERVER_ERROR","message":"서버 내부 오류가 발생했습니다."}
+                            """)))
+  })
+  ResponseEntity<CommonResponse<PageResponse<DraftCourseCardResponse>>> findDraftCourses(
+      @Parameter(description = "페이지 번호 (0부터 시작)", example = "0") int page,
+      @Parameter(description = "페이지 크기 (1 이상)", example = "20") int size,
+      @Parameter(description = "정렬 기준 (LATEST: 최신순, OLDEST: 오래된순)", example = "LATEST")
+          MyCourseSort sort,
+      @Parameter(hidden = true) Authentication authentication);
+
+  /**
+   * 코스 임시저장(DRAFT)을 최초 생성하거나 기존 DRAFT를 갱신합니다.
+   *
+   * @param request 임시저장 요청 본문
+   * @param authentication 인증된 회원 정보
+   * @return 임시저장 결과 (최초 생성 201 Created, 갱신 200 OK)
+   */
+  @Operation(
+      summary = "코스 임시저장",
+      description =
+          """
+          임시저장(`DRAFT`) 코스를 최초 생성하거나 기존 `DRAFT` 코스를 갱신합니다.
+
+          - 최초 저장 시 `courseId`를 생략하고 첫 방문을 포함한 `places`를 전달하면 새 `DRAFT`를 생성합니다 (`201 Created`, `version = 1`).
+          - 기존 `DRAFT` 갱신 시 발급받은 `courseId`를 전달하며, 변경 내용을 반영하고 `version`을 1 증가시킵니다 (`200 OK`).
+          - 병합 규칙: 생략한 필드는 기존 값을 유지하고, 허용된 `null`(`transport`, `conditions` 등)은 초기화합니다.
+          - `places`는 전달 시 전체 방문 목록을 교체하며(기존 `coursePlaceId` 유지, 새 방문은 서버가 발급), 생략 시 유지, `[]`는 전체 삭제, `null`은 오류입니다.
+          - 새 방문의 `stayMinutes` 생략 시 기본 30분이 적용되며, 입력 시 1~600분 정수만 허용합니다. 같은 장소는 최대 2회까지 추가할 수 있습니다.
+          - AI 생성 필드(`title`, `themes`, `courseSummary`, `beforeVisit`)와 확정 전 `visibility`는 전달할 수 없습니다.
+          - `timeEstimate`는 최신 저장 완료 후 `courseId`와 함께 별도 전송하며, `basedOnVersion`이 현재 `version`과 일치할 때만 저장합니다(편집 `version` 미증가, 불일치 시 폐기).
+          """,
+      security = @SecurityRequirement(name = OpenApiConfig.BEARER_AUTH))
+  @ApiResponses({
+    @ApiResponse(
+        responseCode = "200",
+        description = "기존 임시저장 코스 갱신 성공",
+        useReturnTypeSchema = true,
+        content =
+            @Content(
+                mediaType = MediaType.APPLICATION_JSON_VALUE,
+                examples =
+                    @ExampleObject(
+                        value =
+                            """
+                            {
+                              "success": true,
+                              "data": {
+                                "courseId": 101,
+                                "status": "DRAFT",
+                                "version": 2,
+                                "transport": "WALKING",
+                                "places": [
+                                  {
+                                    "placeId": 12,
+                                    "coursePlaceId": 501,
+                                    "order": 1,
+                                    "stayMinutes": 45
+                                  },
+                                  {
+                                    "placeId": 34,
+                                    "coursePlaceId": 502,
+                                    "order": 2,
+                                    "stayMinutes": 30
+                                  }
+                                ],
+                                "savedAt": "2026-11-15T10:05:00"
+                              }
+                            }
+                            """))),
+    @ApiResponse(
+        responseCode = "201",
+        description = "임시저장 코스 최초 생성 성공",
+        useReturnTypeSchema = true,
+        content =
+            @Content(
+                mediaType = MediaType.APPLICATION_JSON_VALUE,
+                examples =
+                    @ExampleObject(
+                        value =
+                            """
+                            {
+                              "success": true,
+                              "data": {
+                                "courseId": 101,
+                                "status": "DRAFT",
+                                "version": 1,
+                                "transport": null,
+                                "places": [
+                                  {
+                                    "placeId": 12,
+                                    "coursePlaceId": 501,
+                                    "order": 1,
+                                    "stayMinutes": 30
+                                  }
+                                ],
+                                "savedAt": "2026-11-15T10:00:00"
+                              }
+                            }
+                            """))),
+    @ApiResponse(
+        responseCode = "400",
+        description = "요청 유효성 검증 실패, 금지 필드 포함 또는 확정 코스 수정 시도",
+        content =
+            @Content(
+                mediaType = MediaType.APPLICATION_JSON_VALUE,
+                schema = @Schema(implementation = ErrorResponse.class),
+                examples = {
+                  @ExampleObject(
+                      name = "코스 식별자 오류",
+                      value =
+                          """
+                          {"success":false,"code":"INVALID_COURSE_ID","message":"코스 식별자는 1 이상이어야 합니다."}
+                          """),
+                  @ExampleObject(
+                      name = "지역 코드 오류",
+                      value =
+                          """
+                          {"success":false,"code":"INVALID_COURSE_REGION","message":"시도 코드는 2자리, 시군구 코드는 3자리이어야 합니다."}
+                          """),
+                  @ExampleObject(
+                      name = "시작 시각 누락",
+                      value =
+                          """
+                          {"success":false,"code":"COURSE_START_AT_REQUIRED","message":"시작 시각은 필수입니다."}
+                          """),
+                  @ExampleObject(
+                      name = "종료 시각 또는 소요 시간 오류",
+                      value =
+                          """
+                          {"success":false,"code":"INVALID_COURSE_END_AT","message":"종료 시각은 시작 시각 이후이어야 합니다."}
+                          """),
+                  @ExampleObject(
+                      name = "방문 목록 오류",
+                      value =
+                          """
+                          {"success":false,"code":"INVALID_DRAFT_PLACES","message":"임시저장 방문 장소 목록이 올바르지 않습니다."}
+                          """),
+                  @ExampleObject(
+                      name = "장소 식별자 오류",
+                      value =
+                          """
+                          {"success":false,"code":"INVALID_PLACE_ID","message":"장소 식별자는 1 이상이어야 합니다."}
+                          """),
+                  @ExampleObject(
+                      name = "코스 장소 식별자 오류",
+                      value =
+                          """
+                          {"success":false,"code":"INVALID_COURSE_PLACE_ID","message":"코스 장소 식별자가 올바르지 않습니다."}
+                          """),
+                  @ExampleObject(
+                      name = "방문 순서 오류",
+                      value =
+                          """
+                          {"success":false,"code":"INVALID_COURSE_PLACE_ORDER","message":"방문 순서는 1 이상이어야 합니다."}
+                          """),
+                  @ExampleObject(
+                      name = "임시저장 체류 시간 범위 오류",
+                      value =
+                          """
+                          {"success":false,"code":"INVALID_DRAFT_STAY_MINUTE","message":"체류 시간은 1분 이상 600분 이하이어야 합니다."}
+                          """),
+                  @ExampleObject(
+                      name = "동일 장소 중복 추가 초과",
+                      value =
+                          """
+                          {"success":false,"code":"MAX_PLACE_DUPLICATION_EXCEEDED","message":"동일한 장소는 코스에 최대 2회까지만 추가할 수 있습니다."}
+                          """),
+                  @ExampleObject(
+                      name = "허용되지 않은 필드 포함",
+                      value =
+                          """
+                          {"success":false,"code":"UNSUPPORTED_DRAFT_FIELD","message":"임시저장 요청에 허용되지 않은 필드가 포함되어 있습니다."}
+                          """),
+                  @ExampleObject(
+                      name = "예상 이동시간 요청 오류",
+                      value =
+                          """
+                          {"success":false,"code":"INVALID_DRAFT_TIME_ESTIMATE","message":"예상 이동시간 요청이 올바르지 않습니다."}
+                          """),
+                  @ExampleObject(
+                      name = "확정 코스 수정 불가",
+                      value =
+                          """
+                          {"success":false,"code":"CANNOT_EDIT_ACTIVE_COURSE","message":"확정된 코스는 생성 조건을 수정할 수 없습니다."}
+                          """)
+                })),
+    @ApiResponse(
+        responseCode = "401",
+        description = "인증 실패",
+        content =
+            @Content(
+                mediaType = MediaType.APPLICATION_JSON_VALUE,
+                schema = @Schema(implementation = ErrorResponse.class),
+                examples =
+                    @ExampleObject(
+                        value =
+                            """
+                            {"success":false,"code":"AUTHENTICATION_REQUIRED","message":"인증이 필요합니다."}
+                            """))),
+    @ApiResponse(
+        responseCode = "404",
+        description = "코스가 없거나 작성자가 아닌 경우, 또는 추가하려는 장소가 없는 경우",
+        content =
+            @Content(
+                mediaType = MediaType.APPLICATION_JSON_VALUE,
+                schema = @Schema(implementation = ErrorResponse.class),
+                examples = {
+                  @ExampleObject(
+                      name = "코스 없음 또는 작성자 불일치",
+                      value =
+                          """
+                          {"success":false,"code":"COURSE_NOT_FOUND","message":"코스를 찾을 수 없습니다."}
+                          """),
+                  @ExampleObject(
+                      name = "장소 없음",
+                      value =
+                          """
+                          {"success":false,"code":"PLACE_NOT_FOUND","message":"장소를 찾을 수 없습니다."}
+                          """)
+                })),
+    @ApiResponse(
+        responseCode = "500",
+        description = "서버 내부 오류",
+        content =
+            @Content(
+                mediaType = MediaType.APPLICATION_JSON_VALUE,
+                schema = @Schema(implementation = ErrorResponse.class),
+                examples =
+                    @ExampleObject(
+                        value =
+                            """
+                            {"success":false,"code":"INTERNAL_SERVER_ERROR","message":"서버 내부 오류가 발생했습니다."}
+                            """)))
+  })
+  ResponseEntity<CommonResponse<SaveCourseDraftResponse>> saveDraft(
+      SaveCourseDraftRequest request, @Parameter(hidden = true) Authentication authentication);
+
+  /**
+   * 코스 식별자로 저장된 예상시간 스냅샷을 조회합니다.
+   *
+   * @param courseId 코스 식별자
+   * @param authentication 선택 인증 정보
+   * @return 저장된 예상시간 스냅샷 응답
+   */
+  @Operation(
+      summary = "코스 예상시간 조회",
+      description =
+          """
+          코스에 저장된 체류시간 합계, 장소 간 이동시간 합계, 총 예상시간 스냅샷을 조회합니다.
+
+          - 인증은 선택이며, 공개·확정 코스는 비회원도 조회할 수 있습니다.
+          - 비공개(`PRIVATE`) 코스와 임시저장(`DRAFT`) 코스는 작성자 본인만 조회할 수 있으며, 권한이 없으면 `404 COURSE_NOT_FOUND`를 반환합니다.
+          - `estimatedTotalMinutes`는 `totalStayMinutes + totalTravelMinutes`이며, 체류시간 또는 이동시간이 미입력·미확인 상태이면 `null`입니다.
+          - 이동시간이 저장되지 않았으면 `totalTravelMinutes`는 `null`이며 `0`분으로 대체하지 않습니다.
+          - 유효기간(24시간)이 만료된 경우 기존 저장 값을 참고용으로 반환하며, 공개 시간 필터 대상에서는 제외됩니다.
+          """)
+  @ApiResponses({
+    @ApiResponse(
+        responseCode = "200",
+        description = "코스 예상시간 조회 성공",
+        useReturnTypeSchema = true,
+        content =
+            @Content(
+                mediaType = MediaType.APPLICATION_JSON_VALUE,
+                examples = {
+                  @ExampleObject(
+                      name = "예상시간 저장 완료",
+                      value =
+                          """
+                          {
+                            "success": true,
+                            "data": {
+                              "totalStayMinutes": 120,
+                              "totalTravelMinutes": 25,
+                              "estimatedTotalMinutes": 145,
+                              "basedOnVersion": 2,
+                              "calculatedAt": "2026-11-15T10:05:00",
+                              "expiresAt": "2026-11-16T10:05:00"
+                            }
+                          }
+                          """),
+                  @ExampleObject(
+                      name = "이동시간 미저장",
+                      value =
+                          """
+                          {
+                            "success": true,
+                            "data": {
+                              "totalStayMinutes": 90,
+                              "totalTravelMinutes": null,
+                              "estimatedTotalMinutes": null,
+                              "basedOnVersion": 1,
+                              "calculatedAt": null,
+                              "expiresAt": null
+                            }
+                          }
+                          """)
+                })),
+    @ApiResponse(
+        responseCode = "404",
+        description = "코스가 존재하지 않거나 접근 권한이 없음",
+        content =
+            @Content(
+                mediaType = MediaType.APPLICATION_JSON_VALUE,
+                schema = @Schema(implementation = ErrorResponse.class),
+                examples =
+                    @ExampleObject(
+                        value =
+                            """
+                            {"success":false,"code":"COURSE_NOT_FOUND","message":"코스를 찾을 수 없습니다."}
+                            """))),
+    @ApiResponse(
+        responseCode = "500",
+        description = "서버 내부 오류",
+        content =
+            @Content(
+                mediaType = MediaType.APPLICATION_JSON_VALUE,
+                schema = @Schema(implementation = ErrorResponse.class),
+                examples =
+                    @ExampleObject(
+                        value =
+                            """
+                            {"success":false,"code":"INTERNAL_SERVER_ERROR","message":"서버 내부 오류가 발생했습니다."}
+                            """)))
+  })
+  ResponseEntity<CommonResponse<CourseEstimatedTimeResponse>> getCourseEstimatedTime(
+      @Parameter(description = "코스 식별자입니다.", example = "1", required = true) int courseId,
+      @Parameter(hidden = true) Authentication authentication);
+
+  /**
+   * 임시저장(DRAFT) 코스를 검증하고 소개 생성 후 ACTIVE 상태로 최종 확정합니다.
+   *
+   * @param courseId 확정할 코스 식별자
+   * @param request 최종 확정 요청 본문
+   * @param authentication 인증된 작성자 정보
+   * @return 최종 확정 결과 응답
+   */
+  @Operation(
+      summary = "코스 최종 확정",
+      description =
+          """
+          작성자 소유의 임시저장(`DRAFT`) 코스를 최종 확정(`ACTIVE`)하고 공개 범위를 설정합니다.
+
+          - `coursePlaceIds`는 최소 2개 이상이어야 하며, 저장된 `DRAFT`의 방문 순서 및 `coursePlaceId` 목록과 정확히 일치해야 합니다.
+          - `transport`는 저장된 `DRAFT`의 이동수단(`CAR`, `WALKING`, `PUBLIC_TRANSPORT`)과 일치해야 합니다.
+          - `visibility`는 확정 후 적용할 공개 범위(`PUBLIC`, `PRIVATE`)입니다.
+          - `title`, `themes`, `courseSummary`, `beforeVisit`은 요청으로 받지 않으며 서버(AI 생성기 연동 인터페이스)에서 생성·검증·저장합니다.
+          - 방문 날짜나 체류시간 미입력은 확정 차단 조건이 아닙니다.
+          - 생성·검증·저장 중 오류가 발생하면 트랜잭션을 롤백하여 기존 `DRAFT` 상태를 유지합니다.
+          """,
+      security = @SecurityRequirement(name = OpenApiConfig.BEARER_AUTH))
+  @ApiResponses({
+    @ApiResponse(
+        responseCode = "200",
+        description = "코스 최종 확정 성공",
+        useReturnTypeSchema = true,
+        content =
+            @Content(
+                mediaType = MediaType.APPLICATION_JSON_VALUE,
+                examples =
+                    @ExampleObject(
+                        value =
+                            """
+                            {
+                              "success": true,
+                              "data": {
+                                "courseId": 101,
+                                "title": "성수 카페 외 1곳 코스",
+                                "themes": [],
+                                "courseSummary": "성수 카페 -> 서울숲 순서로 둘러보는 데이트 코스입니다.",
+                                "status": "ACTIVE",
+                                "visibility": "PUBLIC",
+                                "confirmedAt": "2026-11-15T10:30:00",
+                                "beforeVisit": []
+                              }
+                            }
+                            """))),
+    @ApiResponse(
+        responseCode = "400",
+        description = "요청 유효성 검증 실패 또는 저장된 DRAFT 정보와 불일치",
+        content =
+            @Content(
+                mediaType = MediaType.APPLICATION_JSON_VALUE,
+                schema = @Schema(implementation = ErrorResponse.class),
+                examples = {
+                  @ExampleObject(
+                      name = "방문 목록 불일치",
+                      value =
+                          """
+                          {"success":false,"code":"INVALID_CONFIRM_PLACES","message":"확정할 방문 장소 목록이 저장된 임시저장 정보와 일치하지 않습니다."}
+                          """),
+                  @ExampleObject(
+                      name = "코스 장소 식별자 오류",
+                      value =
+                          """
+                          {"success":false,"code":"INVALID_COURSE_PLACE_ID","message":"코스 장소 식별자가 올바르지 않습니다."}
+                          """),
+                  @ExampleObject(
+                      name = "이동수단 누락",
+                      value =
+                          """
+                          {"success":false,"code":"COURSE_TRANSPORT_REQUIRED","message":"이동수단은 필수입니다."}
+                          """),
+                  @ExampleObject(
+                      name = "이동수단 불일치",
+                      value =
+                          """
+                          {"success":false,"code":"INVALID_CONFIRM_TRANSPORT","message":"확정할 이동수단이 저장된 임시저장 정보와 일치하지 않습니다."}
+                          """),
+                  @ExampleObject(
+                      name = "공개 범위 누락",
+                      value =
+                          """
+                          {"success":false,"code":"COURSE_VISIBILITY_REQUIRED","message":"공개 범위는 필수입니다."}
+                          """),
+                  @ExampleObject(
+                      name = "동일 장소 중복 추가 초과",
+                      value =
+                          """
+                          {"success":false,"code":"MAX_PLACE_DUPLICATION_EXCEEDED","message":"동일한 장소는 코스에 최대 2회까지만 추가할 수 있습니다."}
+                          """)
+                })),
+    @ApiResponse(
+        responseCode = "401",
+        description = "인증 실패",
+        content =
+            @Content(
+                mediaType = MediaType.APPLICATION_JSON_VALUE,
+                schema = @Schema(implementation = ErrorResponse.class),
+                examples =
+                    @ExampleObject(
+                        value =
+                            """
+                            {"success":false,"code":"AUTHENTICATION_REQUIRED","message":"인증이 필요합니다."}
+                            """))),
+    @ApiResponse(
+        responseCode = "404",
+        description = "코스가 없거나 작성자가 아니거나 비활성·삭제된 장소가 포함됨",
+        content =
+            @Content(
+                mediaType = MediaType.APPLICATION_JSON_VALUE,
+                schema = @Schema(implementation = ErrorResponse.class),
+                examples = {
+                  @ExampleObject(
+                      name = "코스 없음 또는 작성자 불일치",
+                      value =
+                          """
+                          {"success":false,"code":"COURSE_NOT_FOUND","message":"코스를 찾을 수 없습니다."}
+                          """),
+                  @ExampleObject(
+                      name = "비활성·삭제된 장소 포함",
+                      value =
+                          """
+                          {"success":false,"code":"PLACE_NOT_FOUND","message":"장소를 찾을 수 없습니다."}
+                          """)
+                })),
+    @ApiResponse(
+        responseCode = "409",
+        description = "이미 확정된 코스",
+        content =
+            @Content(
+                mediaType = MediaType.APPLICATION_JSON_VALUE,
+                schema = @Schema(implementation = ErrorResponse.class),
+                examples =
+                    @ExampleObject(
+                        value =
+                            """
+                            {"success":false,"code":"COURSE_ALREADY_CONFIRMED","message":"이미 확정된 코스입니다."}
+                            """))),
+    @ApiResponse(
+        responseCode = "500",
+        description = "소개 생성 실패 또는 서버 내부 오류",
+        content =
+            @Content(
+                mediaType = MediaType.APPLICATION_JSON_VALUE,
+                schema = @Schema(implementation = ErrorResponse.class),
+                examples =
+                    @ExampleObject(
+                        value =
+                            """
+                            {"success":false,"code":"COURSE_AI_GENERATION_FAILED","message":"코스 소개 생성에 실패했습니다."}
+                            """)))
+  })
+  ResponseEntity<CommonResponse<ConfirmCourseResponse>> confirmCourse(
+      @Parameter(description = "확정할 코스 식별자입니다.", example = "101", required = true) int courseId,
+      ConfirmCourseRequest request,
       @Parameter(hidden = true) Authentication authentication);
 }

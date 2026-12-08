@@ -1,6 +1,10 @@
 package com.todayit.course.service;
 
 import com.todayit.common.pagination.PageResult;
+import com.todayit.course.ai.CourseSummaryGenerationInput;
+import com.todayit.course.ai.CourseSummaryGenerationResult;
+import com.todayit.course.ai.CourseSummaryGenerator;
+import com.todayit.course.ai.CourseSummaryVisitInput;
 import com.todayit.course.entity.Course;
 import com.todayit.course.entity.CoursePlace;
 import com.todayit.course.entity.CourseStatus;
@@ -10,18 +14,25 @@ import com.todayit.course.entity.RegionCourse;
 import com.todayit.course.exception.CourseErrorCode;
 import com.todayit.course.exception.CourseException;
 import com.todayit.course.service.command.AddCoursePlaceCommand;
+import com.todayit.course.service.command.ConfirmCourseCommand;
 import com.todayit.course.service.command.CourseSearchCommand;
 import com.todayit.course.service.command.CreateCourseCommand;
+import com.todayit.course.service.command.SaveCourseDraftCommand;
+import com.todayit.course.service.command.SaveCourseDraftPlaceCommand;
 import com.todayit.course.service.command.UpdateCourseConditionsCommand;
 import com.todayit.course.service.command.UpdateCoursePlaceOrdersCommand;
 import com.todayit.course.service.model.AddCoursePlaceEntities;
 import com.todayit.course.service.model.AddCoursePlaceResult;
+import com.todayit.course.service.model.ConfirmCourseResult;
 import com.todayit.course.service.model.CopyCourseResult;
 import com.todayit.course.service.model.CourseAuthorProfile;
+import com.todayit.course.service.model.CourseCardPlaceResult;
 import com.todayit.course.service.model.CourseCardResult;
 import com.todayit.course.service.model.CourseConditionsResult;
+import com.todayit.course.service.model.CourseConfirmPreparation;
 import com.todayit.course.service.model.CourseDetailResult;
 import com.todayit.course.service.model.CourseDurationFilter;
+import com.todayit.course.service.model.CourseEstimatedTimeResult;
 import com.todayit.course.service.model.CourseLikeResult;
 import com.todayit.course.service.model.CoursePlaceDetailResult;
 import com.todayit.course.service.model.CoursePlaceItem;
@@ -29,9 +40,11 @@ import com.todayit.course.service.model.CourseScrapResult;
 import com.todayit.course.service.model.CourseScrapSort;
 import com.todayit.course.service.model.CourseSort;
 import com.todayit.course.service.model.CreateCourseResult;
+import com.todayit.course.service.model.DraftCourseCardResult;
 import com.todayit.course.service.model.MyCourseCardResult;
 import com.todayit.course.service.model.MyCourseSort;
 import com.todayit.course.service.model.RemoveCoursePlaceResult;
+import com.todayit.course.service.model.SaveCourseDraftResult;
 import com.todayit.course.service.model.UpdateCourseConditionsResult;
 import com.todayit.course.service.model.UpdateCoursePlaceOrdersResult;
 import com.todayit.course.service.model.UpdateCourseTransportResult;
@@ -40,6 +53,7 @@ import com.todayit.region.service.RegionQueryService;
 import com.todayit.region.service.model.RegionSummaryResult;
 import java.math.BigDecimal;
 import java.time.Duration;
+import java.time.LocalDateTime;
 import java.util.Comparator;
 import java.util.HashMap;
 import java.util.List;
@@ -51,6 +65,7 @@ import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Sort;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
 
 /** 행정 지역 검증과 코스 생성 및 조회를 조정합니다. */
@@ -65,9 +80,10 @@ public class CourseFacade implements MemberCourseQueryService {
   private final PlaceCourseQueryService placeCourseQueryService;
   private final CourseReactionQueryService courseReactionQueryService;
   private final MemberCourseAuthorQueryService memberCourseAuthorQueryService;
+  private final CourseSummaryGenerator courseSummaryGenerator;
 
   /**
-   * 지역 조회, 코스 저장·조회, 장소 조회, 반응 조회 및 작성자 조회 서비스를 받습니다.
+   * 지역 조회, 코스 저장·조회, 장소 조회, 반응 조회, 작성자 조회 및 코스 소개 생성 서비스를 받습니다.
    *
    * @param regionQueryService 지역 검증 서비스
    * @param courseCommandService 코스 저장 서비스
@@ -75,6 +91,7 @@ public class CourseFacade implements MemberCourseQueryService {
    * @param placeCourseQueryService 장소 조회 서비스
    * @param courseReactionQueryService 코스 반응 조회 서비스
    * @param memberCourseAuthorQueryService 코스 작성자 프로필 조회 서비스
+   * @param courseSummaryGenerator 코스 소개 생성기
    */
   public CourseFacade(
       RegionQueryService regionQueryService,
@@ -82,19 +99,21 @@ public class CourseFacade implements MemberCourseQueryService {
       CourseQueryService courseQueryService,
       PlaceCourseQueryService placeCourseQueryService,
       CourseReactionQueryService courseReactionQueryService,
-      MemberCourseAuthorQueryService memberCourseAuthorQueryService) {
+      MemberCourseAuthorQueryService memberCourseAuthorQueryService,
+      CourseSummaryGenerator courseSummaryGenerator) {
     this.regionQueryService = regionQueryService;
     this.courseCommandService = courseCommandService;
     this.courseQueryService = courseQueryService;
     this.placeCourseQueryService = placeCourseQueryService;
     this.courseReactionQueryService = courseReactionQueryService;
     this.memberCourseAuthorQueryService = memberCourseAuthorQueryService;
+    this.courseSummaryGenerator = courseSummaryGenerator;
   }
 
   /**
    * 공개·확정·미삭제 코스를 필터와 정렬 및 페이징 조건에 맞게 조회합니다.
    *
-   * <p>검증된 시간 저장 기능이 연결되기 전에는 시간 구간(ALL 제외) 요청의 모든 코스를 미확인으로 제외합니다.
+   * <p>시간 구간(ALL 제외) 필터와 카드 소요 시간은 저장된 총 예상시간({@code estimatedTotalMinutes}) 중 미만료 값만 사용합니다.
    *
    * @param command 검증된 코스 목록·필터 조회 조건
    * @return 공개 코스 카드 페이지
@@ -134,20 +153,15 @@ public class CourseFacade implements MemberCourseQueryService {
           List.of(), coursePage.getNumber(), coursePage.getSize(), coursePage.getTotalElements());
     }
 
-    List<Integer> firstPlaceIds =
+    List<Integer> allPlaceIds =
         courses.stream()
-            .map(
-                c ->
-                    c.getCoursePlaces().stream()
-                        .min(Comparator.comparingInt(CoursePlace::getOrder))
-                        .map(CoursePlace::getPlaceId)
-                        .orElse(null))
-            .filter(Objects::nonNull)
+            .flatMap(c -> c.getCoursePlaces().stream())
+            .map(CoursePlace::getPlaceId)
             .distinct()
             .toList();
 
     Map<Integer, CoursePlaceItem> placeMap =
-        firstPlaceIds.isEmpty() ? Map.of() : placeCourseQueryService.findPlacesByIds(firstPlaceIds);
+        allPlaceIds.isEmpty() ? Map.of() : placeCourseQueryService.findPlacesByIds(allPlaceIds);
 
     List<Integer> courseIds = courses.stream().map(Course::getCourseId).toList();
     List<Object[]> likeCountList = courseReactionQueryService.countLikes(courseIds);
@@ -157,58 +171,7 @@ public class CourseFacade implements MemberCourseQueryService {
     }
 
     List<CourseCardResult> cardList =
-        courses.stream()
-            .map(
-                course -> {
-                  List<String> themes =
-                      course.getThemes().stream()
-                          .map(ct -> ct.getTheme().getName())
-                          .sorted()
-                          .toList();
-
-                  List<Integer> courseRegionIds =
-                      course.getRegions().stream().map(RegionCourse::getRegionId).toList();
-                  RegionSummaryResult regionSummary =
-                      regionQueryService.getRegionSummary(courseRegionIds);
-
-                  Integer firstPlaceId =
-                      course.getCoursePlaces().stream()
-                          .min(Comparator.comparingInt(CoursePlace::getOrder))
-                          .map(CoursePlace::getPlaceId)
-                          .orElse(null);
-
-                  String thumbnailUrl = null;
-                  if (firstPlaceId != null && placeMap.containsKey(firstPlaceId)) {
-                    thumbnailUrl = placeMap.get(firstPlaceId).imageUrl();
-                  }
-
-                  long likeCount = likeCountMap.getOrDefault(course.getCourseId(), 0L);
-
-                  Integer durationMinutes = null;
-                  if (course.getStartAt() != null
-                      && course.getEndAt() != null
-                      && course.getEndAt().isAfter(course.getStartAt())) {
-                    durationMinutes =
-                        (int) Duration.between(course.getStartAt(), course.getEndAt()).toMinutes();
-                  }
-
-                  return new CourseCardResult(
-                      course.getCourseId(),
-                      course.getTitle(),
-                      course.getCourseSummary(),
-                      thumbnailUrl,
-                      regionSummary,
-                      themes,
-                      durationMinutes,
-                      course.getTransport(),
-                      course.getStatus(),
-                      course.getVisibility(),
-                      course.getCoursePlaces().size(),
-                      likeCount,
-                      course.getCreatedAt(),
-                      course.getUpdatedAt());
-                })
-            .toList();
+        toCourseCardResults(courses, placeMap, likeCountMap, LocalDateTime.now());
 
     LOG.info(
         "코스 목록 조회 완료: regionFiltered={}, themes={}, transport={}, sort={}, page={}, size={}, resultCount={}",
@@ -221,6 +184,52 @@ public class CourseFacade implements MemberCourseQueryService {
         cardList.size());
     return new PageResult<>(
         cardList, coursePage.getNumber(), coursePage.getSize(), coursePage.getTotalElements());
+  }
+
+  private List<CourseCardResult> toCourseCardResults(
+      List<Course> courses,
+      Map<Integer, CoursePlaceItem> placeMap,
+      Map<Integer, Long> likeCountMap,
+      LocalDateTime now) {
+    return courses.stream()
+        .map(
+            course -> {
+              List<String> themes =
+                  course.getThemes().stream().map(ct -> ct.getTheme().getName()).sorted().toList();
+
+              List<Integer> courseRegionIds =
+                  course.getRegions().stream().map(RegionCourse::getRegionId).toList();
+              RegionSummaryResult regionSummary =
+                  regionQueryService.getRegionSummary(courseRegionIds);
+
+              List<CourseCardPlaceResult> cardPlaces = extractCardPlaces(course, placeMap);
+
+              long likeCount = likeCountMap.getOrDefault(course.getCourseId(), 0L);
+
+              Integer durationMinutes =
+                  course.getEstimatedTotalMinutes() != null
+                          && course.getTimeExpiresAt() != null
+                          && !now.isAfter(course.getTimeExpiresAt())
+                      ? course.getEstimatedTotalMinutes()
+                      : null;
+
+              return new CourseCardResult(
+                  course.getCourseId(),
+                  course.getTitle(),
+                  course.getCourseSummary(),
+                  cardPlaces,
+                  regionSummary,
+                  themes,
+                  durationMinutes,
+                  course.getTransport(),
+                  course.getStatus(),
+                  course.getVisibility(),
+                  course.getCoursePlaces().size(),
+                  likeCount,
+                  course.getCreatedAt(),
+                  course.getUpdatedAt());
+            })
+        .toList();
   }
 
   /**
@@ -336,14 +345,26 @@ public class CourseFacade implements MemberCourseQueryService {
         courseId,
         copiedCourse.getTitle(),
         copiedCourse.getStatus(),
+        copiedCourse.getVersion(),
         places,
         copiedCourse.getCreatedAt());
   }
 
+  /**
+   * 장소를 방문 순서로 조합하고 조회에서 빠진 장소에도 기존 코스 순서와 체류 시간을 보존한다.
+   *
+   * @param coursePlaces 코스에 연결된 장소 목록
+   * @return 방문 순서로 정렬한 장소 상세 목록
+   */
   private List<CoursePlaceDetailResult> toCoursePlaceDetailResults(List<CoursePlace> coursePlaces) {
     List<Integer> placeIds = coursePlaces.stream().map(CoursePlace::getPlaceId).distinct().toList();
     Map<Integer, CoursePlaceItem> placeMap =
         placeIds.isEmpty() ? Map.of() : placeCourseQueryService.findPlacesByIds(placeIds);
+    return toCoursePlaceDetailResults(coursePlaces, placeMap);
+  }
+
+  private List<CoursePlaceDetailResult> toCoursePlaceDetailResults(
+      List<CoursePlace> coursePlaces, Map<Integer, CoursePlaceItem> placeMap) {
     return coursePlaces.stream()
         .sorted(Comparator.comparingInt(CoursePlace::getOrder))
         .map(
@@ -431,12 +452,82 @@ public class CourseFacade implements MemberCourseQueryService {
         course.getBeforeVisit());
   }
 
+  /**
+   * 작성자에게 상세 조회를 허용하고, 다른 요청자에게는 확정·공개 코스만 허용한다.
+   *
+   * @param course 접근 권한을 확인할 코스
+   * @param isWriter 요청자가 코스 작성자이면 true
+   * @return 상세 코스를 조회할 수 있으면 true
+   */
   private boolean canAccessCourse(Course course, boolean isWriter) {
     if (isWriter) {
       return true;
     }
     return course.getStatus() == CourseStatus.ACTIVE
         && course.getVisibility() == CourseVisibility.PUBLIC;
+  }
+
+  /**
+   * 코스 식별자로 저장된 예상시간 스냅샷을 조회합니다.
+   *
+   * <p>비공개(PRIVATE) 코스와 임시저장(DRAFT) 코스는 작성자 본인만 조회할 수 있습니다. 권한이 없는 코스는 존재 여부를 노출하지 않도록 404
+   * NOT_FOUND로 응답합니다.
+   *
+   * @param courseId 코스 식별자
+   * @param memberId 요청 회원 식별자, 비회원이면 null
+   * @return 저장된 예상시간 스냅샷 결과
+   * @throws CourseException 코스가 없거나 접근 권한이 없는 경우
+   */
+  @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
+  public CourseEstimatedTimeResult getCourseEstimatedTime(int courseId, String memberId) {
+    Course course = courseQueryService.getCourse(courseId);
+    boolean isWriter = memberId != null && memberId.equals(course.getMemberId());
+    if (!canAccessCourse(course, isWriter)) {
+      LOG.warn("코스 예상시간 조회 권한 없음: courseId={}, isWriter={}", courseId, isWriter);
+      throw new CourseException(CourseErrorCode.NOT_FOUND);
+    }
+
+    Integer totalStayMinutes = calculateTotalStayMinutes(course.getCoursePlaces());
+    Integer totalTravelMinutes = course.getTotalTravelMinutes();
+    Integer estimatedTotalMinutes =
+        totalStayMinutes != null && totalTravelMinutes != null
+            ? (course.getEstimatedTotalMinutes() != null
+                ? course.getEstimatedTotalMinutes()
+                : totalStayMinutes + totalTravelMinutes)
+            : null;
+    long basedOnVersion =
+        course.getTimeEstimateVersion() != null
+            ? course.getTimeEstimateVersion()
+            : course.getVersion();
+    LocalDateTime calculatedAt = course.getTimeCalculatedAt();
+    LocalDateTime expiresAt = course.getTimeExpiresAt();
+
+    LOG.info(
+        "코스 예상시간 조회 조정 완료: courseId={}, basedOnVersion={}, estimatedTotalMinutes={}",
+        courseId,
+        basedOnVersion,
+        estimatedTotalMinutes);
+    return new CourseEstimatedTimeResult(
+        totalStayMinutes,
+        totalTravelMinutes,
+        estimatedTotalMinutes,
+        basedOnVersion,
+        calculatedAt,
+        expiresAt);
+  }
+
+  private Integer calculateTotalStayMinutes(List<CoursePlace> coursePlaces) {
+    if (coursePlaces.isEmpty()) {
+      return null;
+    }
+    int totalStayMinutes = 0;
+    for (CoursePlace coursePlace : coursePlaces) {
+      if (coursePlace.getStayMinute() == null) {
+        return null;
+      }
+      totalStayMinutes += coursePlace.getStayMinute();
+    }
+    return totalStayMinutes;
   }
 
   /**
@@ -567,21 +658,88 @@ public class CourseFacade implements MemberCourseQueryService {
         cardList, coursePage.getNumber(), coursePage.getSize(), coursePage.getTotalElements());
   }
 
-  private List<MyCourseCardResult> toMyCourseCardResults(List<Course> courses) {
-    List<Integer> firstPlaceIds =
+  /**
+   * 회원이 작성한 임시저장(DRAFT) 코스 목록을 정렬 기준 및 페이징에 맞게 조회하고 카드 모델로 조립합니다.
+   *
+   * @param memberId 인증된 회원 식별자
+   * @param page 페이지 번호 (0부터 시작)
+   * @param size 페이지 크기 (1 이상)
+   * @param sort 임시저장 코스 정렬 기준 (LATEST 또는 OLDEST)
+   * @return 임시저장 코스 목록 페이지 결과
+   */
+  @Transactional(readOnly = true)
+  public PageResult<DraftCourseCardResult> findDraftCourses(
+      String memberId, int page, int size, MyCourseSort sort) {
+    Page<Course> coursePage = courseQueryService.findDraftCourses(memberId, page, size, sort);
+    List<Course> courses = coursePage.getContent();
+
+    if (courses.isEmpty()) {
+      LOG.info("임시저장 코스 목록 조회 완료: page={}, size={}, sort={}, resultCount=0", page, size, sort);
+      return new PageResult<>(
+          List.of(), coursePage.getNumber(), coursePage.getSize(), coursePage.getTotalElements());
+    }
+
+    List<Integer> allPlaceIds =
+        courses.stream()
+            .flatMap(course -> course.getCoursePlaces().stream())
+            .map(CoursePlace::getPlaceId)
+            .distinct()
+            .toList();
+    Map<Integer, CoursePlaceItem> placeMap =
+        allPlaceIds.isEmpty() ? Map.of() : placeCourseQueryService.findPlacesByIds(allPlaceIds);
+
+    List<DraftCourseCardResult> cardList =
         courses.stream()
             .map(
-                c ->
-                    c.getCoursePlaces().stream()
-                        .min(Comparator.comparingInt(CoursePlace::getOrder))
-                        .map(CoursePlace::getPlaceId)
-                        .orElse(null))
-            .filter(Objects::nonNull)
+                course -> {
+                  List<CoursePlaceDetailResult> places =
+                      toCoursePlaceDetailResults(course.getCoursePlaces(), placeMap);
+                  List<Integer> regionIds =
+                      course.getRegions().stream().map(RegionCourse::getRegionId).toList();
+                  RegionSummaryResult regionSummary =
+                      regionQueryService.getRegionSummary(regionIds);
+
+                  return new DraftCourseCardResult(
+                      course.getCourseId(),
+                      course.getStatus(),
+                      course.getVersion(),
+                      regionSummary,
+                      course.getTransport(),
+                      course.getStartAt(),
+                      course.getEndAt(),
+                      places.size(),
+                      places,
+                      course.getCreatedAt(),
+                      course.getUpdatedAt());
+                })
+            .toList();
+
+    LOG.info(
+        "임시저장 코스 목록 조회 완료: page={}, size={}, sort={}, resultCount={}",
+        page,
+        size,
+        sort,
+        cardList.size());
+    return new PageResult<>(
+        cardList, coursePage.getNumber(), coursePage.getSize(), coursePage.getTotalElements());
+  }
+
+  /**
+   * 목록의 순서를 유지하고 각 코스의 방문 순서대로 장소 요약 목록을 조립한다. 좋아요 집계가 없는 코스에는 0을 사용한다.
+   *
+   * @param courses 정렬과 페이징이 적용된 코스 목록
+   * @return 내 코스 또는 스크랩 목록에서 사용할 카드 결과
+   */
+  private List<MyCourseCardResult> toMyCourseCardResults(List<Course> courses) {
+    List<Integer> allPlaceIds =
+        courses.stream()
+            .flatMap(c -> c.getCoursePlaces().stream())
+            .map(CoursePlace::getPlaceId)
             .distinct()
             .toList();
 
     Map<Integer, CoursePlaceItem> placeMap =
-        firstPlaceIds.isEmpty() ? Map.of() : placeCourseQueryService.findPlacesByIds(firstPlaceIds);
+        allPlaceIds.isEmpty() ? Map.of() : placeCourseQueryService.findPlacesByIds(allPlaceIds);
 
     List<Integer> courseIds = courses.stream().map(Course::getCourseId).toList();
     List<Object[]> likeCountList = courseReactionQueryService.countLikes(courseIds);
@@ -602,16 +760,7 @@ public class CourseFacade implements MemberCourseQueryService {
               String sidoName = regionSummary != null ? regionSummary.sidoName() : null;
               String sigunguName = regionSummary != null ? regionSummary.sigunguName() : null;
 
-              Integer firstPlaceId =
-                  course.getCoursePlaces().stream()
-                      .min(Comparator.comparingInt(CoursePlace::getOrder))
-                      .map(CoursePlace::getPlaceId)
-                      .orElse(null);
-
-              String thumbnailUrl = null;
-              if (firstPlaceId != null && placeMap.containsKey(firstPlaceId)) {
-                thumbnailUrl = placeMap.get(firstPlaceId).imageUrl();
-              }
+              List<CourseCardPlaceResult> cardPlaces = extractCardPlaces(course, placeMap);
 
               int placeCount = course.getCoursePlaces().size();
               long likeCount = likeCountMap.getOrDefault(course.getCourseId(), 0L);
@@ -621,7 +770,7 @@ public class CourseFacade implements MemberCourseQueryService {
                   course.getTitle(),
                   course.getStatus(),
                   course.getVisibility(),
-                  thumbnailUrl,
+                  cardPlaces,
                   placeCount,
                   sidoName,
                   sigunguName,
@@ -632,6 +781,25 @@ public class CourseFacade implements MemberCourseQueryService {
                   course.getCreatedAt(),
                   course.getUpdatedAt());
             })
+        .toList();
+  }
+
+  private List<CourseCardPlaceResult> extractCardPlaces(
+      Course course, Map<Integer, CoursePlaceItem> placeMap) {
+    return course.getCoursePlaces().stream()
+        .sorted(Comparator.comparingInt(CoursePlace::getOrder))
+        .map(
+            cp -> {
+              CoursePlaceItem item = placeMap.get(cp.getPlaceId());
+              if (item == null) {
+                return null;
+              }
+              String imageUrl =
+                  item.imageUrl() != null && !item.imageUrl().isBlank() ? item.imageUrl() : null;
+              return new CourseCardPlaceResult(
+                  cp.getOrder(), item.placeId(), item.name(), item.category(), imageUrl);
+            })
+        .filter(Objects::nonNull)
         .toList();
   }
 
@@ -710,6 +878,111 @@ public class CourseFacade implements MemberCourseQueryService {
     UpdateCourseTransportResult result =
         courseCommandService.updateCourseTransport(memberId, courseId, transport);
     LOG.info("코스 이동수단 변경 조정 완료: courseId={}, transport={}", result.courseId(), result.transport());
+    return result;
+  }
+
+  /**
+   * 코스 임시저장 생성 또는 갱신을 조정합니다.
+   *
+   * @param memberId 인증된 작성자 식별자
+   * @param command 검증된 임시저장 명령
+   * @return 임시저장 처리 결과
+   * @throws CourseException 새로 추가할 장소가 없거나 비활성·삭제된 경우 / 대상 코스가 없거나 수정 불가 상태인 경우
+   */
+  @Transactional
+  public SaveCourseDraftResult saveDraft(String memberId, SaveCourseDraftCommand command) {
+    if (command.placesPresent() && command.places() != null && !command.places().isEmpty()) {
+      List<Integer> newPlaceIds =
+          command.places().stream()
+              .filter(place -> place.coursePlaceId() == null)
+              .map(SaveCourseDraftPlaceCommand::placeId)
+              .distinct()
+              .toList();
+      if (!newPlaceIds.isEmpty()) {
+        Map<Integer, CoursePlaceItem> activePlaces =
+            placeCourseQueryService.findPlacesByIds(newPlaceIds);
+        if (activePlaces.size() != newPlaceIds.size()) {
+          throw new CourseException(CourseErrorCode.PLACE_NOT_FOUND);
+        }
+      }
+    }
+    SaveCourseDraftResult result = courseCommandService.saveDraft(memberId, command);
+    LOG.info(
+        "코스 임시저장 조정 완료: courseId={}, created={}, version={}",
+        result.courseId(),
+        result.created(),
+        result.version());
+    return result;
+  }
+
+  /**
+   * 임시저장(DRAFT) 코스의 방문 순서·이동수단을 검증하고 코스 소개 생성 후 ACTIVE 상태로 최종 확정합니다.
+   *
+   * <p>생성 또는 검증 중 오류가 발생하면 트랜잭션을 롤백하여 기존 DRAFT 상태를 유지합니다.
+   *
+   * @param memberId 인증된 작성자 식별자
+   * @param command 코스 최종 확정 명령
+   * @return 최종 확정 결과
+   * @throws CourseException 코스가 없거나 이미 확정되었거나 저장된 DRAFT 정보와 불일치하거나 소개 생성에 실패한 경우
+   */
+  @Transactional
+  public ConfirmCourseResult confirmCourse(String memberId, ConfirmCourseCommand command) {
+    CourseConfirmPreparation preparation =
+        courseCommandService.prepareConfirmation(memberId, command);
+    List<Integer> placeIds =
+        preparation.visits().stream()
+            .map(CourseConfirmPreparation.VisitSnapshot::placeId)
+            .distinct()
+            .toList();
+    Map<Integer, CoursePlaceItem> placeMap =
+        placeIds.isEmpty() ? Map.of() : placeCourseQueryService.findPlacesByIds(placeIds);
+    if (placeMap.size() != placeIds.size()) {
+      throw new CourseException(CourseErrorCode.PLACE_NOT_FOUND);
+    }
+
+    List<CourseSummaryVisitInput> visitInputs =
+        preparation.visits().stream()
+            .map(
+                visit -> {
+                  CoursePlaceItem item = placeMap.get(visit.placeId());
+                  String name = item.name();
+                  String category = item.category();
+                  String address = item.address();
+                  return new CourseSummaryVisitInput(
+                      visit.coursePlaceId(),
+                      visit.placeId(),
+                      name,
+                      category,
+                      address,
+                      visit.order(),
+                      visit.stayMinutes());
+                })
+            .toList();
+
+    CourseSummaryGenerationInput generationInput =
+        new CourseSummaryGenerationInput(
+            preparation.courseId(),
+            preparation.transport(),
+            visitInputs,
+            preparation.allowedThemes());
+
+    CourseSummaryGenerationResult generated;
+    try {
+      generated = courseSummaryGenerator.generate(generationInput);
+    } catch (CourseException e) {
+      throw e;
+    } catch (RuntimeException e) {
+      LOG.error("코스 소개 생성 중 오류가 발생했습니다: courseId={}", command.courseId(), e);
+      throw new CourseException(CourseErrorCode.AI_GENERATION_FAILED);
+    }
+
+    ConfirmCourseResult result =
+        courseCommandService.completeConfirmation(memberId, command, generated);
+    LOG.info(
+        "코스 최종 확정 조정 완료: courseId={}, status={}, visibility={}",
+        result.courseId(),
+        result.status(),
+        result.visibility());
     return result;
   }
 }

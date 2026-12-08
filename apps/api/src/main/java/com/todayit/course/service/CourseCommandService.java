@@ -1,8 +1,10 @@
 package com.todayit.course.service;
 
+import com.todayit.course.ai.CourseSummaryGenerationResult;
 import com.todayit.course.entity.Course;
 import com.todayit.course.entity.CoursePlace;
 import com.todayit.course.entity.CourseStatus;
+import com.todayit.course.entity.CourseTheme;
 import com.todayit.course.entity.CourseTransport;
 import com.todayit.course.entity.CourseVisibility;
 import com.todayit.course.entity.RegionCourse;
@@ -13,21 +15,35 @@ import com.todayit.course.repository.CourseMemberLikeRepository;
 import com.todayit.course.repository.CourseRepository;
 import com.todayit.course.repository.CourseScrapRepository;
 import com.todayit.course.service.command.AddCoursePlaceCommand;
+import com.todayit.course.service.command.ConfirmCourseCommand;
 import com.todayit.course.service.command.CreateCourseCommand;
+import com.todayit.course.service.command.SaveCourseDraftCommand;
+import com.todayit.course.service.command.SaveCourseDraftConditionsCommand;
+import com.todayit.course.service.command.SaveCourseDraftPlaceCommand;
+import com.todayit.course.service.command.SaveCourseDraftTimeEstimateCommand;
 import com.todayit.course.service.command.UpdateCourseConditionsCommand;
 import com.todayit.course.service.command.UpdateCoursePlaceOrdersCommand;
 import com.todayit.course.service.model.AddCoursePlaceEntities;
+import com.todayit.course.service.model.ConfirmCourseResult;
+import com.todayit.course.service.model.CourseConfirmPreparation;
 import com.todayit.course.service.model.CourseLikeResult;
 import com.todayit.course.service.model.CourseScrapResult;
 import com.todayit.course.service.model.CreateCourseResult;
+import com.todayit.course.service.model.SaveCourseDraftPlaceResult;
+import com.todayit.course.service.model.SaveCourseDraftResult;
 import com.todayit.course.service.model.UpdateCourseTransportResult;
 import com.todayit.course.service.model.UpdateCourseVisibilityResult;
 import com.todayit.region.exception.RegionException;
 import com.todayit.region.service.RegionQueryService;
 import java.time.LocalDateTime;
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
+import java.util.Set;
 import java.util.function.Function;
 import java.util.stream.Collectors;
 import org.slf4j.Logger;
@@ -44,6 +60,19 @@ public class CourseCommandService {
 
   /** 한 코스 내 동일한 장소의 최대 중복 허용 개수입니다. */
   public static final int MAX_PLACE_DUPLICATION_COUNT = 2;
+
+  /** 임시저장 시 새 방문 항목에 기본으로 적용하는 체류 시간(분)입니다. */
+  public static final int DEFAULT_DRAFT_STAY_MINUTES = 30;
+
+  /** 저장된 예상 이동시간의 기본 유효 기간(시간)입니다. */
+  public static final long TIME_ESTIMATE_TTL_HOURS = 24L;
+
+  private static final int MIN_CONFIRM_PLACE_COUNT = 2;
+  private static final int MAX_CONFIRM_TITLE_LENGTH = 40;
+  private static final int MAX_CONFIRM_THEMES_COUNT = 2;
+  private static final int MAX_CONFIRM_SUMMARY_LENGTH = 350;
+  private static final int MAX_CONFIRM_BEFORE_VISIT_COUNT = 5;
+  private static final int MAX_CONFIRM_BEFORE_VISIT_ITEM_LENGTH = 100;
 
   private final CourseRepository courseRepository;
   private final CourseMemberLikeRepository courseMemberLikeRepository;
@@ -140,6 +169,8 @@ public class CourseCommandService {
                         && cp.getOrder() == coursePlace.getOrder())
             .findFirst()
             .orElse(coursePlace);
+    List<CoursePlace> savedPlaces = List.copyOf(savedCourse.getCoursePlaces());
+    courseRepository.invalidateTimeEstimate(command.courseId(), LocalDateTime.now());
 
     LOG.info(
         "코스 장소 추가 저장: courseId={}, coursePlaceId={}, placeId={}, order={}, stayMinutes={}",
@@ -148,7 +179,7 @@ public class CourseCommandService {
         persistedPlace.getPlaceId(),
         persistedPlace.getOrder(),
         persistedPlace.getStayMinute());
-    return new AddCoursePlaceEntities(persistedPlace, savedCourse.getCoursePlaces());
+    return new AddCoursePlaceEntities(persistedPlace, savedPlaces);
   }
 
   /**
@@ -175,11 +206,10 @@ public class CourseCommandService {
     courseRepository.flush();
     confirmReorder(course);
     Course savedCourse = courseRepository.saveAndFlush(course);
-    LOG.info(
-        "코스 장소 순서 변경 저장: courseId={}, placeCount={}",
-        command.courseId(),
-        savedCourse.getCoursePlaces().size());
-    return savedCourse.getCoursePlaces();
+    List<CoursePlace> savedPlaces = List.copyOf(savedCourse.getCoursePlaces());
+    courseRepository.invalidateTimeEstimate(command.courseId(), LocalDateTime.now());
+    LOG.info("코스 장소 순서 변경 저장: courseId={}, placeCount={}", command.courseId(), savedPlaces.size());
+    return savedPlaces;
   }
 
   /**
@@ -215,12 +245,14 @@ public class CourseCommandService {
       restoreShiftedOrdersForRemoval(subsequentPlaces);
     }
     Course savedCourse = courseRepository.saveAndFlush(course);
+    List<CoursePlace> remainingPlaces = List.copyOf(savedCourse.getCoursePlaces());
+    courseRepository.invalidateTimeEstimate(courseId, LocalDateTime.now());
     LOG.info(
         "코스 장소 삭제 저장: courseId={}, coursePlaceId={}, remainingPlaceCount={}",
         courseId,
         coursePlaceId,
-        savedCourse.getCoursePlaces().size());
-    return savedCourse.getCoursePlaces();
+        remainingPlaces.size());
+    return remainingPlaces;
   }
 
   /**
@@ -555,6 +587,13 @@ public class CourseCommandService {
     return new UpdateCourseVisibilityResult(course.getCourseId(), visibility, now);
   }
 
+  /**
+   * 활성 코스의 좋아요 등록을 허용하며, 다른 회원의 비공개 코스에는 조회 실패와 같은 오류를 반환한다.
+   *
+   * @param course 좋아요 등록 대상 코스
+   * @param memberId 좋아요를 등록하는 회원 식별자
+   * @throws CourseException 코스가 삭제됐거나 비활성이거나 회원에게 공개되지 않았을 때
+   */
   private void validateCourseForLike(Course course, String memberId) {
     if (course.getDeletedAt() != null || course.getStatus() != CourseStatus.ACTIVE) {
       throw new CourseException(CourseErrorCode.NOT_FOUND);
@@ -644,6 +683,400 @@ public class CourseCommandService {
   }
 
   /**
+   * 임시저장(DRAFT) 코스를 최초 생성하거나 기존 DRAFT 코스를 병합 규칙에 따라 갱신합니다.
+   *
+   * @param memberId 인증된 작성자 식별자
+   * @param command 검증된 임시저장 명령
+   * @return 임시저장 결과 (최초 생성 시 created=true, 갱신 시 created=false)
+   * @throws CourseException 코스가 없거나 작성자가 아닌 경우 / 확정된 코스인 경우 / 조건 또는 방문 장소 목록이 유효하지 않은 경우
+   */
+  @Transactional
+  public SaveCourseDraftResult saveDraft(String memberId, SaveCourseDraftCommand command) {
+    if (command.timeEstimate() != null) {
+      return saveDraftTimeEstimate(memberId, command);
+    }
+    if (command.courseId() == null) {
+      return createDraftFromSave(memberId, command);
+    }
+    return updateExistingDraft(memberId, command);
+  }
+
+  private SaveCourseDraftResult saveDraftTimeEstimate(
+      String memberId, SaveCourseDraftCommand command) {
+    if (command.courseId() == null
+        || command.conditionsPresent()
+        || command.placesPresent()
+        || command.transportPresent()) {
+      throw new CourseException(CourseErrorCode.INVALID_TIME_ESTIMATE);
+    }
+    Course course =
+        courseRepository
+            .findByIdAndMemberIdForUpdate(command.courseId(), memberId)
+            .filter(c -> c.getDeletedAt() == null && c.getStatus() != CourseStatus.DELETED)
+            .orElseThrow(() -> new CourseException(CourseErrorCode.NOT_FOUND));
+
+    if (course.getStatus() != CourseStatus.DRAFT) {
+      throw new CourseException(CourseErrorCode.CANNOT_EDIT_ACTIVE_COURSE);
+    }
+
+    List<SaveCourseDraftPlaceResult> savedPlaces =
+        toSavedDraftPlaceResults(course.getCoursePlaces());
+    SaveCourseDraftTimeEstimateCommand estimate = command.timeEstimate();
+
+    if (estimate.basedOnVersion() != course.getVersion()) {
+      LocalDateTime savedAt =
+          course.getUpdatedAt() != null ? course.getUpdatedAt() : course.getCreatedAt();
+      LOG.info(
+          "코스 임시저장 예상 이동시간 폐기 (버전 불일치): courseId={}, currentVersion={}, basedOnVersion={}",
+          course.getCourseId(),
+          course.getVersion(),
+          estimate.basedOnVersion());
+      return new SaveCourseDraftResult(
+          course.getCourseId(),
+          false,
+          CourseStatus.DRAFT,
+          course.getVersion(),
+          course.getTransport(),
+          savedPlaces,
+          savedAt);
+    }
+
+    Integer estimatedTotalMinutes =
+        calculateEstimatedTotalMinutes(course.getCoursePlaces(), estimate.totalTravelMinutes());
+    LocalDateTime expiresAt = estimate.calculatedAt().plusHours(TIME_ESTIMATE_TTL_HOURS);
+    LocalDateTime now = LocalDateTime.now();
+
+    courseRepository.updateTimeEstimate(
+        course.getCourseId(),
+        estimate.totalTravelMinutes(),
+        estimatedTotalMinutes,
+        course.getVersion(),
+        estimate.calculatedAt(),
+        expiresAt,
+        now);
+
+    LOG.info(
+        "코스 임시저장 예상 이동시간 저장 완료: courseId={}, version={}, totalTravelMinutes={}, estimatedTotalMinutes={}",
+        course.getCourseId(),
+        course.getVersion(),
+        estimate.totalTravelMinutes(),
+        estimatedTotalMinutes);
+    return new SaveCourseDraftResult(
+        course.getCourseId(),
+        false,
+        CourseStatus.DRAFT,
+        course.getVersion(),
+        course.getTransport(),
+        savedPlaces,
+        now);
+  }
+
+  private SaveCourseDraftResult createDraftFromSave(
+      String memberId, SaveCourseDraftCommand command) {
+    if (!command.placesPresent() || command.places() == null || command.places().isEmpty()) {
+      throw new CourseException(CourseErrorCode.INVALID_DRAFT_PLACES);
+    }
+    LocalDateTime startAt = null;
+    LocalDateTime endAt = null;
+    List<Integer> regionIds = List.of();
+
+    if (command.conditionsPresent() && command.conditions() != null) {
+      SaveCourseDraftConditionsCommand conditions = command.conditions();
+      if (conditions.startAtPresent()) {
+        startAt = conditions.startAt();
+      }
+      if (conditions.endAtPresent()) {
+        endAt = conditions.endAt();
+      }
+      if (conditions.durationMinutesPresent() && conditions.durationMinutes() != null) {
+        if (startAt == null) {
+          throw new CourseException(CourseErrorCode.START_AT_REQUIRED);
+        }
+        endAt = startAt.plusMinutes(conditions.durationMinutes());
+      }
+      if (conditions.regionPresent() && conditions.region() != null) {
+        regionIds = resolveRegionIds(conditions.region());
+      }
+    }
+    if (startAt != null && endAt != null && !endAt.isAfter(startAt)) {
+      throw new CourseException(CourseErrorCode.INVALID_END_AT);
+    }
+
+    CourseTransport transport = command.transportPresent() ? command.transport() : null;
+    LocalDateTime now = LocalDateTime.now();
+    Course course = Course.createDraftForSave(memberId, transport, startAt, endAt, now);
+
+    for (Integer regionId : regionIds) {
+      course.getRegions().add(RegionCourse.create(course, regionId));
+    }
+    for (SaveCourseDraftPlaceCommand placeCommand : command.places()) {
+      if (placeCommand.coursePlaceId() != null) {
+        throw new CourseException(CourseErrorCode.INVALID_COURSE_PLACE_ID);
+      }
+      int stayMinute =
+          placeCommand.stayMinutes() != null
+              ? placeCommand.stayMinutes()
+              : DEFAULT_DRAFT_STAY_MINUTES;
+      course
+          .getCoursePlaces()
+          .add(
+              CoursePlace.create(course, placeCommand.placeId(), placeCommand.order(), stayMinute));
+    }
+
+    Course savedCourse = courseRepository.saveAndFlush(course);
+    List<SaveCourseDraftPlaceResult> savedPlaces =
+        toSavedDraftPlaceResults(savedCourse.getCoursePlaces());
+
+    LOG.info(
+        "코스 임시저장 최초 생성 완료: courseId={}, version={}, transport={}, placeCount={}",
+        savedCourse.getCourseId(),
+        savedCourse.getVersion(),
+        savedCourse.getTransport(),
+        savedPlaces.size());
+    return new SaveCourseDraftResult(
+        savedCourse.getCourseId(),
+        true,
+        savedCourse.getStatus(),
+        savedCourse.getVersion(),
+        savedCourse.getTransport(),
+        savedPlaces,
+        now);
+  }
+
+  private SaveCourseDraftResult updateExistingDraft(
+      String memberId, SaveCourseDraftCommand command) {
+    Course course =
+        courseRepository
+            .findByIdAndMemberIdForUpdate(command.courseId(), memberId)
+            .filter(c -> c.getDeletedAt() == null && c.getStatus() != CourseStatus.DELETED)
+            .orElseThrow(() -> new CourseException(CourseErrorCode.NOT_FOUND));
+
+    if (course.getStatus() != CourseStatus.DRAFT) {
+      throw new CourseException(CourseErrorCode.CANNOT_EDIT_ACTIVE_COURSE);
+    }
+    if (command.placesPresent() && command.places() == null) {
+      throw new CourseException(CourseErrorCode.INVALID_DRAFT_PLACES);
+    }
+
+    LocalDateTime startAt = course.getStartAt();
+    LocalDateTime endAt = course.getEndAt();
+    boolean shouldUpdateRegions = false;
+    List<Integer> resolvedRegionIds = List.of();
+
+    if (command.conditionsPresent()) {
+      SaveCourseDraftConditionsCommand conditions = command.conditions();
+      if (conditions == null) {
+        startAt = null;
+        endAt = null;
+        shouldUpdateRegions = true;
+      } else {
+        if (conditions.startAtPresent()) {
+          startAt = conditions.startAt();
+        }
+        if (conditions.endAtPresent()) {
+          endAt = conditions.endAt();
+        }
+        if (conditions.durationMinutesPresent() && conditions.durationMinutes() != null) {
+          if (startAt == null) {
+            throw new CourseException(CourseErrorCode.START_AT_REQUIRED);
+          }
+          endAt = startAt.plusMinutes(conditions.durationMinutes());
+        }
+        if (conditions.regionPresent()) {
+          shouldUpdateRegions = true;
+          resolvedRegionIds =
+              conditions.region() == null ? List.of() : resolveRegionIds(conditions.region());
+        }
+      }
+    }
+    if (startAt != null && endAt != null && !endAt.isAfter(startAt)) {
+      throw new CourseException(CourseErrorCode.INVALID_END_AT);
+    }
+
+    CourseTransport transport =
+        command.transportPresent() ? command.transport() : course.getTransport();
+    boolean transportChanged = !Objects.equals(course.getTransport(), transport);
+    boolean placesRouteChanged =
+        command.placesPresent() && hasRouteChanged(course.getCoursePlaces(), command.places());
+    boolean shouldInvalidateTimeEstimate = transportChanged || placesRouteChanged;
+
+    if (command.placesPresent()) {
+      Map<Integer, CoursePlace> existingById =
+          course.getCoursePlaces().stream()
+              .collect(Collectors.toMap(CoursePlace::getCoursePlaceId, Function.identity()));
+      Set<Integer> retainedIds = new HashSet<>();
+      for (SaveCourseDraftPlaceCommand placeCommand : command.places()) {
+        if (placeCommand.coursePlaceId() != null) {
+          CoursePlace existingPlace = existingById.get(placeCommand.coursePlaceId());
+          if (existingPlace == null
+              || existingPlace.getPlaceId() != placeCommand.placeId()
+              || !retainedIds.add(placeCommand.coursePlaceId())) {
+            throw new CourseException(CourseErrorCode.INVALID_COURSE_PLACE_ID);
+          }
+        }
+      }
+
+      if (shouldUpdateRegions) {
+        replaceCourseRegions(course, resolvedRegionIds);
+      }
+
+      course.getCoursePlaces().removeIf(cp -> !retainedIds.contains(cp.getCoursePlaceId()));
+      for (CoursePlace remainingPlace : course.getCoursePlaces()) {
+        remainingPlace.setOrder(-remainingPlace.getOrder());
+      }
+      courseRepository.saveAndFlush(course);
+
+      for (SaveCourseDraftPlaceCommand placeCommand : command.places()) {
+        if (placeCommand.coursePlaceId() != null) {
+          CoursePlace existingPlace = existingById.get(placeCommand.coursePlaceId());
+          existingPlace.setOrder(placeCommand.order());
+          if (placeCommand.stayMinutesPresent()) {
+            existingPlace.setStayMinute(placeCommand.stayMinutes());
+          }
+        } else {
+          int stayMinute =
+              placeCommand.stayMinutes() != null
+                  ? placeCommand.stayMinutes()
+                  : DEFAULT_DRAFT_STAY_MINUTES;
+          course
+              .getCoursePlaces()
+              .add(
+                  CoursePlace.create(
+                      course, placeCommand.placeId(), placeCommand.order(), stayMinute));
+        }
+      }
+      courseRepository.saveAndFlush(course);
+    } else if (shouldUpdateRegions) {
+      replaceCourseRegions(course, resolvedRegionIds);
+      courseRepository.saveAndFlush(course);
+    }
+
+    List<SaveCourseDraftPlaceResult> savedPlaces =
+        toSavedDraftPlaceResults(course.getCoursePlaces());
+    long nextVersion = course.getVersion() + 1L;
+    Integer nextTotalTravelMinutes = null;
+    Integer nextEstimatedTotalMinutes = null;
+    Long nextTimeEstimateVersion = null;
+    LocalDateTime nextTimeCalculatedAt = null;
+    LocalDateTime nextTimeExpiresAt = null;
+    if (!shouldInvalidateTimeEstimate && course.getTotalTravelMinutes() != null) {
+      nextTotalTravelMinutes = course.getTotalTravelMinutes();
+      nextEstimatedTotalMinutes =
+          calculateEstimatedTotalMinutes(course.getCoursePlaces(), course.getTotalTravelMinutes());
+      nextTimeEstimateVersion = course.getTimeEstimateVersion();
+      nextTimeCalculatedAt = course.getTimeCalculatedAt();
+      nextTimeExpiresAt = course.getTimeExpiresAt();
+    }
+    LocalDateTime now = LocalDateTime.now();
+    courseRepository.updateDraft(
+        course.getCourseId(),
+        startAt,
+        endAt,
+        transport,
+        nextVersion,
+        nextTotalTravelMinutes,
+        nextEstimatedTotalMinutes,
+        nextTimeEstimateVersion,
+        nextTimeCalculatedAt,
+        nextTimeExpiresAt,
+        now);
+
+    LOG.info(
+        "코스 임시저장 갱신 완료: courseId={}, version={}, transport={}, placeCount={}",
+        course.getCourseId(),
+        nextVersion,
+        transport,
+        savedPlaces.size());
+    return new SaveCourseDraftResult(
+        course.getCourseId(), false, CourseStatus.DRAFT, nextVersion, transport, savedPlaces, now);
+  }
+
+  private boolean hasRouteChanged(
+      List<CoursePlace> existingPlaces, List<SaveCourseDraftPlaceCommand> incomingPlaces) {
+    if (existingPlaces.size() != incomingPlaces.size()) {
+      return true;
+    }
+    List<CoursePlace> sortedExisting =
+        existingPlaces.stream().sorted(Comparator.comparingInt(CoursePlace::getOrder)).toList();
+    List<SaveCourseDraftPlaceCommand> sortedIncoming =
+        incomingPlaces.stream()
+            .sorted(Comparator.comparingInt(SaveCourseDraftPlaceCommand::order))
+            .toList();
+    for (int index = 0; index < sortedExisting.size(); index++) {
+      CoursePlace existing = sortedExisting.get(index);
+      SaveCourseDraftPlaceCommand incoming = sortedIncoming.get(index);
+      if (incoming.coursePlaceId() == null
+          || existing.getCoursePlaceId() != incoming.coursePlaceId()
+          || existing.getPlaceId() != incoming.placeId()
+          || existing.getOrder() != incoming.order()) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  private Integer calculateEstimatedTotalMinutes(
+      List<CoursePlace> coursePlaces, int totalTravelMinutes) {
+    if (coursePlaces.isEmpty()) {
+      return null;
+    }
+    long totalStayMinutes = 0L;
+    for (CoursePlace coursePlace : coursePlaces) {
+      if (coursePlace.getStayMinute() == null) {
+        return null;
+      }
+      totalStayMinutes += coursePlace.getStayMinute();
+    }
+    long estimatedTotal = totalStayMinutes + totalTravelMinutes;
+    if (estimatedTotal > Integer.MAX_VALUE) {
+      throw new CourseException(CourseErrorCode.INVALID_TIME_ESTIMATE);
+    }
+    return (int) estimatedTotal;
+  }
+
+  private List<Integer> resolveRegionIds(String regionCode) {
+    String strippedRegion = regionCode.strip();
+    try {
+      if (strippedRegion.length() == 2) {
+        return regionQueryService.findRegionIds(strippedRegion, null);
+      }
+      if (strippedRegion.length() == 5) {
+        String sidoCode = strippedRegion.substring(0, 2);
+        String sigunguCode = strippedRegion.substring(2);
+        return regionQueryService.findRegionIds(sidoCode, sigunguCode);
+      }
+      if (strippedRegion.length() == 3) {
+        List<Integer> regionIds = regionQueryService.findRegionIds(null, strippedRegion);
+        if (regionQueryService.hasMultipleSidos(regionIds)) {
+          throw new CourseException(CourseErrorCode.INVALID_REGION);
+        }
+        return regionIds;
+      }
+      throw new CourseException(CourseErrorCode.INVALID_REGION);
+    } catch (RegionException e) {
+      throw new CourseException(CourseErrorCode.INVALID_REGION);
+    }
+  }
+
+  private void replaceCourseRegions(Course course, List<Integer> regionIds) {
+    course.getRegions().clear();
+    for (Integer regionId : regionIds) {
+      course.getRegions().add(RegionCourse.create(course, regionId));
+    }
+  }
+
+  private List<SaveCourseDraftPlaceResult> toSavedDraftPlaceResults(
+      List<CoursePlace> coursePlaces) {
+    return coursePlaces.stream()
+        .sorted(Comparator.comparingInt(CoursePlace::getOrder))
+        .map(
+            cp ->
+                new SaveCourseDraftPlaceResult(
+                    cp.getPlaceId(), cp.getCoursePlaceId(), cp.getOrder(), cp.getStayMinute()))
+        .toList();
+  }
+
+  /**
    * 임시저장(DRAFT) 코스의 이동수단을 변경합니다.
    *
    * @param memberId 인증된 작성자 식별자
@@ -672,6 +1105,208 @@ public class CourseCommandService {
     return new UpdateCourseTransportResult(course.getCourseId(), transport);
   }
 
+  /**
+   * 코스 최종 확정 전에 작성자 소유 DRAFT 코스를 잠그고 저장된 방문 순서와 이동수단을 대조합니다.
+   *
+   * @param memberId 인증된 작성자 식별자
+   * @param command 코스 최종 확정 명령
+   * @return 검증 및 잠금이 완료된 확정 준비 정보
+   * @throws CourseException 코스가 없거나 작성자가 아닌 경우, 이미 확정된 경우, 또는 저장된 DRAFT 정보와 불일치하는 경우
+   */
+  @Transactional
+  public CourseConfirmPreparation prepareConfirmation(
+      String memberId, ConfirmCourseCommand command) {
+    Course course = loadDraftForConfirm(command.courseId(), memberId);
+
+    if (course.getTransport() == null || course.getTransport() != command.transport()) {
+      throw new CourseException(CourseErrorCode.INVALID_CONFIRM_TRANSPORT);
+    }
+
+    List<CoursePlace> sortedPlaces =
+        course.getCoursePlaces().stream()
+            .sorted(Comparator.comparingInt(CoursePlace::getOrder))
+            .toList();
+    if (sortedPlaces.size() < MIN_CONFIRM_PLACE_COUNT
+        || sortedPlaces.size() != command.coursePlaceIds().size()) {
+      throw new CourseException(CourseErrorCode.INVALID_CONFIRM_PLACES);
+    }
+
+    Map<Integer, Integer> placeCounts = new HashMap<>();
+    List<CourseConfirmPreparation.VisitSnapshot> visits = new ArrayList<>();
+    for (int index = 0; index < sortedPlaces.size(); index++) {
+      CoursePlace stored = sortedPlaces.get(index);
+      int requestedCoursePlaceId = command.coursePlaceIds().get(index);
+      if (stored.getCoursePlaceId() != requestedCoursePlaceId) {
+        throw new CourseException(CourseErrorCode.INVALID_CONFIRM_PLACES);
+      }
+      int nextCount = placeCounts.getOrDefault(stored.getPlaceId(), 0) + 1;
+      if (nextCount > MAX_PLACE_DUPLICATION_COUNT) {
+        throw new CourseException(CourseErrorCode.MAX_PLACE_DUPLICATION_EXCEEDED);
+      }
+      placeCounts.put(stored.getPlaceId(), nextCount);
+      visits.add(
+          new CourseConfirmPreparation.VisitSnapshot(
+              stored.getCoursePlaceId(),
+              stored.getPlaceId(),
+              stored.getOrder(),
+              stored.getStayMinute()));
+    }
+
+    List<String> allowedThemes =
+        courseRepository.findAllThemes().stream().map(Theme::getName).toList();
+
+    LOG.info(
+        "코스 최종 확정 사전 검증 완료: courseId={}, visitCount={}, transport={}",
+        course.getCourseId(),
+        visits.size(),
+        course.getTransport());
+    return new CourseConfirmPreparation(
+        course.getCourseId(), course.getTransport(), visits, allowedThemes);
+  }
+
+  /**
+   * 생성된 제목·콘셉트·소개글·방문 전 유의사항을 검증한 뒤 코스를 ACTIVE 상태로 확정 저장합니다.
+   *
+   * @param memberId 인증된 작성자 식별자
+   * @param command 코스 최종 확정 명령
+   * @param generated 생성된 코스 소개 결과
+   * @return 최종 확정 결과
+   * @throws CourseException 생성 결과가 정책 범위를 벗어나거나 대상 코스가 확정 불가능한 경우
+   */
+  @Transactional
+  public ConfirmCourseResult completeConfirmation(
+      String memberId, ConfirmCourseCommand command, CourseSummaryGenerationResult generated) {
+    if (generated == null) {
+      throw new CourseException(CourseErrorCode.AI_GENERATION_FAILED);
+    }
+    String normalizedTitle = normalizeGeneratedText(generated.title(), MAX_CONFIRM_TITLE_LENGTH);
+    String normalizedSummary =
+        normalizeGeneratedText(generated.courseSummary(), MAX_CONFIRM_SUMMARY_LENGTH);
+    List<String> normalizedThemeNames = normalizeGeneratedThemes(generated.themes());
+    List<String> normalizedBeforeVisit = normalizeGeneratedBeforeVisit(generated.beforeVisit());
+
+    Course course = loadDraftForConfirm(command.courseId(), memberId);
+    List<Theme> resolvedThemes = resolveGeneratedThemes(normalizedThemeNames);
+
+    course.getThemes().clear();
+    for (Theme theme : resolvedThemes) {
+      course.getThemes().add(CourseTheme.create(course, theme));
+    }
+    courseRepository.saveAndFlush(course);
+
+    LocalDateTime confirmedAt = LocalDateTime.now();
+    courseRepository.confirmCourse(
+        course.getCourseId(),
+        normalizedTitle,
+        normalizedSummary,
+        normalizedBeforeVisit,
+        CourseStatus.ACTIVE,
+        command.visibility(),
+        confirmedAt);
+
+    LOG.info(
+        "코스 최종 확정 저장 완료: courseId={}, visibility={}, themeCount={}, beforeVisitCount={}",
+        course.getCourseId(),
+        command.visibility(),
+        normalizedThemeNames.size(),
+        normalizedBeforeVisit.size());
+    return new ConfirmCourseResult(
+        course.getCourseId(),
+        normalizedTitle,
+        normalizedThemeNames,
+        normalizedSummary,
+        CourseStatus.ACTIVE,
+        command.visibility(),
+        confirmedAt,
+        normalizedBeforeVisit);
+  }
+
+  private Course loadDraftForConfirm(int courseId, String memberId) {
+    Course course =
+        courseRepository
+            .findByIdAndMemberIdForUpdate(courseId, memberId)
+            .filter(c -> c.getDeletedAt() == null && c.getStatus() != CourseStatus.DELETED)
+            .orElseThrow(() -> new CourseException(CourseErrorCode.NOT_FOUND));
+    if (course.getStatus() != CourseStatus.DRAFT) {
+      throw new CourseException(CourseErrorCode.ALREADY_CONFIRMED);
+    }
+    return course;
+  }
+
+  private String normalizeGeneratedText(String text, int maxLength) {
+    if (text == null) {
+      throw new CourseException(CourseErrorCode.AI_GENERATION_FAILED);
+    }
+    String stripped = text.strip();
+    if (stripped.isEmpty() || stripped.length() > maxLength) {
+      throw new CourseException(CourseErrorCode.AI_GENERATION_FAILED);
+    }
+    return stripped;
+  }
+
+  private List<String> normalizeGeneratedThemes(List<String> themes) {
+    if (themes == null || themes.isEmpty()) {
+      return List.of();
+    }
+    if (themes.size() > MAX_CONFIRM_THEMES_COUNT) {
+      throw new CourseException(CourseErrorCode.AI_GENERATION_FAILED);
+    }
+    List<String> normalized = new ArrayList<>();
+    Set<String> unique = new HashSet<>();
+    for (String theme : themes) {
+      if (theme == null || theme.isBlank()) {
+        throw new CourseException(CourseErrorCode.AI_GENERATION_FAILED);
+      }
+      String stripped = theme.strip();
+      if (!unique.add(stripped)) {
+        throw new CourseException(CourseErrorCode.AI_GENERATION_FAILED);
+      }
+      normalized.add(stripped);
+    }
+    return normalized;
+  }
+
+  private List<Theme> resolveGeneratedThemes(List<String> themeNames) {
+    if (themeNames.isEmpty()) {
+      return List.of();
+    }
+    List<Theme> foundThemes = courseRepository.findThemesByNames(themeNames);
+    Map<String, Theme> themeMap =
+        foundThemes.stream().collect(Collectors.toMap(Theme::getName, Function.identity()));
+    if (themeMap.size() != themeNames.size()) {
+      throw new CourseException(CourseErrorCode.AI_GENERATION_FAILED);
+    }
+    List<Theme> ordered = new ArrayList<>();
+    for (String themeName : themeNames) {
+      Theme theme = themeMap.get(themeName);
+      if (theme == null) {
+        throw new CourseException(CourseErrorCode.AI_GENERATION_FAILED);
+      }
+      ordered.add(theme);
+    }
+    return ordered;
+  }
+
+  private List<String> normalizeGeneratedBeforeVisit(List<String> beforeVisit) {
+    if (beforeVisit == null || beforeVisit.isEmpty()) {
+      return List.of();
+    }
+    if (beforeVisit.size() > MAX_CONFIRM_BEFORE_VISIT_COUNT) {
+      throw new CourseException(CourseErrorCode.AI_GENERATION_FAILED);
+    }
+    List<String> normalized = new ArrayList<>();
+    for (String item : beforeVisit) {
+      normalized.add(normalizeGeneratedText(item, MAX_CONFIRM_BEFORE_VISIT_ITEM_LENGTH));
+    }
+    return normalized;
+  }
+
+  /**
+   * 좋아요·스크랩 저장에서 코스 참조가 사라진 경우를 다른 무결성 위반과 구분한다.
+   *
+   * @param e 반응 저장에서 발생한 무결성 위반 예외
+   * @return 원인 예외의 메시지에 코스 외래 키 제약 이름이 있으면 true
+   */
   private boolean isCourseForeignKeyViolation(DataIntegrityViolationException e) {
     Throwable current = e;
     while (current != null) {

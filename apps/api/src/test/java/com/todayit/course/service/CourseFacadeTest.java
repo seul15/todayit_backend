@@ -1,15 +1,21 @@
 package com.todayit.course.service;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.groups.Tuple.tuple;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 import com.todayit.common.pagination.PageResult;
+import com.todayit.course.ai.CourseSummaryGenerationInput;
+import com.todayit.course.ai.CourseSummaryGenerationResult;
+import com.todayit.course.ai.CourseSummaryGenerator;
+import com.todayit.course.ai.CourseSummaryVisitInput;
 import com.todayit.course.entity.Course;
 import com.todayit.course.entity.CoursePlace;
 import com.todayit.course.entity.CourseStatus;
@@ -20,26 +26,36 @@ import com.todayit.course.entity.Theme;
 import com.todayit.course.exception.CourseErrorCode;
 import com.todayit.course.exception.CourseException;
 import com.todayit.course.service.command.AddCoursePlaceCommand;
+import com.todayit.course.service.command.ConfirmCourseCommand;
 import com.todayit.course.service.command.CourseSearchCommand;
 import com.todayit.course.service.command.CreateCourseCommand;
+import com.todayit.course.service.command.SaveCourseDraftCommand;
+import com.todayit.course.service.command.SaveCourseDraftPlaceCommand;
 import com.todayit.course.service.command.UpdateCourseConditionsCommand;
 import com.todayit.course.service.command.UpdateCoursePlaceOrdersCommand;
 import com.todayit.course.service.model.AddCoursePlaceEntities;
 import com.todayit.course.service.model.AddCoursePlaceResult;
+import com.todayit.course.service.model.ConfirmCourseResult;
 import com.todayit.course.service.model.CopyCourseResult;
 import com.todayit.course.service.model.CourseAuthorProfile;
+import com.todayit.course.service.model.CourseCardPlaceResult;
 import com.todayit.course.service.model.CourseCardResult;
+import com.todayit.course.service.model.CourseConfirmPreparation;
 import com.todayit.course.service.model.CourseDetailResult;
 import com.todayit.course.service.model.CourseDurationFilter;
+import com.todayit.course.service.model.CourseEstimatedTimeResult;
 import com.todayit.course.service.model.CourseLikeResult;
 import com.todayit.course.service.model.CoursePlaceItem;
 import com.todayit.course.service.model.CourseScrapResult;
 import com.todayit.course.service.model.CourseScrapSort;
 import com.todayit.course.service.model.CourseSort;
 import com.todayit.course.service.model.CreateCourseResult;
+import com.todayit.course.service.model.DraftCourseCardResult;
 import com.todayit.course.service.model.MyCourseCardResult;
 import com.todayit.course.service.model.MyCourseSort;
 import com.todayit.course.service.model.RemoveCoursePlaceResult;
+import com.todayit.course.service.model.SaveCourseDraftPlaceResult;
+import com.todayit.course.service.model.SaveCourseDraftResult;
 import com.todayit.course.service.model.UpdateCourseConditionsResult;
 import com.todayit.course.service.model.UpdateCoursePlaceOrdersResult;
 import com.todayit.course.service.model.UpdateCourseTransportResult;
@@ -70,6 +86,7 @@ class CourseFacadeTest {
   @Mock private PlaceCourseQueryService placeCourseQueryService;
   @Mock private CourseReactionQueryService courseReactionQueryService;
   @Mock private MemberCourseAuthorQueryService memberCourseAuthorQueryService;
+  @Mock private CourseSummaryGenerator courseSummaryGenerator;
 
   @InjectMocks private CourseFacade facade;
 
@@ -93,7 +110,11 @@ class CourseFacadeTest {
     ReflectionTestUtils.setField(course, "courseSummary", "행궁동 감성 산책 코스");
     ReflectionTestUtils.setField(course, "status", CourseStatus.ACTIVE);
     ReflectionTestUtils.setField(course, "visibility", CourseVisibility.PUBLIC);
+    ReflectionTestUtils.setField(course, "estimatedTotalMinutes", 180);
+    ReflectionTestUtils.setField(course, "timeExpiresAt", LocalDateTime.now().plusHours(12));
     course.getRegions().add(RegionCourse.create(course, 7));
+    addPlace(course, 20, 3, 45);
+    addPlace(course, 15, 2, 30);
     addPlace(course, 10, 1, 60);
 
     List<RegionFilter> regionFilters = List.of(new RegionFilter("41", List.of("111")));
@@ -114,7 +135,7 @@ class CourseFacadeTest {
             eq(CourseTransport.WALKING),
             any(PageRequest.class)))
         .thenReturn(new PageImpl<>(List.of(course), PageRequest.of(0, 20), 1));
-    when(placeCourseQueryService.findPlacesByIds(List.of(10)))
+    when(placeCourseQueryService.findPlacesByIds(List.of(20, 15, 10)))
         .thenReturn(
             Map.of(
                 10,
@@ -125,7 +146,25 @@ class CourseFacadeTest {
                     "주소 1",
                     BigDecimal.valueOf(37.1),
                     BigDecimal.valueOf(127.1),
-                    "https://example.com/place.jpg")));
+                    "https://example.com/place-1.jpg"),
+                15,
+                new CoursePlaceItem(
+                    15,
+                    "장소 2",
+                    "RESTAURANT",
+                    "주소 2",
+                    BigDecimal.valueOf(37.2),
+                    BigDecimal.valueOf(127.2),
+                    null),
+                20,
+                new CoursePlaceItem(
+                    20,
+                    "장소 3",
+                    "NATURE_WALK",
+                    "주소 3",
+                    BigDecimal.valueOf(37.3),
+                    BigDecimal.valueOf(127.3),
+                    "https://example.com/place-3.jpg")));
     when(courseReactionQueryService.countLikes(List.of(1)))
         .thenReturn(List.<Object[]>of(new Object[] {1, 15L}));
     when(regions.getRegionSummary(List.of(7)))
@@ -142,15 +181,20 @@ class CourseFacadeTest {
     assertThat(card.courseId()).isEqualTo(1);
     assertThat(card.title()).isEqualTo("행궁동 데이트 코스");
     assertThat(card.courseSummary()).isEqualTo("행궁동 감성 산책 코스");
-    assertThat(card.thumbnailUrl()).isEqualTo("https://example.com/place.jpg");
+    assertThat(card.places())
+        .containsExactly(
+            new CourseCardPlaceResult(1, 10, "장소 1", "CAFE", "https://example.com/place-1.jpg"),
+            new CourseCardPlaceResult(2, 15, "장소 2", "RESTAURANT", null),
+            new CourseCardPlaceResult(
+                3, 20, "장소 3", "NATURE_WALK", "https://example.com/place-3.jpg"));
     assertThat(card.region().sidoName()).isEqualTo("경기도");
     assertThat(card.region().sigunguName()).isEqualTo("수원시 장안구");
     assertThat(card.themes()).containsExactly("로맨틱");
-    assertThat(card.durationMinutes()).isEqualTo(480);
+    assertThat(card.durationMinutes()).isEqualTo(180);
     assertThat(card.transport()).isEqualTo(CourseTransport.WALKING);
     assertThat(card.status()).isEqualTo(CourseStatus.ACTIVE);
     assertThat(card.visibility()).isEqualTo(CourseVisibility.PUBLIC);
-    assertThat(card.placeCount()).isEqualTo(1);
+    assertThat(card.placeCount()).isEqualTo(3);
     assertThat(card.likeCount()).isEqualTo(15L);
   }
 
@@ -178,6 +222,35 @@ class CourseFacadeTest {
     assertThat(result.content()).isEmpty();
     assertThat(result.totalElements()).isZero();
     verifyNoInteractions(placeCourseQueryService);
+  }
+
+  @Test
+  @DisplayName("예상시간이 만료된 코스는 목록 카드의 durationMinutes를 null로 반환한다")
+  void returnsNullDurationMinutesOnCourseCardWhenTimeEstimateExpired() {
+    // given
+    LocalDateTime start = LocalDateTime.of(2026, 12, 1, 10, 0);
+    Course course =
+        Course.createDraft(
+            "author-1", "만료 코스", CourseTransport.CAR, start, start.plusHours(3), List.of(), start);
+    ReflectionTestUtils.setField(course, "courseId", 2);
+    ReflectionTestUtils.setField(course, "status", CourseStatus.ACTIVE);
+    ReflectionTestUtils.setField(course, "visibility", CourseVisibility.PUBLIC);
+    ReflectionTestUtils.setField(course, "estimatedTotalMinutes", 150);
+    ReflectionTestUtils.setField(course, "timeExpiresAt", LocalDateTime.now().minusMinutes(5));
+    CourseSearchCommand command =
+        new CourseSearchCommand(List.of(), List.of(), null, null, CourseSort.LATEST, 0, 20);
+    when(courseQueryService.findPublicCourses(eq(List.of()), eq(List.of()), eq(null), any()))
+        .thenReturn(new PageImpl<>(List.of(course), PageRequest.of(0, 20), 1));
+    when(courseReactionQueryService.countLikes(List.of(2))).thenReturn(List.of());
+    when(regions.getRegionSummary(List.of())).thenReturn(null);
+
+    // when
+    PageResult<CourseCardResult> result = facade.findCourses(command);
+
+    // then
+    assertThat(result.content()).hasSize(1);
+    assertThat(result.content().getFirst().durationMinutes()).isNull();
+    assertThat(result.content().getFirst().places()).isEmpty();
   }
 
   @Test
@@ -455,6 +528,7 @@ class CourseFacadeTest {
     when(copiedCourse.getCourseId()).thenReturn(2);
     when(copiedCourse.getTitle()).thenReturn(null);
     when(copiedCourse.getStatus()).thenReturn(CourseStatus.DRAFT);
+    when(copiedCourse.getVersion()).thenReturn(1L);
     when(copiedCourse.getCreatedAt()).thenReturn(LocalDateTime.of(2026, 11, 19, 12, 0));
     when(copiedCourse.getCoursePlaces()).thenReturn(List.of());
 
@@ -468,6 +542,7 @@ class CourseFacadeTest {
     assertThat(result.originalCourseId()).isEqualTo(1);
     assertThat(result.title()).isNull();
     assertThat(result.status()).isEqualTo(CourseStatus.DRAFT);
+    assertThat(result.version()).isEqualTo(1L);
     assertThat(result.places()).isEmpty();
     verify(courses).copyCourse("member-1", 1);
   }
@@ -476,8 +551,7 @@ class CourseFacadeTest {
       Course course, int placeId, Integer targetOrder, Integer stayMinute) {
     int maxOrder =
         course.getCoursePlaces().stream().mapToInt(CoursePlace::getOrder).max().orElse(0);
-    int assignedOrder =
-        (targetOrder == null || targetOrder > maxOrder) ? maxOrder + 1 : Math.max(1, targetOrder);
+    int assignedOrder = targetOrder == null ? maxOrder + 1 : Math.max(1, targetOrder);
     CoursePlace cp = CoursePlace.create(course, placeId, assignedOrder, stayMinute);
     course.getCoursePlaces().add(cp);
     return cp;
@@ -544,11 +618,12 @@ class CourseFacadeTest {
     ReflectionTestUtils.setField(course, "courseId", 1);
     ReflectionTestUtils.setField(course, "status", CourseStatus.ACTIVE);
     ReflectionTestUtils.setField(course, "visibility", CourseVisibility.PUBLIC);
+    addPlace(course, 20, 2, 40);
     addPlace(course, 10, 1, 30);
 
     when(courseQueryService.findScrappedCourses("member-1", 0, 20, CourseScrapSort.LATEST))
         .thenReturn(new PageImpl<>(List.of(course), PageRequest.of(0, 20), 1));
-    when(placeCourseQueryService.findPlacesByIds(List.of(10)))
+    when(placeCourseQueryService.findPlacesByIds(List.of(20, 10)))
         .thenReturn(
             Map.of(
                 10,
@@ -559,7 +634,16 @@ class CourseFacadeTest {
                     "주소 1",
                     BigDecimal.valueOf(37.1),
                     BigDecimal.valueOf(127.1),
-                    "http://image.jpg")));
+                    "http://image-1.jpg"),
+                20,
+                new CoursePlaceItem(
+                    20,
+                    "장소 2",
+                    "RESTAURANT",
+                    "주소 2",
+                    BigDecimal.valueOf(37.2),
+                    BigDecimal.valueOf(127.2),
+                    "http://image-2.jpg")));
     when(courseReactionQueryService.countLikes(List.of(1)))
         .thenReturn(List.<Object[]>of(new Object[] {1, 7L}));
     when(regions.getRegionSummary(List.of()))
@@ -576,8 +660,11 @@ class CourseFacadeTest {
     assertThat(card.courseId()).isEqualTo(1);
     assertThat(card.title()).isEqualTo("스크랩한 코스");
     assertThat(card.status()).isEqualTo(CourseStatus.ACTIVE);
-    assertThat(card.thumbnailUrl()).isEqualTo("http://image.jpg");
-    assertThat(card.placeCount()).isEqualTo(1);
+    assertThat(card.places())
+        .containsExactly(
+            new CourseCardPlaceResult(1, 10, "장소 1", "CAFE", "http://image-1.jpg"),
+            new CourseCardPlaceResult(2, 20, "장소 2", "RESTAURANT", "http://image-2.jpg"));
+    assertThat(card.placeCount()).isEqualTo(2);
     assertThat(card.likeCount()).isEqualTo(7L);
     assertThat(card.sidoName()).isEqualTo("서울특별시");
     assertThat(card.sigunguName()).isEqualTo("종로구");
@@ -599,11 +686,12 @@ class CourseFacadeTest {
     ReflectionTestUtils.setField(course, "courseId", 1);
     ReflectionTestUtils.setField(course, "status", CourseStatus.ACTIVE);
     ReflectionTestUtils.setField(course, "visibility", CourseVisibility.PUBLIC);
+    addPlace(course, 20, 2, 40);
     addPlace(course, 10, 1, 30);
 
     when(courseQueryService.findMyCourses(eq("member-1"), any(PageRequest.class)))
         .thenReturn(new PageImpl<>(List.of(course), PageRequest.of(0, 20), 1));
-    when(placeCourseQueryService.findPlacesByIds(List.of(10)))
+    when(placeCourseQueryService.findPlacesByIds(List.of(20, 10)))
         .thenReturn(
             Map.of(
                 10,
@@ -614,7 +702,16 @@ class CourseFacadeTest {
                     "주소 1",
                     BigDecimal.valueOf(37.1),
                     BigDecimal.valueOf(127.1),
-                    "http://image.jpg")));
+                    "http://image-1.jpg"),
+                20,
+                new CoursePlaceItem(
+                    20,
+                    "장소 2",
+                    "RESTAURANT",
+                    "주소 2",
+                    BigDecimal.valueOf(37.2),
+                    BigDecimal.valueOf(127.2),
+                    "   ")));
     when(courseReactionQueryService.countLikes(List.of(1)))
         .thenReturn(List.<Object[]>of(new Object[] {1, 7L}));
     when(regions.getRegionSummary(List.of()))
@@ -631,8 +728,11 @@ class CourseFacadeTest {
     assertThat(card.courseId()).isEqualTo(1);
     assertThat(card.title()).isEqualTo("내 코스");
     assertThat(card.status()).isEqualTo(CourseStatus.ACTIVE);
-    assertThat(card.thumbnailUrl()).isEqualTo("http://image.jpg");
-    assertThat(card.placeCount()).isEqualTo(1);
+    assertThat(card.places())
+        .containsExactly(
+            new CourseCardPlaceResult(1, 10, "장소 1", "CAFE", "http://image-1.jpg"),
+            new CourseCardPlaceResult(2, 20, "장소 2", "RESTAURANT", null));
+    assertThat(card.placeCount()).isEqualTo(2);
     assertThat(card.likeCount()).isEqualTo(7L);
     assertThat(card.sidoName()).isEqualTo("서울특별시");
     assertThat(card.sigunguName()).isEqualTo("종로구");
@@ -718,5 +818,434 @@ class CourseFacadeTest {
     // then
     assertThat(result).isEqualTo(expected);
     verify(courses).updateCourseTransport("member-1", 1, CourseTransport.WALKING);
+  }
+
+  @Test
+  @DisplayName("임시저장 코스 목록 조회 시 장소 순서, 썸네일, 지역 요약을 조합하여 반환한다")
+  void findsDraftCoursesSuccessfully() {
+    // given
+    LocalDateTime createdAt = LocalDateTime.of(2026, 12, 1, 9, 0);
+    LocalDateTime updatedAt = LocalDateTime.of(2026, 12, 1, 9, 30);
+    Course draft = Course.createDraft("member-1", null, null, null, null, List.of(), createdAt);
+    ReflectionTestUtils.setField(draft, "courseId", 10);
+    ReflectionTestUtils.setField(draft, "updatedAt", updatedAt);
+    CoursePlace secondPlace = CoursePlace.create(draft, 20, 2, null);
+    ReflectionTestUtils.setField(secondPlace, "coursePlaceId", 202);
+    CoursePlace firstPlace = CoursePlace.create(draft, 10, 1, 30);
+    ReflectionTestUtils.setField(firstPlace, "coursePlaceId", 201);
+    draft.getCoursePlaces().add(secondPlace);
+    draft.getCoursePlaces().add(firstPlace);
+    draft.getRegions().add(RegionCourse.create(draft, 100));
+
+    PageRequest pageable = PageRequest.of(0, 20);
+    when(courseQueryService.findDraftCourses("member-1", 0, 20, MyCourseSort.LATEST))
+        .thenReturn(new PageImpl<>(List.of(draft), pageable, 1));
+    when(placeCourseQueryService.findPlacesByIds(List.of(20, 10)))
+        .thenReturn(
+            Map.of(
+                10,
+                new CoursePlaceItem(
+                    10,
+                    "첫 번째 장소",
+                    "CAFE_DESSERT",
+                    "서울특별시 종로구 1",
+                    new BigDecimal("37.58"),
+                    new BigDecimal("126.98"),
+                    "https://example.com/first.jpg"),
+                20,
+                new CoursePlaceItem(
+                    20,
+                    "두 번째 장소",
+                    "RESTAURANT",
+                    "서울특별시 종로구 2",
+                    new BigDecimal("37.59"),
+                    new BigDecimal("126.99"),
+                    "https://example.com/second.jpg")));
+    when(regions.getRegionSummary(List.of(100)))
+        .thenReturn(new RegionSummaryResult("11", "서울특별시", "110", "종로구"));
+
+    // when
+    PageResult<DraftCourseCardResult> result =
+        facade.findDraftCourses("member-1", 0, 20, MyCourseSort.LATEST);
+
+    // then
+    assertThat(result.totalElements()).isEqualTo(1L);
+    assertThat(result.content()).hasSize(1);
+    DraftCourseCardResult card = result.content().getFirst();
+    assertThat(card.courseId()).isEqualTo(10);
+    assertThat(card.status()).isEqualTo(CourseStatus.DRAFT);
+    assertThat(card.version()).isEqualTo(1L);
+    assertThat(card.transport()).isNull();
+    assertThat(card.startAt()).isNull();
+    assertThat(card.endAt()).isNull();
+    assertThat(card.region()).isEqualTo(new RegionSummaryResult("11", "서울특별시", "110", "종로구"));
+    assertThat(card.placeCount()).isEqualTo(2);
+    assertThat(card.places())
+        .extracting("coursePlaceId", "order", "stayMinutes")
+        .containsExactly(tuple(201, 1, 30), tuple(202, 2, null));
+    assertThat(card.createdAt()).isEqualTo(createdAt);
+    assertThat(card.updatedAt()).isEqualTo(updatedAt);
+  }
+
+  @Test
+  @DisplayName("임시저장 코스가 없으면 장소 및 지역 조회를 호출하지 않고 빈 페이지를 반환한다")
+  void returnsEmptyDraftCoursesWithoutExtraQueries() {
+    // given
+    PageRequest pageable = PageRequest.of(0, 20);
+    when(courseQueryService.findDraftCourses("member-1", 0, 20, MyCourseSort.LATEST))
+        .thenReturn(new PageImpl<>(List.of(), pageable, 0));
+
+    // when
+    PageResult<DraftCourseCardResult> result =
+        facade.findDraftCourses("member-1", 0, 20, MyCourseSort.LATEST);
+
+    // then
+    assertThat(result.content()).isEmpty();
+    assertThat(result.totalElements()).isZero();
+    verifyNoInteractions(placeCourseQueryService, regions, courseReactionQueryService);
+  }
+
+  @Test
+  @DisplayName("임시저장 요청의 새 방문 장소가 모두 활성 장소이면 저장 서비스에 위임한다")
+  void savesDraftAfterVerifyingNewActivePlaces() {
+    // given
+    SaveCourseDraftCommand command =
+        new SaveCourseDraftCommand(
+            101,
+            false,
+            null,
+            true,
+            List.of(
+                new SaveCourseDraftPlaceCommand(12, 501, 1, true, 45),
+                new SaveCourseDraftPlaceCommand(34, null, 2, false, null)),
+            true,
+            CourseTransport.WALKING,
+            null);
+    CoursePlaceItem placeItem =
+        new CoursePlaceItem(
+            34,
+            "성수 카페",
+            "CAFE_DESSERT",
+            "서울 성동구",
+            new BigDecimal("37.54"),
+            new BigDecimal("127.05"),
+            null);
+    SaveCourseDraftResult expected =
+        new SaveCourseDraftResult(
+            101,
+            false,
+            CourseStatus.DRAFT,
+            2L,
+            CourseTransport.WALKING,
+            List.of(
+                new SaveCourseDraftPlaceResult(12, 501, 1, 45),
+                new SaveCourseDraftPlaceResult(34, 502, 2, 30)),
+            LocalDateTime.of(2026, 11, 15, 10, 5));
+    when(placeCourseQueryService.findPlacesByIds(List.of(34))).thenReturn(Map.of(34, placeItem));
+    when(courses.saveDraft("member-1", command)).thenReturn(expected);
+
+    // when
+    SaveCourseDraftResult result = facade.saveDraft("member-1", command);
+
+    // then
+    assertThat(result).isEqualTo(expected);
+    verify(placeCourseQueryService).findPlacesByIds(List.of(34));
+    verify(courses).saveDraft("member-1", command);
+  }
+
+  @Test
+  @DisplayName("임시저장 요청에 존재하지 않거나 비활성화된 새 장소가 포함되면 PLACE_NOT_FOUND 예외를 던진다")
+  void throwsPlaceNotFoundWhenNewDraftPlaceDoesNotExist() {
+    // given
+    SaveCourseDraftCommand command =
+        new SaveCourseDraftCommand(
+            null,
+            false,
+            null,
+            true,
+            List.of(new SaveCourseDraftPlaceCommand(999, null, 1, false, null)),
+            false,
+            null,
+            null);
+    when(placeCourseQueryService.findPlacesByIds(List.of(999))).thenReturn(Map.of());
+
+    // when
+    CourseException exception =
+        assertThrows(CourseException.class, () -> facade.saveDraft("member-1", command));
+
+    // then
+    assertThat(exception.getErrorCode()).isEqualTo(CourseErrorCode.PLACE_NOT_FOUND);
+    verifyNoInteractions(courses);
+  }
+
+  @Test
+  @DisplayName("공개 확정 코스에 예상시간이 저장되어 있으면 비회원도 저장된 예상시간을 조회할 수 있다")
+  void returnsStoredEstimatedTimeForPublicActiveCourse() {
+    // given
+    Course course = mock(Course.class);
+    CoursePlace place1 = mock(CoursePlace.class);
+    CoursePlace place2 = mock(CoursePlace.class);
+    LocalDateTime calculatedAt = LocalDateTime.now().minusHours(1);
+    LocalDateTime expiresAt = LocalDateTime.now().plusHours(23);
+
+    when(course.getStatus()).thenReturn(CourseStatus.ACTIVE);
+    when(course.getVisibility()).thenReturn(CourseVisibility.PUBLIC);
+    when(place1.getStayMinute()).thenReturn(60);
+    when(place2.getStayMinute()).thenReturn(45);
+    when(course.getCoursePlaces()).thenReturn(List.of(place1, place2));
+    when(course.getTotalTravelMinutes()).thenReturn(25);
+    when(course.getEstimatedTotalMinutes()).thenReturn(130);
+    when(course.getTimeEstimateVersion()).thenReturn(3L);
+    when(course.getTimeCalculatedAt()).thenReturn(calculatedAt);
+    when(course.getTimeExpiresAt()).thenReturn(expiresAt);
+    when(courseQueryService.getCourse(1)).thenReturn(course);
+
+    // when
+    CourseEstimatedTimeResult result = facade.getCourseEstimatedTime(1, null);
+
+    // then
+    assertThat(result.totalStayMinutes()).isEqualTo(105);
+    assertThat(result.totalTravelMinutes()).isEqualTo(25);
+    assertThat(result.estimatedTotalMinutes()).isEqualTo(130);
+    assertThat(result.basedOnVersion()).isEqualTo(3L);
+    assertThat(result.calculatedAt()).isEqualTo(calculatedAt);
+    assertThat(result.expiresAt()).isEqualTo(expiresAt);
+  }
+
+  @Test
+  @DisplayName("예상시간 유효기간이 만료되어도 기존 저장 값과 만료 시각을 참고용으로 반환한다")
+  void returnsStoredEstimatedTimeWithExpiresAtWhenExpired() {
+    // given
+    Course course = mock(Course.class);
+    CoursePlace place = mock(CoursePlace.class);
+    LocalDateTime calculatedAt = LocalDateTime.now().minusHours(30);
+    LocalDateTime expiresAt = LocalDateTime.now().minusHours(6);
+
+    when(course.getStatus()).thenReturn(CourseStatus.ACTIVE);
+    when(course.getVisibility()).thenReturn(CourseVisibility.PUBLIC);
+    when(place.getStayMinute()).thenReturn(60);
+    when(course.getCoursePlaces()).thenReturn(List.of(place));
+    when(course.getTotalTravelMinutes()).thenReturn(20);
+    when(course.getEstimatedTotalMinutes()).thenReturn(80);
+    when(course.getTimeEstimateVersion()).thenReturn(2L);
+    when(course.getTimeCalculatedAt()).thenReturn(calculatedAt);
+    when(course.getTimeExpiresAt()).thenReturn(expiresAt);
+    when(courseQueryService.getCourse(2)).thenReturn(course);
+
+    // when
+    CourseEstimatedTimeResult result = facade.getCourseEstimatedTime(2, null);
+
+    // then
+    assertThat(result.totalStayMinutes()).isEqualTo(60);
+    assertThat(result.totalTravelMinutes()).isEqualTo(20);
+    assertThat(result.estimatedTotalMinutes()).isEqualTo(80);
+    assertThat(result.basedOnVersion()).isEqualTo(2L);
+    assertThat(result.calculatedAt()).isEqualTo(calculatedAt);
+    assertThat(result.expiresAt()).isEqualTo(expiresAt);
+  }
+
+  @Test
+  @DisplayName("이동시간이 저장되지 않았으면 totalTravelMinutes와 estimatedTotalMinutes는 null을 반환한다")
+  void returnsNullTravelAndTotalWhenTravelMinutesMissing() {
+    // given
+    Course course = mock(Course.class);
+    CoursePlace place1 = mock(CoursePlace.class);
+    CoursePlace place2 = mock(CoursePlace.class);
+
+    when(course.getMemberId()).thenReturn("author-1");
+    when(place1.getStayMinute()).thenReturn(30);
+    when(place2.getStayMinute()).thenReturn(60);
+    when(course.getCoursePlaces()).thenReturn(List.of(place1, place2));
+    when(course.getTotalTravelMinutes()).thenReturn(null);
+    when(course.getTimeEstimateVersion()).thenReturn(null);
+    when(course.getVersion()).thenReturn(4L);
+    when(course.getTimeCalculatedAt()).thenReturn(null);
+    when(course.getTimeExpiresAt()).thenReturn(null);
+    when(courseQueryService.getCourse(3)).thenReturn(course);
+
+    // when
+    CourseEstimatedTimeResult result = facade.getCourseEstimatedTime(3, "author-1");
+
+    // then
+    assertThat(result.totalStayMinutes()).isEqualTo(90);
+    assertThat(result.totalTravelMinutes()).isNull();
+    assertThat(result.estimatedTotalMinutes()).isNull();
+    assertThat(result.basedOnVersion()).isEqualTo(4L);
+    assertThat(result.calculatedAt()).isNull();
+    assertThat(result.expiresAt()).isNull();
+  }
+
+  @Test
+  @DisplayName("방문 장소 중 체류시간이 미입력된 항목이 있으면 totalStayMinutes와 총시간은 null을 반환한다")
+  void returnsNullStayAndTotalWhenAnyPlaceStayMinuteIsNull() {
+    // given
+    Course course = mock(Course.class);
+    CoursePlace place1 = mock(CoursePlace.class);
+    CoursePlace place2 = mock(CoursePlace.class);
+    LocalDateTime calculatedAt = LocalDateTime.now().minusMinutes(10);
+    LocalDateTime expiresAt = LocalDateTime.now().plusHours(23);
+
+    when(course.getMemberId()).thenReturn("author-1");
+    when(place1.getStayMinute()).thenReturn(30);
+    when(place2.getStayMinute()).thenReturn(null);
+    when(course.getCoursePlaces()).thenReturn(List.of(place1, place2));
+    when(course.getTotalTravelMinutes()).thenReturn(15);
+    when(course.getTimeEstimateVersion()).thenReturn(1L);
+    when(course.getTimeCalculatedAt()).thenReturn(calculatedAt);
+    when(course.getTimeExpiresAt()).thenReturn(expiresAt);
+    when(courseQueryService.getCourse(4)).thenReturn(course);
+
+    // when
+    CourseEstimatedTimeResult result = facade.getCourseEstimatedTime(4, "author-1");
+
+    // then
+    assertThat(result.totalStayMinutes()).isNull();
+    assertThat(result.totalTravelMinutes()).isEqualTo(15);
+    assertThat(result.estimatedTotalMinutes()).isNull();
+    assertThat(result.basedOnVersion()).isEqualTo(1L);
+    assertThat(result.calculatedAt()).isEqualTo(calculatedAt);
+    assertThat(result.expiresAt()).isEqualTo(expiresAt);
+  }
+
+  @Test
+  @DisplayName("비공개 또는 임시저장 코스의 예상시간은 작성자가 아니면 COURSE_NOT_FOUND 예외를 던진다")
+  void rejectsNonWriterAccessToPrivateOrDraftCourseEstimatedTime() {
+    // given
+    Course privateCourse = mock(Course.class);
+    when(privateCourse.getStatus()).thenReturn(CourseStatus.ACTIVE);
+    when(privateCourse.getVisibility()).thenReturn(CourseVisibility.PRIVATE);
+    when(privateCourse.getMemberId()).thenReturn("author-1");
+    when(courseQueryService.getCourse(5)).thenReturn(privateCourse);
+
+    // when
+    CourseException exception =
+        assertThrows(CourseException.class, () -> facade.getCourseEstimatedTime(5, "other-member"));
+
+    // then
+    assertThat(exception.getErrorCode()).isEqualTo(CourseErrorCode.NOT_FOUND);
+  }
+
+  @Test
+  @DisplayName("코스 최종 확정 시 사전 검증, 장소 조회, 소개 생성, 확정 저장을 순서대로 조정한다")
+  void confirmsCourseOrchestratingPreparationGenerationAndCompletion() {
+    // given
+    ConfirmCourseCommand command =
+        new ConfirmCourseCommand(
+            101, List.of(501, 502), CourseTransport.WALKING, CourseVisibility.PUBLIC);
+    CourseConfirmPreparation preparation =
+        new CourseConfirmPreparation(
+            101,
+            CourseTransport.WALKING,
+            List.of(
+                new CourseConfirmPreparation.VisitSnapshot(501, 10, 1, 60),
+                new CourseConfirmPreparation.VisitSnapshot(502, 20, 2, 90)),
+            List.of("로맨틱", "감성적"));
+    CoursePlaceItem firstPlace =
+        new CoursePlaceItem(10, "성수 카페", "CAFE", "서울 성동구", BigDecimal.ONE, BigDecimal.TEN, null);
+    CoursePlaceItem secondPlace =
+        new CoursePlaceItem(20, "서울숲", "PARK", "서울 성동구", BigDecimal.ONE, BigDecimal.TEN, null);
+    CourseSummaryGenerationResult generated =
+        new CourseSummaryGenerationResult(
+            "성수 카페 외 1곳 코스", List.of("감성적"), "성수 카페 -> 서울숲 코스입니다.", List.of("예약 확인"));
+    LocalDateTime confirmedAt = LocalDateTime.of(2026, 11, 15, 10, 30);
+    ConfirmCourseResult expected =
+        new ConfirmCourseResult(
+            101,
+            "성수 카페 외 1곳 코스",
+            List.of("감성적"),
+            "성수 카페 -> 서울숲 코스입니다.",
+            CourseStatus.ACTIVE,
+            CourseVisibility.PUBLIC,
+            confirmedAt,
+            List.of("예약 확인"));
+
+    when(courses.prepareConfirmation("member-1", command)).thenReturn(preparation);
+    when(placeCourseQueryService.findPlacesByIds(List.of(10, 20)))
+        .thenReturn(Map.of(10, firstPlace, 20, secondPlace));
+    CourseSummaryGenerationInput expectedInput =
+        new CourseSummaryGenerationInput(
+            101,
+            CourseTransport.WALKING,
+            List.of(
+                new CourseSummaryVisitInput(501, 10, "성수 카페", "CAFE", "서울 성동구", 1, 60),
+                new CourseSummaryVisitInput(502, 20, "서울숲", "PARK", "서울 성동구", 2, 90)),
+            List.of("로맨틱", "감성적"));
+    when(courseSummaryGenerator.generate(expectedInput)).thenReturn(generated);
+    when(courses.completeConfirmation("member-1", command, generated)).thenReturn(expected);
+
+    // when
+    ConfirmCourseResult result = facade.confirmCourse("member-1", command);
+
+    // then
+    assertThat(result).isEqualTo(expected);
+    verify(courses).prepareConfirmation("member-1", command);
+    verify(placeCourseQueryService).findPlacesByIds(List.of(10, 20));
+    verify(courseSummaryGenerator).generate(expectedInput);
+    verify(courses).completeConfirmation("member-1", command, generated);
+  }
+
+  @Test
+  @DisplayName("코스 소개 생성 중 런타임 오류가 발생하면 AI_GENERATION_FAILED를 던지고 확정 저장을 호출하지 않는다")
+  void wrapsGeneratorFailureIntoAiGenerationFailedAndSkipsCompletion() {
+    // given
+    ConfirmCourseCommand command =
+        new ConfirmCourseCommand(
+            101, List.of(501, 502), CourseTransport.WALKING, CourseVisibility.PUBLIC);
+    CourseConfirmPreparation preparation =
+        new CourseConfirmPreparation(
+            101,
+            CourseTransport.WALKING,
+            List.of(
+                new CourseConfirmPreparation.VisitSnapshot(501, 10, 1, 60),
+                new CourseConfirmPreparation.VisitSnapshot(502, 20, 2, null)),
+            List.of("로맨틱"));
+    CoursePlaceItem firstPlace =
+        new CoursePlaceItem(10, "성수 카페", "CAFE", "서울 성동구", BigDecimal.ONE, BigDecimal.TEN, null);
+    CoursePlaceItem secondPlace =
+        new CoursePlaceItem(20, "서울숲", "PARK", "서울 성동구", BigDecimal.ONE, BigDecimal.TEN, null);
+    when(courses.prepareConfirmation("member-1", command)).thenReturn(preparation);
+    when(placeCourseQueryService.findPlacesByIds(List.of(10, 20)))
+        .thenReturn(Map.of(10, firstPlace, 20, secondPlace));
+    when(courseSummaryGenerator.generate(any(CourseSummaryGenerationInput.class)))
+        .thenThrow(new IllegalStateException("provider timeout"));
+
+    // when
+    CourseException exception =
+        assertThrows(CourseException.class, () -> facade.confirmCourse("member-1", command));
+
+    // then
+    assertThat(exception.getErrorCode()).isEqualTo(CourseErrorCode.AI_GENERATION_FAILED);
+    verify(courses, never()).completeConfirmation(any(), any(), any());
+  }
+
+  @Test
+  @DisplayName("코스 최종 확정 시 비활성화되거나 삭제된 장소가 포함되어 있으면 PLACE_NOT_FOUND를 던지고 생성기를 호출하지 않는다")
+  void rejectsConfirmWhenAnyVisitedPlaceIsInactiveOrDeleted() {
+    // given
+    ConfirmCourseCommand command =
+        new ConfirmCourseCommand(
+            101, List.of(501, 502), CourseTransport.WALKING, CourseVisibility.PUBLIC);
+    CourseConfirmPreparation preparation =
+        new CourseConfirmPreparation(
+            101,
+            CourseTransport.WALKING,
+            List.of(
+                new CourseConfirmPreparation.VisitSnapshot(501, 10, 1, 60),
+                new CourseConfirmPreparation.VisitSnapshot(502, 20, 2, 90)),
+            List.of("로맨틱"));
+    CoursePlaceItem activePlace =
+        new CoursePlaceItem(10, "성수 카페", "CAFE", "서울 성동구", BigDecimal.ONE, BigDecimal.TEN, null);
+    when(courses.prepareConfirmation("member-1", command)).thenReturn(preparation);
+    when(placeCourseQueryService.findPlacesByIds(List.of(10, 20)))
+        .thenReturn(Map.of(10, activePlace));
+
+    // when
+    CourseException exception =
+        assertThrows(CourseException.class, () -> facade.confirmCourse("member-1", command));
+
+    // then
+    assertThat(exception.getErrorCode()).isEqualTo(CourseErrorCode.PLACE_NOT_FOUND);
+    verifyNoInteractions(courseSummaryGenerator);
+    verify(courses, never()).completeConfirmation(any(), any(), any());
   }
 }

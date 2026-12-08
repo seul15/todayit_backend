@@ -4,7 +4,6 @@ import com.todayit.common.openapi.OpenApiConfig;
 import com.todayit.common.pagination.PageResponse;
 import com.todayit.common.response.CommonResponse;
 import com.todayit.common.response.ErrorResponse;
-import com.todayit.course.dto.response.MyCourseCardResponse;
 import com.todayit.course.service.model.CourseScrapSort;
 import com.todayit.course.service.model.MyCourseSort;
 import com.todayit.member.dto.request.MemberProfileRequest;
@@ -12,6 +11,7 @@ import com.todayit.member.dto.request.MemberWithdrawalRequest;
 import com.todayit.member.dto.response.MemberProfileDetailResponse;
 import com.todayit.member.dto.response.MemberProfileImageResponse;
 import com.todayit.member.dto.response.MemberProfileResponse;
+import com.todayit.member.dto.response.MyCourseCardResponse;
 import com.todayit.member.dto.response.NicknameAvailabilityResponse;
 import com.todayit.place.dto.response.PlaceResponse;
 import com.todayit.place.service.model.PlaceScrapSort;
@@ -648,13 +648,14 @@ public interface MemberApiDocs {
     @ApiResponse(
         responseCode = "200",
         description = "내 코스 조회 성공",
+        useReturnTypeSchema = true,
         content =
             @Content(
                 mediaType = MediaType.APPLICATION_JSON_VALUE,
                 examples =
                     @ExampleObject(
                         value =
-                            "{\"success\":true,\"data\":{\"content\":[{\"courseId\":1,\"title\":\"데이트 코스\",\"status\":\"ACTIVE\",\"visibility\":\"PUBLIC\",\"thumbnailUrl\":\"https://example.com/place.jpg\",\"placeCount\":3,\"sidoName\":\"서울특별시\",\"sigunguName\":\"종로구\",\"themes\":[\"카페·디저트\"],\"likeCount\":5,\"startAt\":\"2026-11-24T10:00:00\",\"endAt\":\"2026-11-24T18:00:00\",\"createdAt\":\"2026-11-24T09:00:00\",\"updatedAt\":\"2026-11-24T12:00:00\"}],\"page\":0,\"size\":20,\"totalElements\":1,\"totalPages\":1}}"))),
+                            "{\"success\":true,\"data\":{\"content\":[{\"courseId\":1,\"title\":\"데이트 코스\",\"status\":\"ACTIVE\",\"visibility\":\"PUBLIC\",\"places\":[{\"order\":1,\"placeId\":10,\"name\":\"장소 1\",\"category\":\"CAFE_DESSERT\",\"imageUrl\":\"https://example.com/place-1.jpg\"},{\"order\":2,\"placeId\":20,\"name\":\"장소 2\",\"category\":\"RESTAURANT\",\"imageUrl\":\"https://example.com/place-2.jpg\"}],\"placeCount\":2,\"sidoName\":\"서울특별시\",\"sigunguName\":\"종로구\",\"themes\":[\"로맨틱\"],\"likeCount\":5,\"startAt\":\"2026-11-24T10:00:00\",\"endAt\":\"2026-11-24T18:00:00\",\"createdAt\":\"2026-11-24T09:00:00\",\"updatedAt\":\"2026-11-24T12:00:00\"}],\"page\":0,\"size\":20,\"totalElements\":1,\"totalPages\":1}}"))),
     @ApiResponse(
         responseCode = "400",
         description = "잘못된 페이지 요청",
@@ -727,13 +728,14 @@ public interface MemberApiDocs {
     @ApiResponse(
         responseCode = "200",
         description = "스크랩 코스 조회 성공",
+        useReturnTypeSchema = true,
         content =
             @Content(
                 mediaType = MediaType.APPLICATION_JSON_VALUE,
                 examples =
                     @ExampleObject(
                         value =
-                            "{\"success\":true,\"data\":{\"content\":[{\"courseId\":1,\"title\":\"데이트 코스\",\"status\":\"ACTIVE\",\"visibility\":\"PUBLIC\",\"thumbnailUrl\":\"https://example.com/place.jpg\",\"placeCount\":3,\"sidoName\":\"서울특별시\",\"sigunguName\":\"종로구\",\"themes\":[\"카페·디저트\"],\"likeCount\":5,\"startAt\":\"2026-11-24T10:00:00\",\"endAt\":\"2026-11-24T18:00:00\",\"createdAt\":\"2026-11-24T09:00:00\",\"updatedAt\":\"2026-11-24T12:00:00\"}],\"page\":0,\"size\":20,\"totalElements\":1,\"totalPages\":1}}"))),
+                            "{\"success\":true,\"data\":{\"content\":[{\"courseId\":1,\"title\":\"데이트 코스\",\"status\":\"ACTIVE\",\"visibility\":\"PUBLIC\",\"places\":[{\"order\":1,\"placeId\":10,\"name\":\"장소 1\",\"category\":\"CAFE_DESSERT\",\"imageUrl\":\"https://example.com/place-1.jpg\"},{\"order\":2,\"placeId\":20,\"name\":\"장소 2\",\"category\":\"RESTAURANT\",\"imageUrl\":\"https://example.com/place-2.jpg\"}],\"placeCount\":2,\"sidoName\":\"서울특별시\",\"sigunguName\":\"종로구\",\"themes\":[\"로맨틱\"],\"likeCount\":5,\"startAt\":\"2026-11-24T10:00:00\",\"endAt\":\"2026-11-24T18:00:00\",\"createdAt\":\"2026-11-24T09:00:00\",\"updatedAt\":\"2026-11-24T12:00:00\"}],\"page\":0,\"size\":20,\"totalElements\":1,\"totalPages\":1}}"))),
     @ApiResponse(
         responseCode = "400",
         description = "잘못된 페이지 요청",

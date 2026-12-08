@@ -11,6 +11,7 @@ import java.util.List;
  * @param originalCourseId 원본 코스 식별자
  * @param title 코스명 (복사 직후 null)
  * @param status 코스 상태 (DRAFT)
+ * @param version 저장된 초안 버전
  * @param places 복제된 코스 장소 목록
  * @param createdAt 생성 일시
  */
@@ -19,6 +20,7 @@ public record CopyCourseResult(
     int originalCourseId,
     String title,
     CourseStatus status,
+    long version,
     List<CoursePlaceDetailResult> places,
     LocalDateTime createdAt) {
 
@@ -29,6 +31,7 @@ public record CopyCourseResult(
    * @param originalCourseId 원본 코스 식별자
    * @param title 코스명
    * @param status 코스 상태
+   * @param version 저장된 초안 버전
    * @param places 복제된 장소 목록
    * @param createdAt 생성 일시
    */

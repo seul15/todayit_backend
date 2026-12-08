@@ -22,6 +22,7 @@ import com.todayit.common.pagination.PageResult;
 import com.todayit.course.entity.CourseStatus;
 import com.todayit.course.entity.CourseVisibility;
 import com.todayit.course.service.MemberCourseQueryService;
+import com.todayit.course.service.model.CourseCardPlaceResult;
 import com.todayit.course.service.model.CourseScrapSort;
 import com.todayit.course.service.model.MyCourseCardResult;
 import com.todayit.course.service.model.MyCourseSort;
@@ -482,7 +483,11 @@ class MemberControllerTest {
             "데이트 코스",
             CourseStatus.ACTIVE,
             CourseVisibility.PUBLIC,
-            "https://example.com/place.jpg",
+            List.of(
+                new CourseCardPlaceResult(
+                    1, 10, "장소 1", "CAFE_DESSERT", "https://example.com/place-1.jpg"),
+                new CourseCardPlaceResult(
+                    2, 20, "장소 2", "RESTAURANT", "https://example.com/place-2.jpg")),
             2,
             "서울특별시",
             "종로구",
@@ -514,8 +519,13 @@ class MemberControllerTest {
         .andExpect(jsonPath("$.data.content[0].title").value("데이트 코스"))
         .andExpect(jsonPath("$.data.content[0].status").value("ACTIVE"))
         .andExpect(jsonPath("$.data.content[0].visibility").value("PUBLIC"))
+        .andExpect(jsonPath("$.data.content[0].places[0].order").value(1))
+        .andExpect(jsonPath("$.data.content[0].places[0].name").value("장소 1"))
+        .andExpect(jsonPath("$.data.content[0].places[0].category").value("CAFE_DESSERT"))
         .andExpect(
-            jsonPath("$.data.content[0].thumbnailUrl").value("https://example.com/place.jpg"))
+            jsonPath("$.data.content[0].places[0].imageUrl")
+                .value("https://example.com/place-1.jpg"))
+        .andExpect(jsonPath("$.data.content[0].places[1].name").value("장소 2"))
         .andExpect(jsonPath("$.data.content[0].placeCount").value(2))
         .andExpect(jsonPath("$.data.content[0].sidoName").value("서울특별시"))
         .andExpect(jsonPath("$.data.content[0].sigunguName").value("종로구"))
@@ -538,7 +548,11 @@ class MemberControllerTest {
             "스크랩 데이트 코스",
             CourseStatus.ACTIVE,
             CourseVisibility.PUBLIC,
-            "https://example.com/place.jpg",
+            List.of(
+                new CourseCardPlaceResult(
+                    1, 10, "장소 1", "CAFE_DESSERT", "https://example.com/place-1.jpg"),
+                new CourseCardPlaceResult(
+                    2, 20, "장소 2", "RESTAURANT", "https://example.com/place-2.jpg")),
             2,
             "서울특별시",
             "종로구",
@@ -570,8 +584,13 @@ class MemberControllerTest {
         .andExpect(jsonPath("$.data.content[0].title").value("스크랩 데이트 코스"))
         .andExpect(jsonPath("$.data.content[0].status").value("ACTIVE"))
         .andExpect(jsonPath("$.data.content[0].visibility").value("PUBLIC"))
+        .andExpect(jsonPath("$.data.content[0].places[0].order").value(1))
+        .andExpect(jsonPath("$.data.content[0].places[0].name").value("장소 1"))
+        .andExpect(jsonPath("$.data.content[0].places[0].category").value("CAFE_DESSERT"))
         .andExpect(
-            jsonPath("$.data.content[0].thumbnailUrl").value("https://example.com/place.jpg"))
+            jsonPath("$.data.content[0].places[0].imageUrl")
+                .value("https://example.com/place-1.jpg"))
+        .andExpect(jsonPath("$.data.content[0].places[1].name").value("장소 2"))
         .andExpect(jsonPath("$.data.content[0].placeCount").value(2))
         .andExpect(jsonPath("$.data.content[0].sidoName").value("서울특별시"))
         .andExpect(jsonPath("$.data.content[0].sigunguName").value("종로구"))

@@ -12,17 +12,28 @@ import java.time.LocalDateTime;
  * @param visibility 코스 공개 범위
  * @param updatedAt 수정 일시
  */
-@Schema(description = "코스 공개 범위 설정 응답")
+@Schema(description = "코스 공개 범위 설정 응답입니다.")
 public record UpdateCourseVisibilityResponse(
-    @Schema(description = "코스 식별자", example = "1", requiredMode = Schema.RequiredMode.REQUIRED)
+    @Schema(description = "코스 식별자입니다.", example = "1", requiredMode = Schema.RequiredMode.REQUIRED)
         int courseId,
     @Schema(
-            description = "코스 공개 범위",
+            description =
+                """
+                변경된 코스 공개 범위입니다.
+
+                - `PUBLIC`: 전체 공개
+                - `PRIVATE`: 비공개 (작성자만 조회 가능)
+                """,
             example = "PUBLIC",
             requiredMode = Schema.RequiredMode.REQUIRED)
         CourseVisibility visibility,
     @Schema(
-            description = "수정 일시",
+            description =
+                """
+                공개 범위 수정 일시입니다.
+
+                - ISO 8601 형식(`yyyy-MM-dd'T'HH:mm:ss`)으로 반환합니다.
+                """,
             example = "2026-11-24T12:00:00",
             requiredMode = Schema.RequiredMode.REQUIRED)
         LocalDateTime updatedAt) {

@@ -1,10 +1,19 @@
 package com.todayit.place.raw.service;
 
+import com.todayit.place.client.external.PlaceDataSource.SourceItem;
 import com.todayit.place.raw.entity.ExternalPlaceRaw;
 import com.todayit.place.raw.repository.ExternalPlaceRawRepository;
+import com.todayit.place.raw.repository.PlaceCollectionCheckpointRepository;
+import com.todayit.place.raw.repository.PlaceCollectionTargetRepository;
+import com.todayit.place.raw.service.command.TourApiCollectionScope;
+import com.todayit.place.raw.service.model.CollectionListPage;
+import com.todayit.place.raw.service.model.RawCollectionResult;
 import com.todayit.place.raw.service.model.RawPlaceSnapshot;
 import com.todayit.place.raw.service.model.RawRetryTarget;
+import java.time.LocalDate;
 import java.util.List;
+import java.util.Map;
+import java.util.Optional;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -14,16 +23,99 @@ import org.springframework.transaction.annotation.Transactional;
 public class ExternalPlaceRawQueryService {
 
   private final ExternalPlaceRawRepository repository;
+  private final PlaceCollectionTargetRepository collectionTargets;
+  private final PlaceCollectionCheckpointRepository checkpoints;
 
   /**
    * @param repository 원본 저장소
+   * @param collectionTargets 배치 수집 대상 저장소
+   * @param checkpoints 범위별 상세 수집 기준점 저장소
    */
-  public ExternalPlaceRawQueryService(ExternalPlaceRawRepository repository) {
+  public ExternalPlaceRawQueryService(
+      ExternalPlaceRawRepository repository,
+      PlaceCollectionTargetRepository collectionTargets,
+      PlaceCollectionCheckpointRepository checkpoints) {
     this.repository = repository;
+    this.collectionTargets = collectionTargets;
+    this.checkpoints = checkpoints;
   }
 
   /**
-   * 해당 공급원의 FAILED 원본 중 PK가 작은 첫 묶음을 조회합니다. 처리 위치를 보관하지 않아 실패가 유지된 원본은 다음 실행에서도 선택될 수 있습니다.
+   * 공급원의 수집 범위별 상세 수집 기준점을 조회한다.
+   *
+   * @param provider 공급원 코드
+   * @param scope 법정동과 관광타입으로 지정한 수집 범위
+   * @return 상세 수집을 완료한 마지막 수정일, 기준점이 없으면 빈 값
+   */
+  @Transactional(readOnly = true)
+  public Optional<LocalDate> findCollectedThrough(String provider, TourApiCollectionScope scope) {
+    return checkpoints.findCollectedThrough(provider, scope);
+  }
+
+  /**
+   * 같은 배치 작업의 미완료 대상 첫 묶음을 조회한다.
+   *
+   * @param jobInstanceId 배치 작업 인스턴스 ID
+   * @param provider 공급원 코드
+   * @param limit 한 번에 읽을 대상 수
+   * @return 상세 수집이 필요한 목록 항목
+   */
+  @Transactional(readOnly = true)
+  public List<SourceItem> findPendingTargets(long jobInstanceId, String provider, int limit) {
+    return collectionTargets.findPending(jobInstanceId, provider, limit);
+  }
+
+  /**
+   * 작업별 상세 수집 결과를 조회한다.
+   *
+   * @param jobInstanceId 배치 작업 인스턴스 ID
+   * @param provider 공급원 코드
+   * @return 완료·실패 상태의 상세 수집 집계
+   */
+  @Transactional(readOnly = true)
+  public RawCollectionResult summarizeTargets(long jobInstanceId, String provider) {
+    return collectionTargets.summarize(jobInstanceId, provider);
+  }
+
+  /**
+   * 재시도해야 할 상세 수집 실패가 남아 있는지 확인한다.
+   *
+   * @param jobInstanceId 배치 작업 인스턴스 ID
+   * @param provider 공급원 코드
+   * @return 재개 대상인 실패가 있으면 true
+   */
+  @Transactional(readOnly = true)
+  public boolean hasRetryableFailures(long jobInstanceId, String provider) {
+    return collectionTargets.hasRetryableFailures(jobInstanceId, provider);
+  }
+
+  /**
+   * 기존 목록이 재개 가능한 형태로 저장됐는지 확인한다.
+   *
+   * @param jobInstanceId 배치 작업 인스턴스 ID
+   * @return 커밋된 페이지가 있으면 true
+   */
+  @Transactional(readOnly = true)
+  public boolean hasListPages(long jobInstanceId) {
+    return collectionTargets.hasListPages(jobInstanceId);
+  }
+
+  /**
+   * 커밋된 페이지와 다음 조회 위치를 복원한다.
+   *
+   * @param jobInstanceId 배치 작업 인스턴스 ID
+   * @param scopeIndex 배치 수집 범위 순번, 0부터 시작
+   * @param requested 공급원에 전달한 수정일
+   * @return 요청 커서별 목록 페이지
+   */
+  @Transactional(readOnly = true)
+  public Map<String, CollectionListPage> findListPages(
+      long jobInstanceId, int scopeIndex, LocalDate requested) {
+    return collectionTargets.findListPages(jobInstanceId, scopeIndex, requested);
+  }
+
+  /**
+   * 해당 공급원의 FAILED 원본 중 마지막 갱신이 오래된 첫 묶음을 조회한다. 재실패한 원본은 갱신 시각이 바뀌어 뒤로 이동한다.
    *
    * @param provider 공급원 코드
    * @param limit 최대 조회 건수, 1~10
@@ -35,9 +127,7 @@ public class ExternalPlaceRawQueryService {
     if (limit < 1 || limit > 10) {
       throw new IllegalArgumentException("재수집 크기는 1~10이어야 합니다.");
     }
-    return repository
-        .findByProviderAndStatusOrderByIdAsc(provider, "FAILED", PageRequest.of(0, limit))
-        .stream()
+    return repository.findOldestFailed(provider, PageRequest.of(0, limit)).stream()
         .map(raw -> new RawRetryTarget(raw.getSourceId(), raw.getPayload()))
         .toList();
   }
@@ -92,6 +182,23 @@ public class ExternalPlaceRawQueryService {
     return repository
         .findSucceededAfter(provider, afterId, upperBound, PageRequest.of(0, limit))
         .stream()
+        .map(this::snapshot)
+        .toList();
+  }
+
+  /**
+   * 고정한 상한 이내에서 반영 대기 및 지역 미등록 원본을 조회한다. 저장 실패가 기록된 원본은 재처리 작업에 맡긴다.
+   *
+   * @param provider 공급원 코드
+   * @param afterId 직전 묶음의 마지막 ID
+   * @param upperBound 이번 실행의 ID 상한
+   * @param limit 최대 조회 건수
+   * @return 반영 대기 및 지역 미등록 원본의 불변 스냅샷
+   */
+  @Transactional(readOnly = true)
+  public List<RawPlaceSnapshot> findIngestionPendingAfter(
+      String provider, long afterId, long upperBound, int limit) {
+    return repository.findIngestionPendingAfter(provider, afterId, upperBound, limit).stream()
         .map(this::snapshot)
         .toList();
   }

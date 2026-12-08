@@ -13,6 +13,8 @@ import com.todayit.course.service.model.CourseDurationFilter;
 import com.todayit.course.service.model.CourseResult;
 import com.todayit.course.service.model.CourseScrapSort;
 import com.todayit.course.service.model.CourseSort;
+import com.todayit.course.service.model.MyCourseSort;
+import java.time.LocalDateTime;
 import java.util.List;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -109,12 +111,12 @@ public class CourseQueryService implements CoursePlaceQueryService {
   }
 
   /**
-   * 공개·확정·미삭제 코스를 지역, 콘셉트, 이동수단 조건 및 페이징에 맞게 조회합니다.
+   * 공개·확정·미삭제 코스를 지역, 콘셉트, 이동수단 및 미만료 예상시간 구간 조건에 맞게 조회합니다.
    *
    * @param regionIds 지역 필터에 해당하는 지역 식별자 목록
    * @param themes 콘셉트 이름 목록
    * @param transport 이동수단 필터, 생략 시 null
-   * @param duration 시작·종료 시각 차이에 적용할 시간 구간
+   * @param duration 저장된 총 예상시간(미만료)에 적용할 시간 구간
    * @param pageable 페이징 및 정렬 조건
    * @return 공개 확정 코스 엔티티 페이지
    */
@@ -129,6 +131,7 @@ public class CourseQueryService implements CoursePlaceQueryService {
     List<Integer> resolvedRegionIds = regionFiltered ? regionIds : List.of(-1);
     boolean themeFiltered = themes != null && !themes.isEmpty();
     List<String> resolvedThemes = themeFiltered ? themes : List.of("");
+    LocalDateTime now = LocalDateTime.now();
 
     Page<Course> coursePage =
         courseRepository.findPublicActiveCoursesInDuration(
@@ -139,6 +142,7 @@ public class CourseQueryService implements CoursePlaceQueryService {
             transport,
             duration.minExclusiveMinutes(),
             duration.maxInclusiveMinutes(),
+            now,
             pageable);
     LOG.info(
         "공개 코스 목록 조회: regionFiltered={}, themeFiltered={}, transport={}, page={}, size={}, resultCount={}",
@@ -234,6 +238,31 @@ public class CourseQueryService implements CoursePlaceQueryService {
             : courseScrapRepository.findScrappedCoursesLatest(memberId, pageable);
     LOG.info(
         "스크랩 코스 엔티티 목록 조회: page={}, size={}, sort={}, resultCount={}",
+        page,
+        size,
+        sort,
+        coursePage.getNumberOfElements());
+    return coursePage;
+  }
+
+  /**
+   * 회원이 작성한 삭제되지 않은 임시저장(DRAFT) 코스를 정렬 기준 및 페이징에 맞게 조회합니다.
+   *
+   * @param memberId 회원 식별자
+   * @param page 페이지 번호
+   * @param size 페이지 크기
+   * @param sort 임시저장 코스 정렬 기준 (LATEST 또는 OLDEST)
+   * @return 임시저장 코스 엔티티 페이지
+   */
+  @Transactional(readOnly = true)
+  public Page<Course> findDraftCourses(String memberId, int page, int size, MyCourseSort sort) {
+    Pageable pageable = PageRequest.of(page, size);
+    Page<Course> coursePage =
+        sort == MyCourseSort.OLDEST
+            ? courseRepository.findDraftsByMemberIdOldest(memberId, pageable)
+            : courseRepository.findDraftsByMemberIdLatest(memberId, pageable);
+    LOG.info(
+        "임시저장 코스 엔티티 목록 조회: page={}, size={}, sort={}, resultCount={}",
         page,
         size,
         sort,

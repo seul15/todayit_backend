@@ -10,10 +10,26 @@ import java.util.List;
  * @param addedPlace 추가된 코스 장소 상세 정보
  * @param places 장소 추가 후 최신 정렬된 전체 코스 장소 목록
  */
-@Schema(description = "코스 장소 추가 결과 응답")
+@Schema(description = "코스 장소 추가 결과 응답입니다.")
 public record AddCoursePlaceResponse(
-    @Schema(description = "추가된 코스 장소 상세 정보") CoursePlaceResponse addedPlace,
-    @Schema(description = "장소 추가 후 최신 정렬된 전체 코스 장소 목록") List<CoursePlaceResponse> places) {
+    @Schema(
+            description =
+                """
+                방금 추가된 코스 장소의 상세 정보입니다.
+
+                - 새로 발급된 `coursePlaceId`와 반영된 방문 순서(`order`)를 포함합니다.
+                """,
+            requiredMode = Schema.RequiredMode.REQUIRED)
+        CoursePlaceResponse addedPlace,
+    @Schema(
+            description =
+                """
+                장소 추가 후 갱신된 코스의 전체 방문 장소 목록입니다.
+
+                - 방문 순서(`order`) 기준 오름차순으로 정렬됩니다.
+                """,
+            requiredMode = Schema.RequiredMode.REQUIRED)
+        List<CoursePlaceResponse> places) {
 
   /**
    * 장소 목록을 방어적으로 복사합니다.

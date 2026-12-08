@@ -10,12 +10,18 @@ import io.swagger.v3.oas.annotations.media.Schema;
  * @param liked 현재 회원의 좋아요 여부
  * @param likeCount 코스의 좋아요 수
  */
-@Schema(description = "코스 좋아요 응답")
+@Schema(description = "코스 좋아요 응답입니다.")
 public record CourseLikeResponse(
     @Schema(description = "코스 식별자입니다.", example = "1", requiredMode = Schema.RequiredMode.REQUIRED)
         int courseId,
     @Schema(
-            description = "현재 회원이 이 코스에 좋아요를 눌렀는지 나타냅니다.",
+            description =
+                """
+                현재 회원의 코스 좋아요 여부입니다.
+
+                - `true`: 좋아요가 등록된 상태
+                - `false`: 좋아요가 해제된 상태
+                """,
             example = "true",
             requiredMode = Schema.RequiredMode.REQUIRED)
         boolean liked,

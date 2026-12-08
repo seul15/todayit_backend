@@ -4,6 +4,7 @@ import com.todayit.course.entity.CourseStatus;
 import com.todayit.course.entity.CourseTransport;
 import com.todayit.course.entity.CourseVisibility;
 import com.todayit.course.service.model.CourseDetailResult;
+import io.swagger.v3.oas.annotations.media.ArraySchema;
 import io.swagger.v3.oas.annotations.media.Schema;
 import java.time.LocalDateTime;
 import java.util.List;
@@ -32,97 +33,222 @@ import java.util.List;
  * @param createdAt 코스 생성 일시
  * @param updatedAt 코스 수정 일시, 없으면 null
  */
-@Schema(description = "코스 상세 조회 응답")
+@Schema(description = "코스 상세 조회 응답입니다.")
 public record CourseDetailResponse(
     @Schema(description = "코스 식별자입니다.", example = "1", requiredMode = Schema.RequiredMode.REQUIRED)
         int courseId,
     @Schema(
-            description = "코스 이름입니다. 임시저장 코스는 미설정 시 null입니다.",
+            description =
+                """
+                코스 제목입니다.
+
+                - 임시저장(`DRAFT`) 코스이거나 제목이 미설정된 경우 `null`을 반환합니다.
+                """,
             example = "서울 도심 산책 코스",
-            nullable = true)
+            nullable = true,
+            requiredMode = Schema.RequiredMode.REQUIRED)
         String title,
     @Schema(
-            description = "코스 요약 설명입니다. 등록된 설명이 없으면 null을 반환합니다.",
+            description =
+                """
+                코스 소개글입니다.
+
+                - 등록된 소개글이 없으면 `null`을 반환합니다.
+                """,
             example = "카페와 산책을 즐기는 코스",
-            nullable = true)
+            nullable = true,
+            requiredMode = Schema.RequiredMode.REQUIRED)
         String courseSummary,
     @Schema(
-            description = "작성자 공개 표시명입니다. 활성 작성자는 현재 닉네임, 탈퇴·제재된 작성자의 유지 코스는 ToDayIt을 반환합니다.",
+            description =
+                """
+                작성자 공개 표시명입니다.
+
+                - 활성 작성자는 현재 닉네임을 반환합니다.
+                - 탈퇴·제재된 작성자의 유지 코스는 `ToDayIt`을 반환합니다.
+                """,
             example = "오잇러버",
             requiredMode = Schema.RequiredMode.REQUIRED)
         String authorDisplayName,
     @Schema(
-            description = "공개 표시 가능한 작성자 프로필 이미지 URL입니다. 이미지가 미등록·삭제됐거나 공개 대상이 아니면 null을 반환합니다.",
+            description =
+                """
+                공개 표시 가능한 작성자 프로필 이미지 URL입니다.
+
+                - 프로필 이미지가 미등록·삭제됐거나 공개 대상이 아니면 `null`을 반환합니다.
+                """,
             example = "https://example.com/profile.jpg",
-            nullable = true)
+            nullable = true,
+            requiredMode = Schema.RequiredMode.REQUIRED)
         String authorProfileImageUrl,
     @Schema(
-            description = "코스의 이동 수단입니다. 임시저장 코스는 미설정 시 null입니다.",
+            description =
+                """
+                코스의 이동수단입니다.
+
+                - `CAR`: 자동차
+                - `WALKING`: 도보
+                - `PUBLIC_TRANSPORT`: 대중교통
+                - 임시저장 코스 등에서 미설정 시 `null`을 반환합니다.
+                """,
             example = "WALKING",
-            nullable = true)
+            nullable = true,
+            requiredMode = Schema.RequiredMode.REQUIRED)
         CourseTransport transport,
     @Schema(
-            description = "코스 시작 일시입니다. 임시저장 코스는 미설정 시 null입니다.",
+            description =
+                """
+                코스 방문 시작 일시입니다.
+
+                - ISO 8601 형식(`yyyy-MM-dd'T'HH:mm:ss`)으로 반환합니다.
+                - 임시저장 코스 등에서 미설정 시 `null`을 반환합니다.
+                """,
             example = "2026-12-01T10:00:00",
-            nullable = true)
+            nullable = true,
+            requiredMode = Schema.RequiredMode.REQUIRED)
         LocalDateTime startAt,
     @Schema(
-            description = "코스 종료 일시입니다. 미설정 시 null을 반환합니다.",
+            description =
+                """
+                코스 방문 종료 일시입니다.
+
+                - ISO 8601 형식(`yyyy-MM-dd'T'HH:mm:ss`)으로 반환합니다.
+                - 미설정 시 `null`을 반환합니다.
+                """,
             example = "2026-12-01T14:00:00",
-            nullable = true)
+            nullable = true,
+            requiredMode = Schema.RequiredMode.REQUIRED)
         LocalDateTime endAt,
     @Schema(
-            description = "코스 상태입니다.",
+            description =
+                """
+                코스 상태입니다.
+
+                - `DRAFT`: 임시저장
+                - `ACTIVE`: 확정
+                - `DELETED`: 삭제
+                """,
             example = "DRAFT",
             requiredMode = Schema.RequiredMode.REQUIRED)
         CourseStatus status,
     @Schema(
-            description = "코스 공개 여부입니다.",
+            description =
+                """
+                코스 공개 범위입니다.
+
+                - `PUBLIC`: 전체 공개
+                - `PRIVATE`: 비공개 (작성자만 조회 가능)
+                """,
             example = "PRIVATE",
             requiredMode = Schema.RequiredMode.REQUIRED)
         CourseVisibility visibility,
-    @Schema(description = "코스 조회수입니다.", example = "10", requiredMode = Schema.RequiredMode.REQUIRED)
-        int viewCount,
-    @Schema(description = "코스 지역 요약 정보입니다. 설정된 지역이 없으면 null입니다.", nullable = true)
-        CourseConditionRegionResponse region,
     @Schema(
-            description = "코스 콘셉트 목록입니다.",
-            example = "[\"감성적\", \"여유로움\"]",
+            description = "코스의 누적 조회수입니다.",
+            example = "10",
             requiredMode = Schema.RequiredMode.REQUIRED)
+        int viewCount,
+    @Schema(
+            description =
+                """
+                코스 행정 지역 요약 정보입니다.
+
+                - 설정된 지역이 없으면 `null`을 반환합니다.
+                """,
+            nullable = true,
+            requiredMode = Schema.RequiredMode.REQUIRED)
+        CourseConditionRegionResponse region,
+    @ArraySchema(
+            arraySchema =
+                @Schema(
+                    description =
+                        """
+                        코스 콘셉트 목록입니다.
+
+                        - 중복 없이 최대 2개까지 포함됩니다.
+                        - 설정된 콘셉트가 없으면 빈 배열(`[]`)을 반환합니다.
+                        - 허용 콘셉트: `조용함`, `로맨틱`, `아늑함`, `감성적`, `활기참`, `이색적`, `여유로움`, `고급스러움`, `레트로`, `자연친화적`
+                        """,
+                    example = "[\"감성적\", \"여유로움\"]",
+                    requiredMode = Schema.RequiredMode.REQUIRED),
+            schema =
+                @Schema(
+                    type = "string",
+                    allowableValues = {
+                      "조용함", "로맨틱", "아늑함", "감성적", "활기참", "이색적", "여유로움", "고급스러움", "레트로", "자연친화적"
+                    }))
         List<String> themes,
     @Schema(
-            description = "현재 요청 회원이 코스 작성자인지 여부입니다. 비회원인 경우 false입니다.",
+            description =
+                """
+                현재 요청 회원이 코스 작성자인지 여부입니다.
+
+                - 비회원(미인증) 요청인 경우 `false`를 반환합니다.
+                """,
             example = "true",
             requiredMode = Schema.RequiredMode.REQUIRED)
         boolean isWriter,
     @Schema(
-            description = "현재 요청 회원의 코스 좋아요 여부입니다. 비회원인 경우 false입니다.",
+            description =
+                """
+                현재 요청 회원의 코스 좋아요 여부입니다.
+
+                - 비회원(미인증) 요청인 경우 `false`를 반환합니다.
+                """,
             example = "false",
             requiredMode = Schema.RequiredMode.REQUIRED)
         boolean liked,
     @Schema(
-            description = "현재 요청 회원의 코스 스크랩 여부입니다. 비회원인 경우 false입니다.",
+            description =
+                """
+                현재 요청 회원의 코스 스크랩 여부입니다.
+
+                - 비회원(미인증) 요청인 경우 `false`를 반환합니다.
+                """,
             example = "false",
             requiredMode = Schema.RequiredMode.REQUIRED)
         boolean scrapped,
     @Schema(
-            description = "AI 방문 전 유의사항 목록입니다. 없으면 빈 목록을 반환합니다.",
+            description =
+                """
+                AI 방문 전 유의사항 목록입니다.
+
+                - 최대 5개(각 100자 이내)까지 포함됩니다.
+                - 유의사항이 없으면 빈 배열(`[]`)을 반환합니다.
+                """,
             example = "[\"웨이팅이 길 수 있으니 사전 예약을 권장합니다.\"]",
             requiredMode = Schema.RequiredMode.REQUIRED)
         List<String> beforeVisit,
     @Schema(
-            description = "코스에 포함된 장소 목록입니다. 방문 순서(order) 기준 오름차순으로 정렬됩니다.",
+            description =
+                """
+                코스에 포함된 방문 장소 상세 목록입니다.
+
+                - 방문 순서(`order`) 기준 오름차순으로 정렬됩니다.
+                - 포함된 장소가 없으면 빈 배열(`[]`)을 반환합니다.
+                """,
             requiredMode = Schema.RequiredMode.REQUIRED)
         List<CoursePlaceResponse> places,
     @Schema(
-            description = "코스 생성 일시입니다.",
+            description =
+                """
+                코스 생성 일시입니다.
+
+                - ISO 8601 형식(`yyyy-MM-dd'T'HH:mm:ss`)으로 반환합니다.
+                """,
             example = "2026-11-17T12:00:00",
             requiredMode = Schema.RequiredMode.REQUIRED)
         LocalDateTime createdAt,
     @Schema(
-            description = "코스 수정 일시입니다. 수정된 적 없으면 null을 반환합니다.",
+            description =
+                """
+                코스 최근 수정 일시입니다.
+
+                - ISO 8601 형식(`yyyy-MM-dd'T'HH:mm:ss`)으로 반환합니다.
+                - 수정된 적이 없으면 `null`을 반환합니다.
+                """,
             example = "2026-11-17T12:30:00",
-            nullable = true)
+            nullable = true,
+            requiredMode = Schema.RequiredMode.REQUIRED)
         LocalDateTime updatedAt) {
 
   /**

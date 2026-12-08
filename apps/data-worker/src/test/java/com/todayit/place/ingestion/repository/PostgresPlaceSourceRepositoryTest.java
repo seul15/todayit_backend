@@ -2,17 +2,36 @@ package com.todayit.place.ingestion.repository;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
 import com.todayit.dataworker.DataWorkerApplication;
+import com.todayit.place.client.external.PlaceDataSource;
+import com.todayit.place.client.external.PlaceDataSource.SourceComponent;
+import com.todayit.place.client.external.PlaceDataSource.SourceComponentRequest;
+import com.todayit.place.client.external.PlaceDataSource.SourceItem;
+import com.todayit.place.client.external.PlaceDataSource.SourceKey;
+import com.todayit.place.client.external.PlaceDataSource.SourcePage;
+import com.todayit.place.client.external.PlaceDataSourceRegistry;
 import com.todayit.place.client.external.PlaceSourceException.Reason;
+import com.todayit.place.ingestion.config.PlaceUpsertProperties;
+import com.todayit.place.ingestion.config.PlaceUpsertRunner;
 import com.todayit.place.ingestion.service.DatabasePlaceRegionQueryService;
 import com.todayit.place.ingestion.service.PlaceIngestionService;
+import com.todayit.place.ingestion.service.PlaceJobLock;
 import com.todayit.place.ingestion.service.PlaceRegionQueryService;
 import com.todayit.place.ingestion.service.PlaceUpsertCommandService;
 import com.todayit.place.ingestion.service.model.PlaceIngestionResult;
 import com.todayit.place.ingestion.service.model.PlaceUpsertResult;
+import com.todayit.place.raw.config.NationwideCollectionProperties;
+import com.todayit.place.raw.config.RawCollectionProperties;
+import com.todayit.place.raw.config.TourApiRawCollectionRunner;
 import com.todayit.place.raw.service.ExternalPlaceRawCommandService;
+import com.todayit.place.raw.service.PlaceNormalizationQueryService;
+import com.todayit.place.raw.service.TourApiCollectionPlanService;
+import com.todayit.place.raw.service.TourApiCollectionTargetQueryService;
+import com.todayit.place.raw.service.TourApiRawCollectionService;
 import com.todayit.place.raw.service.model.PlaceNormalizationResult;
 import com.todayit.place.raw.service.model.PlaceNormalizationResult.Status;
 import com.todayit.place.service.model.NormalizedPlace;
@@ -30,10 +49,12 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 import java.util.stream.IntStream;
+import javax.sql.DataSource;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.DefaultApplicationArguments;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.DynamicPropertyRegistry;
@@ -66,11 +87,15 @@ class PostgresPlaceSourceRepositoryTest {
   static final PostgreSQLContainer POSTGRES = new PostgreSQLContainer("postgres:17-alpine");
 
   @MockitoBean private PlaceRegionQueryService regions;
+  @MockitoBean private PlaceDataSourceRegistry sources;
   @Autowired private PlaceUpsertCommandService service;
   @Autowired private PlaceSourceRepository repository;
   @Autowired private JdbcTemplate jdbc;
   @Autowired private PlaceIngestionService ingestionService;
   @Autowired private ExternalPlaceRawCommandService rawStore;
+  @Autowired private PlaceNormalizationQueryService normalization;
+  @Autowired private TourApiRawCollectionService collection;
+  @Autowired private DataSource dataSource;
   @Autowired private PlatformTransactionManager transactionManager;
 
   @Autowired
@@ -137,6 +162,85 @@ class PostgresPlaceSourceRepositoryTest {
                 result.placeId()))
         .containsExactly("https://example.com/candidate.jpg");
     assertThat(count("external_place_raw")).isZero();
+  }
+
+  @Test
+  @DisplayName("수동 표본 수집과 미리보기 후 재적재해도 장소 ID와 이미지가 유지된다")
+  void manualSamplePreviewAndIngestionPreservePlaceAndImageOnRerun() {
+    // given
+    PlaceDataSource source = mock(PlaceDataSource.class);
+    when(sources.get(new SourceKey("TOUR_API", "kor-service2"))).thenReturn(source);
+    Instant collectedAt = Instant.parse("2026-10-25T00:00:00Z");
+    String list =
+        """
+        {"contentid":"001","contenttypeid":"12","lclsSystm3":"VE030100","title":"공원",
+         "addr1":"서울","mapy":"37.5","mapx":"127.1","lDongRegnCd":"11","lDongSignguCd":"110"}
+        """;
+    when(source.fetchPage(any()))
+        .thenReturn(new SourcePage(List.of(new SourceItem("001", list)), "", 1, collectedAt));
+    when(source.fetchComponent(any()))
+        .thenAnswer(
+            invocation -> {
+              SourceComponentRequest request = invocation.getArgument(0);
+              String payload =
+                  switch (request.component()) {
+                    case BASIC -> "[{\"contentid\":\"001\",\"title\":\"공원\"}]";
+                    case INTRODUCTION -> "[{\"contentid\":\"001\"}]";
+                    case IMAGES ->
+                        "[{\"contentid\":\"001\",\"originimgurl\":\"https://example.com/park.jpg\"}]";
+                  };
+              return new SourceComponent("001", request.component(), payload, collectedAt);
+            });
+    PlaceJobLock lock = new PlaceJobLock(dataSource);
+    TourApiCollectionPlanService plan =
+        new TourApiCollectionPlanService(
+            collection,
+            new TourApiCollectionTargetQueryService(
+                jdbc, new NationwideCollectionProperties(false, List.of())));
+    DefaultApplicationArguments args = new DefaultApplicationArguments();
+    TourApiRawCollectionRunner sample =
+        new TourApiRawCollectionRunner(
+            collection,
+            new RawCollectionProperties(
+                true, 3, RawCollectionProperties.Mode.SAMPLE, "11", "", "12", List.of()),
+            normalization,
+            plan,
+            lock,
+            Optional.empty());
+    TourApiRawCollectionRunner preview =
+        new TourApiRawCollectionRunner(
+            collection,
+            new RawCollectionProperties(
+                true, 3, RawCollectionProperties.Mode.NORMALIZE, "11", "", "12", List.of()),
+            normalization,
+            plan,
+            lock,
+            Optional.empty());
+    PlaceUpsertRunner upsert =
+        new PlaceUpsertRunner(
+            ingestionService,
+            new PlaceUpsertProperties(true, true, 3, PlaceUpsertProperties.Mode.SAMPLE),
+            lock,
+            false);
+
+    // when
+    sample.run(args);
+    preview.run(args);
+    String collectionStatus =
+        jdbc.queryForObject("SELECT status FROM external_place_raw", String.class);
+    List<Integer> placeIdsAfterPreview =
+        jdbc.queryForList("SELECT place_id FROM place", Integer.class);
+    upsert.run(args);
+    Integer placeId = jdbc.queryForObject("SELECT place_id FROM place_source", Integer.class);
+    upsert.run(args);
+
+    // then
+    assertThat(collectionStatus).isEqualTo("SUCCESS");
+    assertThat(placeIdsAfterPreview).isEmpty();
+    assertThat(jdbc.queryForList("SELECT place_id FROM place", Integer.class))
+        .containsExactly(placeId);
+    assertThat(jdbc.queryForList("SELECT image_url FROM place_image", String.class))
+        .containsExactly("https://example.com/park.jpg");
   }
 
   /* 편의 시설 저장 */
@@ -481,33 +585,42 @@ class PostgresPlaceSourceRepositoryTest {
         .isEqualTo("RESTAURANT");
   }
 
-  /** 저장 롤백 뒤 실패 기록은 남고 재실패 횟수가 증가하며 복구 성공 시 같은 트랜잭션으로 해소되는지 확인합니다. */
   @Test
+  @DisplayName("장소 저장 실패를 기록하고 재적재가 성공하면 반영 완료로 전환한다")
   void recordsFailureAfterRollbackCountsRepeatedFailureAndClearsOnSuccessfulRetry() {
+    // given
     successfulRaw("001", "VE030100", "110");
     when(regions.findRegionId("11", "110")).thenReturn(Optional.of(regionId + 100000));
-    List<Map<String, Object>> before = jdbc.queryForList("SELECT * FROM external_place_raw");
+    List<String> before = collectionMetadata();
 
-    assertThat(ingestionService.ingestAllTourApi(10).failed()).isEqualTo(1);
+    // when
+    PlaceIngestionResult first = ingestionService.ingestAllTourApi(10);
     Map<String, Object> initial = jdbc.queryForMap("SELECT * FROM place_ingestion_failure");
+    PlaceIngestionResult retryFailed = ingestionService.retryFailedTourApi(10);
+    Map<String, Object> repeated = jdbc.queryForMap("SELECT * FROM place_ingestion_failure");
+    int placesBeforeRecovery = count("place");
+    int sourcesBeforeRecovery = count("place_source");
+    when(regions.findRegionId("11", "110")).thenReturn(Optional.of(regionId));
+    PlaceIngestionResult recovered = ingestionService.retryFailedTourApi(10);
+
+    // then
+    assertThat(first.failed()).isEqualTo(1);
     assertThat(initial.get("error_code")).isEqualTo("DATA_INTEGRITY");
     assertThat(initial.get("failure_count")).isEqualTo(1);
-    assertThat(count("place")).isZero();
-    assertThat(count("place_source")).isZero();
-
-    assertThat(ingestionService.retryFailedTourApi(10).failed()).isEqualTo(1);
-    Map<String, Object> repeated = jdbc.queryForMap("SELECT * FROM place_ingestion_failure");
+    assertThat(placesBeforeRecovery).isZero();
+    assertThat(sourcesBeforeRecovery).isZero();
+    assertThat(retryFailed.failed()).isEqualTo(1);
     assertThat(repeated.get("place_ingestion_failure_id"))
         .isEqualTo(initial.get("place_ingestion_failure_id"));
     assertThat(repeated.get("failure_count")).isEqualTo(2);
     assertThat(repeated.get("created_at")).isEqualTo(initial.get("created_at"));
 
-    when(regions.findRegionId("11", "110")).thenReturn(Optional.of(regionId));
-    assertThat(ingestionService.retryFailedTourApi(10))
-        .isEqualTo(new PlaceIngestionResult(1, 1, 0, 0, 0, 0));
+    assertThat(recovered).isEqualTo(new PlaceIngestionResult(1, 1, 0, 0, 0, 0));
     assertThat(count("place_ingestion_failure")).isZero();
     assertThat(count("place")).isEqualTo(1);
-    assertThat(jdbc.queryForList("SELECT * FROM external_place_raw")).isEqualTo(before);
+    assertThat(collectionMetadata()).isEqualTo(before);
+    assertThat(jdbc.queryForObject("SELECT ingestion_status FROM external_place_raw", String.class))
+        .isEqualTo("APPLIED");
     assertThat(ingestionService.retryFailedTourApi(10).total()).isZero();
   }
 
@@ -566,9 +679,10 @@ class PostgresPlaceSourceRepositoryTest {
     assertThat(count("place_ingestion_failure")).isZero();
   }
 
-  /** 장소 저장이 롤백되면 실패 목록 제거도 함께 롤백되는지 확인합니다. */
   @Test
+  @DisplayName("장소 저장을 롤백하면 반영 완료와 실패 기록 제거도 함께 롤백한다")
   void failureClearRollsBackWithPlaceTransaction() {
+    // given
     successfulRaw("001", "VE030100", "110");
     long rawId =
         jdbc.queryForObject("SELECT external_place_raw_id FROM external_place_raw", Long.class);
@@ -580,16 +694,24 @@ class PostgresPlaceSourceRepositoryTest {
             rawId, normal.sourceId(), normal.status(), normal.reason(), normal.place());
     TransactionTemplate transaction = new TransactionTemplate(transactionManager);
 
+    // when
     transaction.executeWithoutResult(
         status -> {
           service.upsert(actual);
           assertThat(count("place_ingestion_failure")).isZero();
+          assertThat(
+                  jdbc.queryForObject(
+                      "SELECT ingestion_status FROM external_place_raw", String.class))
+              .isEqualTo("APPLIED");
           status.setRollbackOnly();
         });
 
+    // then
     assertThat(count("place")).isZero();
     assertThat(count("place_image")).isZero();
     assertThat(count("place_ingestion_failure")).isEqualTo(1);
+    assertThat(jdbc.queryForObject("SELECT ingestion_status FROM external_place_raw", String.class))
+        .isEqualTo("PENDING");
   }
 
   /**
@@ -624,9 +746,10 @@ class PostgresPlaceSourceRepositoryTest {
     assertThat(count("place_image")).isEqualTo(1);
   }
 
-  /** 원본의 이미지가 정제·적재되고 이미지 메타데이터와 원본 상태는 보존되는지 확인합니다. */
   @Test
+  @DisplayName("전체 적재를 반복해도 이미지 URL과 원본 수집 정보는 보존한다")
   void fullIngestionStoresOriginalImageUrlAndPreservesRawMetadataOnRerun() {
+    // given
     successfulRaw("001", "VE030100", "110");
     String images =
         """
@@ -636,16 +759,18 @@ class PostgresPlaceSourceRepositoryTest {
     jdbc.update(
         "UPDATE external_place_raw SET payload = jsonb_set(payload, '{images}', CAST(? AS jsonb)) WHERE source_id = '001'",
         images);
-    List<Map<String, Object>> before = jdbc.queryForList("SELECT * FROM external_place_raw");
+    List<String> before = collectionMetadata();
 
+    // when
     PlaceIngestionResult first = ingestionService.ingestAllTourApi(10);
     PlaceIngestionResult second = ingestionService.ingestAllTourApi(10);
 
+    // then
     assertThat(first).isEqualTo(new PlaceIngestionResult(1, 1, 0, 0, 0, 0));
     assertThat(second).isEqualTo(first);
     assertThat(jdbc.queryForList("SELECT image_url FROM place_image", String.class))
         .containsExactly("https://example.com/original.jpg");
-    assertThat(jdbc.queryForList("SELECT * FROM external_place_raw")).isEqualTo(before);
+    assertThat(collectionMetadata()).isEqualTo(before);
   }
 
   /** Service 트랜잭션 없이 Repository를 직접 쓰는 호출을 거부하는지 검증합니다. */
@@ -709,9 +834,10 @@ class PostgresPlaceSourceRepositoryTest {
     assertThat(count("place")).isZero();
   }
 
-  /** 앞선 묶음이 모두 보류여도 10건 이후까지 처리하고 실패 롤백·원본 보존·재실행을 보장하는지 검증합니다. */
   @Test
+  @DisplayName("전체 적재는 보류 묶음을 지나 순회하고 재실행해도 장소를 중복 저장하지 않는다")
   void fullIngestionTraversesBeyondFirstTenRowsWithoutChangingRawOrDuplicatingPlaces() {
+    // given
     for (int index = 1; index <= 25; index++) {
       String category = index <= 12 ? "EX050800" : index == 13 ? "EV020200" : "VE030100";
       String region = index == 14 ? "140" : index == 15 ? "150" : "110";
@@ -723,12 +849,13 @@ class PostgresPlaceSourceRepositoryTest {
     }
     when(regions.findRegionId("11", "140")).thenReturn(Optional.empty());
     when(regions.findRegionId("11", "150")).thenReturn(Optional.of(regionId + 100000));
-    List<Map<String, Object>> before =
-        jdbc.queryForList("SELECT * FROM external_place_raw ORDER BY external_place_raw_id");
+    List<String> before = collectionMetadata();
 
+    // when
     PlaceIngestionResult first = ingestionService.ingestAllTourApi(4);
     PlaceIngestionResult second = ingestionService.ingestAllTourApi(4);
 
+    // then
     assertThat(first).isEqualTo(new PlaceIngestionResult(25, 10, 1, 12, 1, 1));
     assertThat(second).isEqualTo(first);
     assertThat(count("place")).isEqualTo(10);
@@ -739,8 +866,60 @@ class PostgresPlaceSourceRepositoryTest {
                 "SELECT source_id FROM place_source ORDER BY source_id", String.class))
         .containsExactlyElementsOf(
             IntStream.rangeClosed(16, 25).mapToObj(Integer::toString).toList());
-    assertThat(jdbc.queryForList("SELECT * FROM external_place_raw ORDER BY external_place_raw_id"))
-        .isEqualTo(before);
+    assertThat(collectionMetadata()).isEqualTo(before);
+  }
+
+  @Test
+  @DisplayName("증분 적재는 이전 성공 원본과 새 원본을 처리하고 완료·검수 건을 다시 읽지 않는다")
+  void incrementallyIngestsOnlyPendingRaw() {
+    // given
+    successfulRaw("001", "VE030100", "110");
+    successfulRaw("review", "EX050800", "110");
+
+    // when
+    PlaceIngestionResult first = ingestionService.ingestChangedTourApi(1);
+    successfulRaw("002", "VE030100", "110");
+    PlaceIngestionResult second = ingestionService.ingestChangedTourApi(1);
+
+    // then
+    assertThat(first).isEqualTo(new PlaceIngestionResult(2, 1, 0, 1, 0, 0));
+    assertThat(second).isEqualTo(new PlaceIngestionResult(1, 1, 0, 0, 0, 0));
+    assertThat(count("place")).isEqualTo(2);
+    assertThat(
+            jdbc.queryForList(
+                "SELECT ingestion_status FROM external_place_raw ORDER BY source_id", String.class))
+        .containsExactly("APPLIED", "APPLIED", "REVIEW_REQUIRED");
+  }
+
+  @Test
+  @DisplayName("지역을 등록하면 원본 변경 없이 다음 증분 적재에서 반영한다")
+  void incrementalIngestionRetriesPreviouslyMissingRegion() {
+    // given
+    successfulRaw("001", "VE030100", "110");
+    when(regions.findRegionId("11", "110")).thenReturn(Optional.empty(), Optional.of(regionId));
+
+    // when
+    PlaceIngestionResult deferred = ingestionService.ingestChangedTourApi(1);
+    String deferredStatus =
+        jdbc.queryForObject("SELECT ingestion_status FROM external_place_raw", String.class);
+    PlaceIngestionResult resumed = ingestionService.ingestChangedTourApi(1);
+
+    // then
+    assertThat(deferred).isEqualTo(new PlaceIngestionResult(1, 0, 0, 0, 1, 0));
+    assertThat(deferredStatus).isEqualTo("REGION_NOT_FOUND");
+    assertThat(resumed).isEqualTo(new PlaceIngestionResult(1, 1, 0, 0, 0, 0));
+    assertThat(jdbc.queryForObject("SELECT ingestion_status FROM external_place_raw", String.class))
+        .isEqualTo("APPLIED");
+    assertThat(count("place")).isEqualTo(1);
+  }
+
+  private List<String> collectionMetadata() {
+    return jdbc.queryForList(
+        """
+        SELECT (to_jsonb(raw) - 'ingestion_status')::text
+        FROM external_place_raw raw ORDER BY external_place_raw_id
+        """,
+        String.class);
   }
 
   /** PostgreSQL의 실제 지역 조회와 소개 정제를 거쳐 저장하고 미등록 지역은 보류하는지 확인합니다. */

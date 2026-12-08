@@ -10,12 +10,17 @@ import io.swagger.v3.oas.annotations.media.Schema;
  * @param scrapped 현재 회원의 스크랩 여부
  * @param scrapCount 코스의 활성 스크랩 수
  */
-@Schema(description = "코스 스크랩 응답")
+@Schema(description = "코스 스크랩 응답입니다.")
 public record CourseScrapResponse(
     @Schema(description = "코스 식별자입니다.", example = "1", requiredMode = Schema.RequiredMode.REQUIRED)
         int courseId,
     @Schema(
-            description = "현재 회원이 이 코스를 스크랩한 상태인지 나타냅니다.",
+            description =
+                """
+                현재 회원의 코스 스크랩 여부입니다.
+
+                - 스크랩 등록 응답에서는 항상 `true`를 반환합니다.
+                """,
             example = "true",
             requiredMode = Schema.RequiredMode.REQUIRED)
         boolean scrapped,

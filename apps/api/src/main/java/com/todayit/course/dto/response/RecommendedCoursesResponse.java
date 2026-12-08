@@ -9,9 +9,16 @@ import java.util.List;
  *
  * @param courses 추천 순서의 코스 카드 목록
  */
-@Schema(description = "회원별 추천 코스 목록 응답")
+@Schema(description = "회원별 추천 코스 목록 응답입니다.")
 public record RecommendedCoursesResponse(
-    @Schema(description = "추천 순서의 코스 카드 목록입니다.", requiredMode = Schema.RequiredMode.REQUIRED)
+    @Schema(
+            description =
+                """
+                추천 우선순위대로 정렬된 코스 카드 목록입니다.
+
+                - 조건에 맞는 공개 확정 코스가 없으면 빈 배열(`[]`)을 반환합니다.
+                """,
+            requiredMode = Schema.RequiredMode.REQUIRED)
         List<RecommendedCourseResponse> courses) {
   /** 추천 코스 목록을 방어적으로 복사합니다. */
   public RecommendedCoursesResponse {

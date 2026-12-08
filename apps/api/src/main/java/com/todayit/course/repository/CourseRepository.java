@@ -55,6 +55,14 @@ public interface CourseRepository extends JpaRepository<Course, Integer> {
   List<Theme> findThemesByNames(@Param("names") List<String> names);
 
   /**
+   * 등록된 모든 콘셉트를 식별자 오름차순으로 조회합니다.
+   *
+   * @return 등록된 전체 콘셉트 목록
+   */
+  @Query("select theme from Theme theme order by theme.themeId asc")
+  List<Theme> findAllThemes();
+
+  /**
    * 공개·확정·미삭제 코스를 지역, 콘셉트, 이동수단 필터 조건으로 페이지 단위 조회합니다.
    *
    * @param regionIds 지역 필터에 해당하는 지역 식별자 목록
@@ -99,7 +107,7 @@ public interface CourseRepository extends JpaRepository<Course, Integer> {
       Pageable pageable);
 
   /**
-   * 공개·확정·미삭제 코스를 지역, 콘셉트, 이동수단 필터 조건으로 페이지 단위 조회합니다.
+   * 공개·확정·미삭제 코스를 지역, 콘셉트, 이동수단 및 미만료 예상시간 구간 조건으로 페이지 단위 조회합니다.
    *
    * @param regionIds 지역 필터에 해당하는 지역 식별자 목록
    * @param regionFiltered 지역 필터 적용 여부
@@ -108,6 +116,7 @@ public interface CourseRepository extends JpaRepository<Course, Integer> {
    * @param transport 이동수단 필터, 생략 시 null
    * @param minMinutes 하한(분, 초과), 생략 시 null
    * @param maxMinutes 상한(분, 이하), 생략 시 null
+   * @param now 만료 여부 판단 기준 시각
    * @param pageable 페이징 및 정렬 조건
    * @return 조건에 맞는 공개 확정 코스 페이지
    */
@@ -117,9 +126,11 @@ public interface CourseRepository extends JpaRepository<Course, Integer> {
               + "where course.status = com.todayit.course.entity.CourseStatus.ACTIVE "
               + "and course.visibility = com.todayit.course.entity.CourseVisibility.PUBLIC "
               + "and course.deletedAt is null "
-              + "and course.startAt is not null and course.endAt > course.startAt "
-              + "and (:minMinutes is null or course.endAt > timestampadd(minute, :minMinutes, course.startAt)) "
-              + "and (:maxMinutes is null or course.endAt <= timestampadd(minute, :maxMinutes, course.startAt)) "
+              + "and course.estimatedTotalMinutes is not null "
+              + "and course.timeExpiresAt is not null "
+              + "and course.timeExpiresAt >= :now "
+              + "and (:minMinutes is null or course.estimatedTotalMinutes > :minMinutes) "
+              + "and (:maxMinutes is null or course.estimatedTotalMinutes <= :maxMinutes) "
               + "and (:transport is null or course.transport = :transport) "
               + "and (:regionFiltered = false or exists ("
               + "  select rc from RegionCourse rc "
@@ -132,9 +143,11 @@ public interface CourseRepository extends JpaRepository<Course, Integer> {
               + "where course.status = com.todayit.course.entity.CourseStatus.ACTIVE "
               + "and course.visibility = com.todayit.course.entity.CourseVisibility.PUBLIC "
               + "and course.deletedAt is null "
-              + "and course.startAt is not null and course.endAt > course.startAt "
-              + "and (:minMinutes is null or course.endAt > timestampadd(minute, :minMinutes, course.startAt)) "
-              + "and (:maxMinutes is null or course.endAt <= timestampadd(minute, :maxMinutes, course.startAt)) "
+              + "and course.estimatedTotalMinutes is not null "
+              + "and course.timeExpiresAt is not null "
+              + "and course.timeExpiresAt >= :now "
+              + "and (:minMinutes is null or course.estimatedTotalMinutes > :minMinutes) "
+              + "and (:maxMinutes is null or course.estimatedTotalMinutes <= :maxMinutes) "
               + "and (:transport is null or course.transport = :transport) "
               + "and (:regionFiltered = false or exists ("
               + "  select rc from RegionCourse rc "
@@ -150,6 +163,7 @@ public interface CourseRepository extends JpaRepository<Course, Integer> {
       @Param("transport") CourseTransport transport,
       @Param("minMinutes") Integer minMinutes,
       @Param("maxMinutes") Integer maxMinutes,
+      @Param("now") LocalDateTime now,
       Pageable pageable);
 
   /**
@@ -209,6 +223,48 @@ public interface CourseRepository extends JpaRepository<Course, Integer> {
   Page<Course> findPublicActiveByMemberId(@Param("memberId") String memberId, Pageable pageable);
 
   /**
+   * 회원이 작성한 삭제되지 않은 임시저장(DRAFT) 코스를 최근 수정·생성순으로 페이지 조회합니다.
+   *
+   * @param memberId 회원 식별자
+   * @param pageable 페이징 조건
+   * @return 임시저장 코스 페이지
+   */
+  @Query(
+      value =
+          "select course from Course course "
+              + "where course.memberId = :memberId "
+              + "and course.status = com.todayit.course.entity.CourseStatus.DRAFT "
+              + "and course.deletedAt is null "
+              + "order by coalesce(course.updatedAt, course.createdAt) desc, course.courseId desc",
+      countQuery =
+          "select count(course) from Course course "
+              + "where course.memberId = :memberId "
+              + "and course.status = com.todayit.course.entity.CourseStatus.DRAFT "
+              + "and course.deletedAt is null")
+  Page<Course> findDraftsByMemberIdLatest(@Param("memberId") String memberId, Pageable pageable);
+
+  /**
+   * 회원이 작성한 삭제되지 않은 임시저장(DRAFT) 코스를 오래된 수정·생성순으로 페이지 조회합니다.
+   *
+   * @param memberId 회원 식별자
+   * @param pageable 페이징 조건
+   * @return 임시저장 코스 페이지
+   */
+  @Query(
+      value =
+          "select course from Course course "
+              + "where course.memberId = :memberId "
+              + "and course.status = com.todayit.course.entity.CourseStatus.DRAFT "
+              + "and course.deletedAt is null "
+              + "order by coalesce(course.updatedAt, course.createdAt) asc, course.courseId asc",
+      countQuery =
+          "select count(course) from Course course "
+              + "where course.memberId = :memberId "
+              + "and course.status = com.todayit.course.entity.CourseStatus.DRAFT "
+              + "and course.deletedAt is null")
+  Page<Course> findDraftsByMemberIdOldest(@Param("memberId") String memberId, Pageable pageable);
+
+  /**
    * 코스의 공개 범위를 변경합니다.
    *
    * @param courseId 코스 식별자
@@ -266,7 +322,7 @@ public interface CourseRepository extends JpaRepository<Course, Integer> {
   int increaseViewCount(@Param("courseId") int courseId);
 
   /**
-   * 임시저장 코스의 생성 조건을 수정합니다.
+   * 임시저장 코스의 생성 조건을 수정하고 기존 예상시간 스냅샷을 무효화하며 편집 버전을 1 증가시킵니다.
    *
    * @param courseId 코스 식별자
    * @param startAt 방문 시작 일시
@@ -282,6 +338,12 @@ public interface CourseRepository extends JpaRepository<Course, Integer> {
       set c.startAt = :startAt,
           c.endAt = :endAt,
           c.transport = :transport,
+          c.version = c.version + 1,
+          c.totalTravelMinutes = null,
+          c.estimatedTotalMinutes = null,
+          c.timeEstimateVersion = null,
+          c.timeCalculatedAt = null,
+          c.timeExpiresAt = null,
           c.updatedAt = :updatedAt
       where c.courseId = :courseId
       """)
@@ -293,7 +355,108 @@ public interface CourseRepository extends JpaRepository<Course, Integer> {
       @Param("updatedAt") LocalDateTime updatedAt);
 
   /**
-   * 코스의 이동수단을 변경합니다.
+   * 임시저장 코스의 일정, 이동수단, 편집 버전, 예상시간 스냅샷 및 수정 시각을 갱신합니다.
+   *
+   * @param courseId 코스 식별자
+   * @param startAt 방문 시작 일시, 미입력 시 null
+   * @param endAt 방문 종료 일시, 미입력 시 null
+   * @param transport 이동수단, 미입력 시 null
+   * @param version 갱신할 편집 버전
+   * @param totalTravelMinutes 저장할 이동시간 합계(분), 무효화 시 null
+   * @param estimatedTotalMinutes 저장할 총 예상시간(분), 미확인·무효화 시 null
+   * @param timeEstimateVersion 이동시간 계산 기준 편집 버전, 무효화 시 null
+   * @param timeCalculatedAt 이동시간 계산 시각, 무효화 시 null
+   * @param timeExpiresAt 이동시간 만료 시각, 무효화 시 null
+   * @param updatedAt 수정 시각
+   * @return 변경된 행 수
+   */
+  @Modifying(flushAutomatically = true, clearAutomatically = true)
+  @Query(
+      """
+      update Course c
+      set c.startAt = :startAt,
+          c.endAt = :endAt,
+          c.transport = :transport,
+          c.version = :version,
+          c.totalTravelMinutes = :totalTravelMinutes,
+          c.estimatedTotalMinutes = :estimatedTotalMinutes,
+          c.timeEstimateVersion = :timeEstimateVersion,
+          c.timeCalculatedAt = :timeCalculatedAt,
+          c.timeExpiresAt = :timeExpiresAt,
+          c.updatedAt = :updatedAt
+      where c.courseId = :courseId
+      """)
+  int updateDraft(
+      @Param("courseId") int courseId,
+      @Param("startAt") LocalDateTime startAt,
+      @Param("endAt") LocalDateTime endAt,
+      @Param("transport") CourseTransport transport,
+      @Param("version") long version,
+      @Param("totalTravelMinutes") Integer totalTravelMinutes,
+      @Param("estimatedTotalMinutes") Integer estimatedTotalMinutes,
+      @Param("timeEstimateVersion") Long timeEstimateVersion,
+      @Param("timeCalculatedAt") LocalDateTime timeCalculatedAt,
+      @Param("timeExpiresAt") LocalDateTime timeExpiresAt,
+      @Param("updatedAt") LocalDateTime updatedAt);
+
+  /**
+   * 편집 버전을 변경하지 않고 임시저장 코스의 예상 이동시간 스냅샷을 갱신합니다.
+   *
+   * @param courseId 코스 식별자
+   * @param totalTravelMinutes 장소 간 이동시간 합계(분)
+   * @param estimatedTotalMinutes 총 예상시간(분, 체류시간 미입력 시 null)
+   * @param timeEstimateVersion 이동시간 계산 기준 편집 버전
+   * @param timeCalculatedAt 이동시간 계산 시각
+   * @param timeExpiresAt 이동시간 만료 시각
+   * @param updatedAt 수정 시각
+   * @return 변경된 행 수
+   */
+  @Modifying(flushAutomatically = true, clearAutomatically = true)
+  @Query(
+      """
+      update Course c
+      set c.totalTravelMinutes = :totalTravelMinutes,
+          c.estimatedTotalMinutes = :estimatedTotalMinutes,
+          c.timeEstimateVersion = :timeEstimateVersion,
+          c.timeCalculatedAt = :timeCalculatedAt,
+          c.timeExpiresAt = :timeExpiresAt,
+          c.updatedAt = :updatedAt
+      where c.courseId = :courseId
+      """)
+  int updateTimeEstimate(
+      @Param("courseId") int courseId,
+      @Param("totalTravelMinutes") int totalTravelMinutes,
+      @Param("estimatedTotalMinutes") Integer estimatedTotalMinutes,
+      @Param("timeEstimateVersion") long timeEstimateVersion,
+      @Param("timeCalculatedAt") LocalDateTime timeCalculatedAt,
+      @Param("timeExpiresAt") LocalDateTime timeExpiresAt,
+      @Param("updatedAt") LocalDateTime updatedAt);
+
+  /**
+   * 코스 편집으로 기존 예상시간 스냅샷을 무효화하고 편집 버전을 1 증가시킵니다.
+   *
+   * @param courseId 코스 식별자
+   * @param updatedAt 수정 시각
+   * @return 변경된 행 수
+   */
+  @Modifying(flushAutomatically = true, clearAutomatically = true)
+  @Query(
+      """
+      update Course c
+      set c.version = c.version + 1,
+          c.totalTravelMinutes = null,
+          c.estimatedTotalMinutes = null,
+          c.timeEstimateVersion = null,
+          c.timeCalculatedAt = null,
+          c.timeExpiresAt = null,
+          c.updatedAt = :updatedAt
+      where c.courseId = :courseId
+      """)
+  int invalidateTimeEstimate(
+      @Param("courseId") int courseId, @Param("updatedAt") LocalDateTime updatedAt);
+
+  /**
+   * 코스의 이동수단을 변경하고 기존 예상시간 스냅샷을 무효화하며 편집 버전을 1 증가시킵니다.
    *
    * @param courseId 코스 식별자
    * @param transport 변경할 이동수단
@@ -305,11 +468,50 @@ public interface CourseRepository extends JpaRepository<Course, Integer> {
       """
       update Course c
       set c.transport = :transport,
+          c.version = c.version + 1,
+          c.totalTravelMinutes = null,
+          c.estimatedTotalMinutes = null,
+          c.timeEstimateVersion = null,
+          c.timeCalculatedAt = null,
+          c.timeExpiresAt = null,
           c.updatedAt = :updatedAt
       where c.courseId = :courseId
       """)
   int updateTransport(
       @Param("courseId") int courseId,
       @Param("transport") CourseTransport transport,
+      @Param("updatedAt") LocalDateTime updatedAt);
+
+  /**
+   * 임시저장 코스를 확정 상태(ACTIVE)로 전환하고 생성된 제목·소개글·방문 전 유의사항과 공개 범위를 저장합니다.
+   *
+   * @param courseId 코스 식별자
+   * @param title 생성된 코스 제목
+   * @param courseSummary 생성된 코스 소개글
+   * @param beforeVisit 방문 전 유의사항 목록
+   * @param status 확정 후 코스 상태 (ACTIVE)
+   * @param visibility 설정할 공개 범위
+   * @param updatedAt 확정 시각
+   * @return 변경된 행 수
+   */
+  @Modifying(flushAutomatically = true, clearAutomatically = true)
+  @Query(
+      """
+      update Course c
+      set c.title = :title,
+          c.courseSummary = :courseSummary,
+          c.beforeVisit = :beforeVisit,
+          c.status = :status,
+          c.visibility = :visibility,
+          c.updatedAt = :updatedAt
+      where c.courseId = :courseId
+      """)
+  int confirmCourse(
+      @Param("courseId") int courseId,
+      @Param("title") String title,
+      @Param("courseSummary") String courseSummary,
+      @Param("beforeVisit") List<String> beforeVisit,
+      @Param("status") CourseStatus status,
+      @Param("visibility") CourseVisibility visibility,
       @Param("updatedAt") LocalDateTime updatedAt);
 }

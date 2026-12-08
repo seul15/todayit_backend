@@ -12,13 +12,22 @@ import com.todayit.place.client.external.PlaceDataSourceRegistry;
 import com.todayit.place.client.external.PlaceSourceException;
 import com.todayit.place.client.external.PlaceSourceException.Reason;
 import com.todayit.place.raw.service.command.TourApiCollectionScope;
+import com.todayit.place.raw.service.model.CollectionListPage;
 import com.todayit.place.raw.service.model.RawCollectionResult;
 import com.todayit.place.raw.service.model.RawRetryTarget;
 import java.time.Instant;
+import java.time.LocalDate;
+import java.time.format.DateTimeFormatter;
+import java.time.format.DateTimeParseException;
+import java.util.ArrayList;
 import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
+import java.util.function.Predicate;
 import java.util.function.Supplier;
+import java.util.regex.Pattern;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
@@ -35,6 +44,7 @@ public class TourApiRawCollectionService {
 
   private static final Logger LOG = LoggerFactory.getLogger(TourApiRawCollectionService.class);
   private static final SourceKey SOURCE = new SourceKey("TOUR_API", "kor-service2");
+  private static final Pattern MODIFICATION_TIME = Pattern.compile("[0-9]{8}([0-9]{6})?");
   private final PlaceDataSourceRegistry registry;
   private final ExternalPlaceRawCommandService commandService;
   private final ExternalPlaceRawQueryService queryService;
@@ -139,73 +149,383 @@ public class TourApiRawCollectionService {
     }
     PlaceDataSource source = registry.get(SOURCE);
     logScope(scope);
+    FullCollectionProgress progress = new FullCollectionProgress();
+    boolean completed;
+    try {
+      completed =
+          walkPages(
+              source,
+              pageSize,
+              scope.filters(),
+              page -> {
+                progress.pages++;
+                for (SourceItem item : page.items()) {
+                  Reason reason = collectAndSave(source, item.sourceId(), () -> item);
+                  if (reason == null) {
+                    progress.succeeded++;
+                  } else {
+                    progress.failed++;
+                  }
+                  if (shouldStop(reason)) {
+                    return false;
+                  }
+                }
+                LOG.info(
+                    "PLACE_RAW_FULL_PAGE 전체 수집 진행 공급원=TOUR_API 페이지수={} 누적성공={} 누적실패={}",
+                    progress.pages,
+                    progress.succeeded,
+                    progress.failed);
+                return true;
+              });
+    } catch (PlaceSourceException exception) {
+      LOG.warn(
+          "PLACE_RAW_FULL_ABORTED 전체 수집 중단 공급원=TOUR_API 페이지수={} 성공={} 실패={} 사유={}",
+          progress.pages,
+          progress.succeeded,
+          progress.failed,
+          exception.getReason());
+      throw exception;
+    }
+    logFullCollection(progress.pages, progress.succeeded, progress.failed, completed);
+    return new RawCollectionResult(
+        progress.succeeded + progress.failed, progress.succeeded, progress.failed, !completed);
+  }
+
+  /**
+   * 목록 단계에서 선택한 범위를 검증하며 상세 수집 대상을 페이지 단위로 저장한다. 목록 단계가 중단되면 부분 목록을 교체한다.
+   *
+   * @param jobInstanceId 배치 작업 인스턴스 ID
+   * @param pageSize 페이지당 항목 수, 1~10
+   * @param scopes 작업에 사용할 전체 수집 범위
+   * @throws IllegalArgumentException 수집 범위가 비었거나 페이지 크기가 잘못됐을 때
+   * @throws PlaceSourceException 공급원 또는 목록 조회에 실패할 때
+   */
+  @Transactional(propagation = Propagation.NEVER)
+  public void prepareTargets(
+      long jobInstanceId, int pageSize, List<TourApiCollectionScope> scopes) {
+    if (pageSize < 1 || pageSize > 10 || scopes.isEmpty()) {
+      throw new IllegalArgumentException("수집 범위와 페이지 크기 1~10을 확인해야 합니다.");
+    }
+    PlaceDataSource source = registry.get(SOURCE);
+    commandService.resetTargetList(jobInstanceId, SOURCE.provider());
+    for (TourApiCollectionScope scope : scopes) {
+      logScope(scope);
+      walkPages(
+          source,
+          pageSize,
+          scope.filters(),
+          page -> {
+            commandService.registerTargets(jobInstanceId, SOURCE.provider(), page.items());
+            return true;
+          });
+    }
+  }
+
+  /**
+   * 고정한 날짜 범위에서 상세 수집 대상을 등록하고 커밋한 페이지 다음부터 재개한다. 일관성을 잃은 목록은 다음 실행에서 다시 확보한다.
+   *
+   * @param jobInstanceId 배치 작업 인스턴스 ID
+   * @param pageSize 목록 페이지 크기, 1~10
+   * @param scopes 수집 범위
+   * @param fromDates 수집 범위별 시작일, scopes와 같은 순서와 개수
+   * @param through 수집할 마지막 수정일, 포함
+   * @throws IllegalStateException 상세 수집 결과가 이미 기록된 작업일 때
+   * @throws PlaceSourceException 공급원이나 목록 조회에 실패하거나 응답 수정일이 유효하지 않을 때
+   */
+  @Transactional(propagation = Propagation.NEVER)
+  public void prepareIncrementalTargets(
+      long jobInstanceId,
+      int pageSize,
+      List<TourApiCollectionScope> scopes,
+      List<LocalDate> fromDates,
+      LocalDate through) {
+    PlaceDataSource source = registry.get(SOURCE);
+    if (!queryService.hasListPages(jobInstanceId)) {
+      commandService.resetTargetList(jobInstanceId, SOURCE.provider());
+    }
+    try {
+      for (int index = 0; index < scopes.size(); index++) {
+        TourApiCollectionScope scope = scopes.get(index);
+        LocalDate from = fromDates.get(index);
+        if (from.isAfter(through)) {
+          continue;
+        }
+        logScope(scope);
+        // 전날을 요청해 지정일 이후 응답에서도 수집 첫날을 포함한다.
+        for (LocalDate date = from.minusDays(1); !date.isAfter(through); date = date.plusDays(1)) {
+          Map<String, String> filters = new LinkedHashMap<>(scope.filters());
+          filters.put("modifiedtime", date.format(DateTimeFormatter.BASIC_ISO_DATE));
+          if (collectIncrementalList(
+              source, pageSize, filters, jobInstanceId, index, date, from, through)) {
+            break;
+          }
+        }
+      }
+    } catch (PlaceSourceException exception) {
+      if (exception.getReason() == Reason.INVALID_RESPONSE) {
+        commandService.resetTargetList(jobInstanceId, SOURCE.provider());
+      }
+      throw exception;
+    }
+  }
+
+  /**
+   * 같은 날짜 요청의 이전 페이지를 검증에 포함하고, 아직 커밋되지 않은 페이지부터 공급원을 호출한다.
+   *
+   * @param source 목록을 조회할 공급원
+   * @param pageSize 페이지당 최대 항목 수
+   * @param filters 이 날짜 요청의 목록 조건
+   * @param jobInstanceId 배치 작업 인스턴스 ID
+   * @param scopeIndex 배치 수집 범위 순번, 0부터 시작
+   * @param requested 공급원에 전달한 수정일
+   * @param from 배치 수집 시작일, 포함
+   * @param through 배치 수집 종료일, 포함
+   * @return 이 요청에서 지정일 이후의 수정 항목도 반환했으면 true
+   * @throws PlaceSourceException 목록 호출에 실패하거나 응답이 일관되지 않을 때
+   */
+  private boolean collectIncrementalList(
+      PlaceDataSource source,
+      int pageSize,
+      Map<String, String> filters,
+      long jobInstanceId,
+      int scopeIndex,
+      LocalDate requested,
+      LocalDate from,
+      LocalDate through) {
+
+    Map<String, CollectionListPage> saved =
+        queryService.findListPages(jobInstanceId, scopeIndex, requested);
+
+    Set<String> cursors = new HashSet<>();
+    Set<String> sourceIds = new HashSet<>();
+    String cursor = "";
+    long expectedTotal = -1;
+    boolean coversLaterDates = false;
+
+    do {
+      cursors.add(cursor);
+      CollectionListPage page = saved.get(cursor);
+      List<SourceItem> candidates = new ArrayList<>();
+      boolean fetched = page == null;
+
+      if (fetched) {
+        SourcePage response =
+            source.fetchPage(new SourcePageRequest(Component.BASIC, cursor, pageSize, filters));
+        boolean foundLaterDate = false;
+        for (SourceItem item : response.items()) {
+          LocalDate modified = modificationDate(item, requested);
+          foundLaterDate |= modified.isAfter(requested);
+          if (!modified.isBefore(from) && !modified.isAfter(through)) {
+            candidates.add(item);
+          }
+        }
+
+        page =
+            new CollectionListPage(
+                response.nextCursor(),
+                response.totalCount(),
+                response.items().stream().map(SourceItem::sourceId).toList(),
+                foundLaterDate);
+      }
+
+      expectedTotal = expectedTotal < 0 ? page.totalCount() : expectedTotal;
+      validateListPage(page, pageSize, expectedTotal, cursors, sourceIds);
+
+      if (page.nextCursor().isEmpty() && sourceIds.size() != expectedTotal) {
+        throw new PlaceSourceException(Reason.INVALID_RESPONSE);
+      }
+
+      if (fetched) {
+        commandService.saveIncrementalPage(
+            jobInstanceId, SOURCE.provider(), scopeIndex, requested, cursor, page, candidates);
+      }
+
+      coversLaterDates |= page.coversLaterDates();
+      cursor = page.nextCursor();
+    } while (!cursor.isEmpty());
+    return coversLaterDates;
+  }
+
+  /**
+   * 응답 수정일을 읽고 목록 요청일보다 앞선 응답을 거부한다.
+   *
+   * @param item 공급원 목록에서 읽은 장소
+   * @param requested 목록 요청에 실제로 사용한 날짜
+   * @return 응답의 수정일
+   * @throws PlaceSourceException 응답 수정일의 형식이 잘못됐거나 요청일보다 앞설 때
+   */
+  private LocalDate modificationDate(SourceItem item, LocalDate requested) {
+    String value = read(item.payloadJson()).path("modifiedtime").asText();
+    if (!MODIFICATION_TIME.matcher(value).matches()) {
+      throw new PlaceSourceException(Reason.INVALID_RESPONSE);
+    }
+    try {
+      LocalDate modified = LocalDate.parse(value.substring(0, 8), DateTimeFormatter.BASIC_ISO_DATE);
+      if (modified.isBefore(requested)) {
+        throw new PlaceSourceException(Reason.INVALID_RESPONSE);
+      }
+      return modified;
+    } catch (DateTimeParseException exception) {
+      throw new PlaceSourceException(Reason.INVALID_RESPONSE);
+    }
+  }
+
+  /**
+   * 증분 작업의 완료 상세와 영구 실패를 보존하고 재시도 가능한 실패를 다시 대기로 돌린다.
+   *
+   * @param jobInstanceId 배치 작업 인스턴스 ID
+   */
+  public void restoreIncrementalTargets(long jobInstanceId) {
+    commandService.restoreIncrementalTargets(jobInstanceId, SOURCE.provider());
+  }
+
+  /**
+   * 목록 확보가 끝난 작업에서 대기 대상만 상세 수집한다. 인증·호출 한도 오류를 만난 대상은 대기 상태로 유지한다.
+   *
+   * @param jobInstanceId 배치 작업 인스턴스 ID
+   * @param batchSize DB에서 한 번에 읽을 대상 수, 1~10
+   * @return 이번 실행의 상세 수집 시도 집계
+   * @throws IllegalArgumentException 조회 묶음 크기가 잘못됐을 때
+   * @throws PlaceSourceException 대상이 있으나 공급원이 비활성일 때
+   */
+  @Transactional(propagation = Propagation.NEVER)
+  public RawCollectionResult collectPending(long jobInstanceId, int batchSize) {
+    if (batchSize < 1 || batchSize > 10) {
+      throw new IllegalArgumentException("상세 수집 조회 크기는 1~10이어야 합니다.");
+    }
+    List<SourceItem> pending =
+        queryService.findPendingTargets(jobInstanceId, SOURCE.provider(), batchSize);
+    if (pending.isEmpty()) {
+      return new RawCollectionResult(0, 0, 0);
+    }
+    PlaceDataSource source = registry.get(SOURCE);
+    int succeeded = 0;
+    int failed = 0;
+    while (!pending.isEmpty()) {
+      for (SourceItem item : pending) {
+        String payload;
+        try {
+          payload = collectPayload(source, item);
+        } catch (PlaceSourceException exception) {
+          if (shouldStop(exception.getReason())) {
+            return new RawCollectionResult(succeeded + failed + 1, succeeded, failed + 1, true);
+          }
+          if (commandService.failTarget(
+              jobInstanceId,
+              SOURCE.provider(),
+              item.sourceId(),
+              listPayload(item),
+              exception.getReason())) {
+            failed++;
+          }
+          continue;
+        }
+        if (commandService.completeTarget(
+            jobInstanceId, SOURCE.provider(), item.sourceId(), payload, Instant.now())) {
+          succeeded++;
+        }
+      }
+      pending = queryService.findPendingTargets(jobInstanceId, SOURCE.provider(), batchSize);
+    }
+    return new RawCollectionResult(succeeded + failed, succeeded, failed);
+  }
+
+  /**
+   * 재시작 이전의 커밋까지 포함해 해당 작업의 상세 수집 결과를 집계한다.
+   *
+   * @param jobInstanceId 배치 작업 인스턴스 ID
+   * @return 커밋한 완료·실패 결과
+   */
+  public RawCollectionResult summarizeTargets(long jobInstanceId) {
+    return queryService.summarizeTargets(jobInstanceId, SOURCE.provider());
+  }
+
+  /**
+   * 목록 전체 건수와 페이지 진행을 대조해 중복이나 누락을 감지한다. 처리기가 중단을 요청하면 다음 페이지 호출을 생략한다.
+   *
+   * @param source 목록을 조회할 공급원
+   * @param pageSize 페이지당 최대 항목 수
+   * @param filters 전체 순회에 적용할 목록 조건
+   * @param handlePage 검증된 페이지를 처리하며 계속 조회하려면 true를 반환하는 함수
+   * @return 마지막 페이지까지 검증했으면 true, 처리기가 중단했으면 false
+   * @throws PlaceSourceException 목록 호출에 실패했거나 응답이 일관되지 않을 때
+   */
+  private boolean walkPages(
+      PlaceDataSource source,
+      int pageSize,
+      Map<String, String> filters,
+      Predicate<SourcePage> handlePage) {
     HashSet<String> cursors = new HashSet<String>();
     HashSet<String> sourceIds = new HashSet<String>();
     String cursor = "";
     long expectedTotal = -1;
-    int pages = 0;
-    int succeeded = 0;
-    int failed = 0;
-    try {
-      do {
-        if (!cursors.add(cursor)) {
-          throw new PlaceSourceException(Reason.INVALID_RESPONSE);
-        }
-        SourcePage page =
-            source.fetchPage(
-                new SourcePageRequest(Component.BASIC, cursor, pageSize, scope.filters()));
-        if (expectedTotal < 0) {
-          expectedTotal = page.totalCount();
-        }
-        if (page.totalCount() < 0
-            || page.totalCount() != expectedTotal
-            || page.items().size() > pageSize
-            || (!page.nextCursor().isEmpty()
-                && (page.items().isEmpty() || cursors.contains(page.nextCursor())))) {
-          throw new PlaceSourceException(Reason.INVALID_RESPONSE);
-        }
-        for (SourceItem item : page.items()) {
-          if (!sourceIds.add(item.sourceId())) {
-            throw new PlaceSourceException(Reason.INVALID_RESPONSE);
-          }
-        }
-        if (sourceIds.size() > expectedTotal) {
-          throw new PlaceSourceException(Reason.INVALID_RESPONSE);
-        }
-        pages++;
-        for (SourceItem item : page.items()) {
-          Reason reason = collectAndSave(source, item.sourceId(), () -> item);
-          if (reason == null) {
-            succeeded++;
-          } else {
-            failed++;
-          }
-          if (shouldStop(reason)) {
-            logFullCollection(pages, succeeded, failed, false);
-            return new RawCollectionResult(succeeded + failed, succeeded, failed, true);
-          }
-        }
-        LOG.info(
-            "PLACE_RAW_FULL_PAGE 전체 수집 진행 공급원=TOUR_API 페이지수={} 누적성공={} 누적실패={}",
-            pages,
-            succeeded,
-            failed);
-        cursor = page.nextCursor();
-      } while (!cursor.isEmpty());
-      if (sourceIds.size() != expectedTotal) {
+    do {
+      if (!cursors.add(cursor)) {
         throw new PlaceSourceException(Reason.INVALID_RESPONSE);
       }
-    } catch (PlaceSourceException exception) {
-      LOG.warn(
-          "PLACE_RAW_FULL_ABORTED 전체 수집 중단 공급원=TOUR_API 페이지수={} 성공={} 실패={} 사유={}",
-          pages,
-          succeeded,
-          failed,
-          exception.getReason());
-      throw exception;
+      SourcePage page =
+          source.fetchPage(new SourcePageRequest(Component.BASIC, cursor, pageSize, filters));
+      if (expectedTotal < 0) {
+        expectedTotal = page.totalCount();
+      }
+      validateListPage(
+          new CollectionListPage(
+              page.nextCursor(),
+              page.totalCount(),
+              page.items().stream().map(SourceItem::sourceId).toList(),
+              false),
+          pageSize,
+          expectedTotal,
+          cursors,
+          sourceIds);
+      if (!handlePage.test(page)) {
+        return false;
+      }
+      cursor = page.nextCursor();
+    } while (!cursor.isEmpty());
+    if (sourceIds.size() != expectedTotal) {
+      throw new PlaceSourceException(Reason.INVALID_RESPONSE);
     }
-    logFullCollection(pages, succeeded, failed, true);
-    return new RawCollectionResult(succeeded + failed, succeeded, failed);
+    return true;
+  }
+
+  /**
+   * 목록 범위 내에서 전체 건수·커서 진행·장소 ID의 일관성을 확인한다.
+   *
+   * @param page 현재 페이지의 검증 정보
+   * @param pageSize 페이지당 최대 항목 수
+   * @param expectedTotal 첫 페이지에서 보고한 전체 건수
+   * @param cursors 이미 조회한 페이지 커서
+   * @param sourceIds 앞 페이지까지 확인한 장소 ID, 검증할 페이지의 ID를 추가한다
+   * @throws PlaceSourceException 전체 건수나 페이지 진행이 일관되지 않을 때
+   */
+  private void validateListPage(
+      CollectionListPage page,
+      int pageSize,
+      long expectedTotal,
+      Set<String> cursors,
+      Set<String> sourceIds) {
+    if (page.totalCount() < 0
+        || page.totalCount() != expectedTotal
+        || page.sourceIds().size() > pageSize
+        || (!page.nextCursor().isEmpty()
+            && (page.sourceIds().isEmpty() || cursors.contains(page.nextCursor())))) {
+      throw new PlaceSourceException(Reason.INVALID_RESPONSE);
+    }
+    for (String sourceId : page.sourceIds()) {
+      if (!sourceIds.add(sourceId)) {
+        throw new PlaceSourceException(Reason.INVALID_RESPONSE);
+      }
+    }
+    if (sourceIds.size() > expectedTotal) {
+      throw new PlaceSourceException(Reason.INVALID_RESPONSE);
+    }
+  }
+
+  private static final class FullCollectionProgress {
+    private int pages;
+    private int succeeded;
+    private int failed;
   }
 
   /**
@@ -239,8 +559,8 @@ public class TourApiRawCollectionService {
   }
 
   /**
-   * PK가 작은 TourAPI FAILED 원본부터 최대 limit건을 한 번씩 재수집합니다. 저장된 목록을 복원해 사용하며 목록 API는 호출하지 않습니다. 복원할 수 없는
-   * 원본은 FAILED로 유지합니다.
+   * 갱신 시각이 오래된 TourAPI FAILED 원본부터 최대 limit건을 한 번씩 재수집한다. 저장된 목록을 복원해 사용한다. 복원할 수 없는 원본은 FAILED로
+   * 유지한다.
    *
    * @param limit 실행당 최대 재수집 건수, 1~10
    * @return 실제 시도·성공·실패 건수, 대상이 없으면 모두 0
@@ -294,11 +614,13 @@ public class TourApiRawCollectionService {
       item = itemSupplier.get();
       payload = collectPayload(source, item);
     } catch (PlaceSourceException exception) {
-      commandService.saveFailure(
-          SOURCE.provider(),
-          sourceId,
-          item == null ? null : listPayload(item),
-          exception.getReason());
+      if (exception.getReason() != Reason.BUDGET_EXHAUSTED) {
+        commandService.saveFailure(
+            SOURCE.provider(),
+            sourceId,
+            item == null ? null : listPayload(item),
+            exception.getReason());
+      }
       return exception.getReason();
     }
     // DB 오류는 수집 실패로 치환하지 않고 호출자에게 전파합니다.
@@ -328,7 +650,9 @@ public class TourApiRawCollectionService {
    * @return 남은 대상 처리를 중단해야 하는지 여부
    */
   private boolean shouldStop(Reason reason) {
-    return reason == Reason.AUTHENTICATION || reason == Reason.RATE_LIMIT;
+    return reason == Reason.AUTHENTICATION
+        || reason == Reason.RATE_LIMIT
+        || reason == Reason.BUDGET_EXHAUSTED;
   }
 
   /**
