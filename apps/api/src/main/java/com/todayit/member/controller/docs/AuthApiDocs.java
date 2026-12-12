@@ -21,6 +21,7 @@ import com.todayit.member.dto.response.LoginResponse;
 import com.todayit.member.dto.response.SignupResponse;
 import com.todayit.member.dto.response.TokenRefreshResponse;
 import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.Parameter;
 import io.swagger.v3.oas.annotations.media.Content;
 import io.swagger.v3.oas.annotations.media.Encoding;
 import io.swagger.v3.oas.annotations.media.ExampleObject;
@@ -48,24 +49,46 @@ public interface AuthApiDocs {
       summary = "로그인",
       description =
           """
-                  로컬 계정의 이메일과 비밀번호를 확인하고 Access/Refresh Token을 발급합니다.
+          LOCAL 회원의 이메일과 비밀번호를 확인하고 Access Token과 Refresh Token을 발급합니다.
 
-                  - 동일 이메일의 로그인 요청이 진행 중이면 중복 요청을 제한합니다.
-                  - 동시 요청 제한 시 HTTP 409를 반환합니다.
-                  - 동시 요청 제한은 로그인 실패 횟수에 포함하지 않습니다.
-                  - 기존 로그인 요청이 완료된 이후 다시 요청할 수 있습니다.
-                  """)
+          - `email`: 필수 입력값이며 앞뒤 공백을 제거하고 영문을 소문자로 변환합니다.
+          - `password`: 필수 입력값이며 UTF-8 기준 최대 72바이트입니다.
+          - 로그인에 성공하면 회원 정보와 토큰을 반환하고 로그인 실패 횟수를 초기화합니다.
+          - 비밀번호가 틀리면 `401 LOGIN_FAILED`와 실패 횟수를 반환합니다. 존재하지 않거나 비활성화된 회원은 `failureCount`가 `null`입니다.
+          - 5회 실패하면 `401 LOGIN_LOCKED`를 반환하며 비밀번호 재설정으로 잠금을 해제할 수 있습니다.
+          - 동일 이메일의 로그인 요청이 진행 중이면 `409 LOGIN_IN_PROGRESS`를 반환합니다. 동시 요청 제한은 로그인 실패 횟수에 포함하지 않습니다.
+          - 기존 로그인 요청이 완료된 후 다시 요청할 수 있습니다.
+          - `expiresIn`: Access Token 유효 시간(초)이며 서버 설정에 따라 달라집니다.
+          """)
   @ApiResponses({
     @ApiResponse(
         responseCode = "200",
         description = "로그인 성공",
+        useReturnTypeSchema = true,
         content =
             @Content(
                 mediaType = MediaType.APPLICATION_JSON_VALUE,
                 examples =
                     @ExampleObject(
                         value =
-                            "{\"success\":true,\"data\":{\"accessToken\":\"eyJ...\",\"refreshToken\":\"example-refresh-token\",\"expiresIn\":3600,\"member\":{\"memberId\":\"123e4567-e89b-12d3-a456-426614174000\",\"nickname\":\"유저\",\"coupleConnected\":false,\"roles\":[\"USER\"]}}}"))),
+                            """
+                            {
+                              "success": true,
+                              "data": {
+                                "accessToken": "eyJ...",
+                                "refreshToken": "example-refresh-token",
+                                "expiresIn": 3600,
+                                "member": {
+                                  "memberId": "123e4567-e89b-12d3-a456-426614174000",
+                                  "nickname": "유저",
+                                  "coupleConnected": false,
+                                  "roles": [
+                                    "USER"
+                                  ]
+                                }
+                              }
+                            }
+                            """))),
     @ApiResponse(
         responseCode = "400",
         description = "이메일 또는 비밀번호 입력값 오류",
@@ -74,6 +97,10 @@ public interface AuthApiDocs {
                 mediaType = MediaType.APPLICATION_JSON_VALUE,
                 schema = @Schema(implementation = ErrorResponse.class),
                 examples = {
+                  @ExampleObject(
+                      name = "요청 본문 누락 또는 JSON 형식 오류",
+                      value =
+                          "{\"success\":false,\"code\":\"INVALID_REQUEST\",\"message\":\"요청값이 올바르지 않습니다.\"}"),
                   @ExampleObject(
                       name = "이메일 누락",
                       value =
@@ -99,6 +126,10 @@ public interface AuthApiDocs {
                       name = "로그인 실패",
                       value =
                           "{\"success\":false,\"code\":\"LOGIN_FAILED\",\"message\":\"이메일 또는 비밀번호가 올바르지 않습니다.\",\"failureCount\":1,\"maxFailureCount\":5}"),
+                  @ExampleObject(
+                      name = "존재하지 않거나 비활성화된 회원",
+                      value =
+                          "{\"success\":false,\"code\":\"LOGIN_FAILED\",\"message\":\"이메일 또는 비밀번호가 올바르지 않습니다.\",\"failureCount\":null,\"maxFailureCount\":5}"),
                   @ExampleObject(
                       name = "로그인 잠금",
                       value =
@@ -129,15 +160,22 @@ public interface AuthApiDocs {
   @Operation(
       summary = "Google 로그인",
       description =
-          "Google Authorization Code를 검증합니다. "
-              + "가입된 Google 회원은 Access/Refresh Token을 발급받고, "
-              + "신규 사용자는 30분 유효한 signupToken을 발급받습니다. "
-              + "탈퇴 이전에 발급된 signupToken은 사용할 수 없습니다. "
-              + "같은 이메일의 로컬 계정과 자동으로 연결하지 않습니다.")
+          """
+          Google OAuth 인증 정보를 확인하고 기존 회원을 로그인시키거나 신규 회원가입을 준비합니다.
+
+          - `authorizationCode`: Google에서 발급한 일회용 인가 코드입니다.
+          - `redirectUri`: 인가 코드를 발급받을 때 사용한 Redirect URI이며 허용된 URI를 전달해야 합니다.
+          - 기존 회원(`isNewMember: false`): Access Token, Refresh Token, `expiresIn`, `member`를 반환합니다.
+          - 신규 사용자(`isNewMember: true`): 로그인 토큰 대신 30분 유효한 `signupToken`을 반환하며, 회원가입 API에 전달합니다.
+          - 탈퇴 이전에 발급된 `signupToken`은 사용할 수 없습니다.
+          - 같은 이메일의 LOCAL 계정과 자동으로 연결하지 않습니다.
+          - `expiresIn`: Access Token 유효 시간(초)이며 서버 설정에 따라 달라집니다.
+          """)
   @ApiResponses({
     @ApiResponse(
         responseCode = "200",
         description = "기존 회원 로그인 또는 신규 회원 인증 성공",
+        useReturnTypeSchema = true,
         content =
             @Content(
                 mediaType = MediaType.APPLICATION_JSON_VALUE,
@@ -152,7 +190,7 @@ public interface AuthApiDocs {
                                                                                   "isNewMember": false,
                                                                                   "accessToken": "eyJ...",
                                                                                   "refreshToken": "example-refresh-token",
-                                                                                  "expiresIn": 1800,
+                                                                                  "expiresIn": 3600,
                                                                                   "member": {
                                                                                     "memberId": "123e4567-e89b-12d3-a456-426614174000",
                                                                                     "nickname": "유저",
@@ -183,6 +221,10 @@ public interface AuthApiDocs {
                 mediaType = MediaType.APPLICATION_JSON_VALUE,
                 schema = @Schema(implementation = ErrorResponse.class),
                 examples = {
+                  @ExampleObject(
+                      name = "요청 본문 누락 또는 JSON 형식 오류",
+                      value =
+                          "{\"success\":false,\"code\":\"INVALID_REQUEST\",\"message\":\"요청값이 올바르지 않습니다.\"}"),
                   @ExampleObject(
                       name = "Google 인가 코드 누락",
                       value =
@@ -240,16 +282,23 @@ public interface AuthApiDocs {
   @Operation(
       summary = "Kakao 로그인",
       description =
-          "Kakao Authorization Code로 Access Token을 발급받고 사용자 정보를 조회합니다. "
-              + "가입된 Kakao 회원은 Access/Refresh Token을 발급받으며, "
-              + "신규 사용자는 30분 유효한 signupToken을 발급받습니다. "
-              + "탈퇴 이전에 발급된 signupToken은 사용할 수 없습니다. "
-              + "이메일이 없는 Kakao 계정도 가입할 수 있습니다. "
-              + "같은 이메일의 LOCAL 또는 GOOGLE 계정과 자동 연결하지 않습니다.")
+          """
+          Kakao OAuth 인증 정보를 확인하고 기존 회원을 로그인시키거나 신규 회원가입을 준비합니다.
+
+          - `authorizationCode`: Kakao에서 발급한 일회용 인가 코드입니다.
+          - `redirectUri`: 인가 코드를 발급받을 때 사용한 Redirect URI이며 허용된 URI를 전달해야 합니다.
+          - 기존 회원(`isNewMember: false`): Access Token, Refresh Token, `expiresIn`, `member`를 반환합니다.
+          - 신규 사용자(`isNewMember: true`): 로그인 토큰 대신 30분 유효한 `signupToken`을 반환하며, 회원가입 API에 전달합니다.
+          - 탈퇴 이전에 발급된 `signupToken`은 사용할 수 없습니다.
+          - 이메일이 없는 Kakao 계정도 가입할 수 있습니다.
+          - 같은 이메일의 LOCAL 또는 GOOGLE 계정과 자동으로 연결하지 않습니다.
+          - `expiresIn`: Access Token 유효 시간(초)이며 서버 설정에 따라 달라집니다.
+          """)
   @ApiResponses({
     @ApiResponse(
         responseCode = "200",
         description = "기존 회원 로그인 또는 신규 회원 인증 성공",
+        useReturnTypeSchema = true,
         content =
             @Content(
                 mediaType = MediaType.APPLICATION_JSON_VALUE,
@@ -264,7 +313,7 @@ public interface AuthApiDocs {
                                                                                   "isNewMember": false,
                                                                                   "accessToken": "eyJ...",
                                                                                   "refreshToken": "example-refresh-token",
-                                                                                  "expiresIn": 1800,
+                                                                                  "expiresIn": 3600,
                                                                                   "member": {
                                                                                     "memberId": "123e4567-e89b-12d3-a456-426614174000",
                                                                                     "nickname": "오늘이",
@@ -295,6 +344,10 @@ public interface AuthApiDocs {
                 mediaType = MediaType.APPLICATION_JSON_VALUE,
                 schema = @Schema(implementation = ErrorResponse.class),
                 examples = {
+                  @ExampleObject(
+                      name = "요청 본문 누락 또는 JSON 형식 오류",
+                      value =
+                          "{\"success\":false,\"code\":\"INVALID_REQUEST\",\"message\":\"요청값이 올바르지 않습니다.\"}"),
                   @ExampleObject(
                       name = "Kakao 인가 코드 누락",
                       value =
@@ -350,10 +403,19 @@ public interface AuthApiDocs {
    */
   @Operation(
       summary = "로그아웃",
-      description = "Bearer Access Token으로 인증한 회원의 지정된 Refresh Token 세션을 종료합니다.",
+      description =
+          """
+          인증된 회원이 지정한 Refresh Token에 연결된 현재 로그인 세션을 종료합니다.
+
+          - `Authorization`: 유효한 Bearer Access Token이 필요합니다.
+          - `refreshToken`: 종료할 세션의 Refresh Token을 필수로 전달합니다.
+          - 다른 기기의 로그인 세션은 유지합니다.
+          - 이미 삭제되었거나 현재 회원 소유가 아닌 Refresh Token은 세션을 삭제하지 않습니다.
+          - 성공 시 `204 No Content`를 반환하며 응답 본문은 없습니다.
+          """,
       security = @SecurityRequirement(name = OpenApiConfig.BEARER_AUTH))
   @ApiResponses({
-    @ApiResponse(responseCode = "204", description = "로그아웃 성공 (응답 본문 없음)"),
+    @ApiResponse(responseCode = "204", description = "로그아웃 성공 (응답 본문 없음)", content = @Content),
     @ApiResponse(
         responseCode = "400",
         description = "Refresh Token 누락",
@@ -361,10 +423,16 @@ public interface AuthApiDocs {
             @Content(
                 mediaType = MediaType.APPLICATION_JSON_VALUE,
                 schema = @Schema(implementation = ErrorResponse.class),
-                examples =
-                    @ExampleObject(
-                        value =
-                            "{\"success\":false,\"code\":\"INVALID_REQUEST\",\"message\":\"Refresh Token은 필수입니다.\"}"))),
+                examples = {
+                  @ExampleObject(
+                      name = "요청 본문 누락 또는 JSON 형식 오류",
+                      value =
+                          "{\"success\":false,\"code\":\"INVALID_REQUEST\",\"message\":\"요청값이 올바르지 않습니다.\"}"),
+                  @ExampleObject(
+                      name = "Refresh Token 누락",
+                      value =
+                          "{\"success\":false,\"code\":\"INVALID_REQUEST\",\"message\":\"Refresh Token은 필수입니다.\"}")
+                })),
     @ApiResponse(
         responseCode = "401",
         description = "인증 필요",
@@ -377,7 +445,8 @@ public interface AuthApiDocs {
                         value =
                             "{\"success\":false,\"code\":\"AUTHENTICATION_REQUIRED\",\"message\":\"인증이 필요합니다.\"}")))
   })
-  ResponseEntity<Void> logout(Authentication authentication, LogoutRequest request);
+  ResponseEntity<Void> logout(
+      @Parameter(hidden = true) Authentication authentication, LogoutRequest request);
 
   /**
    * 이메일의 사용 가능 여부를 확인합니다.
@@ -385,18 +454,51 @@ public interface AuthApiDocs {
    * @param email 확인할 이메일
    * @return 이메일과 사용 가능 여부
    */
-  @Operation(summary = "이메일 중복 확인", description = "로컬 계정으로 등록된 이메일인지 확인합니다.")
+  @Operation(
+      summary = "이메일 중복 확인",
+      description =
+          """
+          LOCAL 회원가입에 사용할 이메일의 사용 가능 여부를 확인합니다.
+
+          - `email`: 필수 입력값이며 최대 100자입니다.
+          - 앞뒤 공백을 제거하고 영문을 소문자로 변환한 이메일로 중복 여부를 확인합니다.
+          - 이미 등록된 LOCAL 이메일은 오류가 아닌 `available: false`로 반환합니다.
+          - 이 조회는 회원가입 시의 중복 검증을 대신하지 않습니다.
+          """)
   @ApiResponses({
     @ApiResponse(
         responseCode = "200",
         description = "조회 성공",
+        useReturnTypeSchema = true,
         content =
             @Content(
                 mediaType = MediaType.APPLICATION_JSON_VALUE,
-                examples =
-                    @ExampleObject(
-                        value =
-                            "{\"success\":true,\"data\":{\"email\":\"user@example.com\",\"available\":true}}"))),
+                examples = {
+                  @ExampleObject(
+                      name = "사용 가능",
+                      value =
+                          """
+                          {
+                            "success": true,
+                            "data": {
+                              "email": "user@example.com",
+                              "available": true
+                            }
+                          }
+                          """),
+                  @ExampleObject(
+                      name = "이미 사용 중",
+                      value =
+                          """
+                          {
+                            "success": true,
+                            "data": {
+                              "email": "user@example.com",
+                              "available": false
+                            }
+                          }
+                          """)
+                })),
     @ApiResponse(
         responseCode = "400",
         description = "이메일 누락 또는 100자 초과",
@@ -427,7 +529,13 @@ public interface AuthApiDocs {
                                                                             """)
                 }))
   })
-  ResponseEntity<CommonResponse<EmailAvailabilityResponse>> checkEmail(String email);
+  ResponseEntity<CommonResponse<EmailAvailabilityResponse>> checkEmail(
+      @Parameter(
+              description = "사용 가능 여부를 확인할 이메일입니다.",
+              example = "user@example.com",
+              required = true,
+              schema = @Schema(maxLength = 100))
+          String email);
 
   /**
    * LOCAL·GOOGLE·KAKAO 회원가입, 선택적 프로필 이미지 등록 및 자동 로그인을 처리한다.
@@ -499,7 +607,7 @@ public interface AuthApiDocs {
                     - Access Token은 JWT이며 Refresh Token은 기존 Redis 세션 관리 방식으로 발급합니다.
                     - `expiresIn`은 Access Token 유효 시간(초)이며 서버 설정에 따라 달라집니다.
 
-                    ### HTTP 201 응답 및 후속 처리 결과
+                    ### 응답 및 후속 처리 결과 (`201 Created`)
                     - `success: true`는 회원 생성이 완료되었음을 의미합니다. 이미지 등록과 자동 로그인은 각 응답 필드로 판단합니다.
 
                     | profileImageStatus | profileImage | 의미 |
@@ -606,6 +714,7 @@ public interface AuthApiDocs {
     @ApiResponse(
         responseCode = "201",
         description = "회원가입 성공 (이미지 등록 및 자동 로그인 결과 포함)",
+        useReturnTypeSchema = true,
         content =
             @Content(
                 mediaType = MediaType.APPLICATION_JSON_VALUE,
@@ -950,9 +1059,11 @@ public interface AuthApiDocs {
           """
                     회원가입 또는 비밀번호 재설정을 위한 이메일 인증번호를 발송합니다.
 
-                    ### 인증 목적
-                    - SIGNUP: 회원가입
-                    - PASSWORD_RESET: 비밀번호 재설정
+                    ### 요청 및 인증 목적
+                    - `email`: 필수 입력값이며 최대 100자입니다.
+                    - `purpose`: 인증 목적을 필수로 전달합니다.
+                    - `SIGNUP`: 회원가입
+                    - `PASSWORD_RESET`: 비밀번호 재설정
                     - 비밀번호 재설정은 활성 LOCAL 회원에게만 메일을 발송합니다.
                     - 재설정 대상 회원이 없는 경우에도 동일한 성공 응답과 발송 제한을 적용합니다.
 
@@ -962,6 +1073,8 @@ public interface AuthApiDocs {
                     - 동일 이메일의 발송 시도는 인증 목적과 관계없이 합산합니다.
                     - 10분 이내 최대 5회까지 발송할 수 있으며, 한도에 도달하면 30분간 추가 발송을 제한합니다.
                     - 실패한 이메일 발송 시도도 발송 횟수에 포함합니다.
+
+                    - 성공 시 `expiresIn`(인증번호 유효 시간)과 `resendAvailableIn`(재발송 대기 시간)을 초 단위로 반환합니다.
 
                     ### 재발송
                     - 발송 성공 후 기존 인증번호를 교체하고 입력 실패 횟수를 초기화합니다.
@@ -1001,6 +1114,7 @@ public interface AuthApiDocs {
     @ApiResponse(
         responseCode = "200",
         description = "인증번호 발송 요청 성공",
+        useReturnTypeSchema = true,
         content =
             @Content(
                 mediaType = MediaType.APPLICATION_JSON_VALUE,
@@ -1104,9 +1218,12 @@ public interface AuthApiDocs {
           """
                     이메일로 발송된 인증번호를 확인하고 인증 완료 토큰을 발급합니다.
 
-                    ### 인증 완료
-                    - SIGNUP: verificationToken을 반환합니다.
-                    - PASSWORD_RESET: resetToken을 반환합니다.
+                    ### 요청 및 인증 완료
+                    - `email`: 필수 입력값이며 최대 100자입니다.
+                    - `verificationCode`: 앞자리 0을 포함할 수 있는 숫자 6자리 문자열입니다.
+                    - `purpose`: 인증번호 발송 시 사용한 인증 목적입니다.
+                    - `SIGNUP`: `verificationToken`을 반환합니다.
+                    - `PASSWORD_RESET`: `resetToken`을 반환합니다.
                     - 인증 완료 토큰은 30분 동안 유효하며 다른 목적의 API에는 사용할 수 없습니다.
                     - 인증에 성공한 인증번호는 재사용할 수 없습니다.
                     - 새 resetToken을 발급하면 이전 resetToken은 무효화됩니다.
@@ -1161,6 +1278,7 @@ public interface AuthApiDocs {
     @ApiResponse(
         responseCode = "200",
         description = "이메일 인증 성공",
+        useReturnTypeSchema = true,
         content =
             @Content(
                 mediaType = MediaType.APPLICATION_JSON_VALUE,
@@ -1235,7 +1353,7 @@ public interface AuthApiDocs {
                       value =
                           "{\"success\":false,\"code\":\"EMAIL_VERIFICATION_CODE_INVALID\",\"message\":\"인증번호가 올바르지 않습니다.\",\"failureCount\":3,\"maxFailureCount\":3}"),
                   @ExampleObject(
-                      name = "다른 인증번호 발급 요청 진행 중",
+                      name = "인증번호 만료, 교체 또는 인증 대상 불일치",
                       value =
                           "{\"success\":false,\"code\":\"EMAIL_VERIFICATION_CODE_EXPIRED\",\"message\":\"인증번호가 만료되었거나 존재하지 않습니다.\"}"),
                   @ExampleObject(
@@ -1282,14 +1400,14 @@ public interface AuthApiDocs {
 
                     ### 인증 및 권한
                     - 로그인하지 않은 상태에서 호출할 수 있습니다.
-                    - PASSWORD_RESET 목적으로 발급한 resetToken이 필요합니다.
+                    - `resetToken`: `PASSWORD_RESET` 목적으로 발급한 인증 완료 토큰입니다.
                     - resetToken은 인증을 완료한 회원에게 연결되며 30분 동안 유효하고 한 번만 사용할 수 있습니다.
                     - 동일 회원에게 새 resetToken이 발급되면 이전 토큰은 무효화됩니다.
                     - 회원가입용 verificationToken은 사용할 수 없습니다.
                     - 탈퇴하거나 비활성화된 회원은 비밀번호를 재설정할 수 없습니다.
                     - 동일 이메일로 재가입하더라도 이전 회원의 resetToken은 사용할 수 없습니다.
 
-                    ### 비밀번호 규칙
+                    ### 비밀번호 규칙 (`newPassword`)
                     - 10자 이상 72자 이하로 입력합니다.
                     - UTF-8 기준 최대 72바이트까지 입력할 수 있습니다.
                     - 영문, 숫자, 특수문자를 각각 1개 이상 포함해야 합니다.
@@ -1389,20 +1507,36 @@ public interface AuthApiDocs {
   @Operation(
       summary = "토큰 갱신",
       description =
-          "유효한 Refresh Token을 확인하고 새 Access Token과 Refresh Token을 발급합니다. "
-              + "기존 Refresh Token은 즉시 무효화되며, 로그인 세션은 유지됩니다. "
-              + "이후 갱신 요청에는 새로 발급된 Refresh Token을 사용해야 합니다.")
+          """
+          유효한 Refresh Token을 확인하고 새 Access Token과 Refresh Token을 발급합니다.
+
+          - `refreshToken`: 현재 유효한 Refresh Token을 필수로 전달합니다. Access Token은 필요하지 않습니다.
+          - 기존 Refresh Token은 즉시 무효화되며 로그인 세션 ID는 유지됩니다.
+          - 새로 발급된 Refresh Token으로 이후 갱신을 요청해야 합니다.
+          - 유효하지 않거나 이미 사용된 Refresh Token 또는 비활성화된 회원의 토큰은 `401 REFRESH_TOKEN_INVALID`를 반환합니다.
+          - `expiresIn`: Access Token 유효 시간(초)이며 서버 설정에 따라 달라집니다.
+          """)
   @ApiResponses({
     @ApiResponse(
         responseCode = "200",
         description = "토큰 갱신 및 Refresh Token 회전 성공",
+        useReturnTypeSchema = true,
         content =
             @Content(
                 mediaType = MediaType.APPLICATION_JSON_VALUE,
                 examples =
                     @ExampleObject(
                         value =
-                            "{\"success\":true,\"data\":{\"accessToken\":\"eyJ...\",\"refreshToken\":\"new-refresh-token\",\"expiresIn\":3600}}"))),
+                            """
+                            {
+                              "success": true,
+                              "data": {
+                                "accessToken": "eyJ...",
+                                "refreshToken": "new-refresh-token",
+                                "expiresIn": 3600
+                              }
+                            }
+                            """))),
     @ApiResponse(
         responseCode = "400",
         description = "Refresh Token 누락",
@@ -1410,10 +1544,16 @@ public interface AuthApiDocs {
             @Content(
                 mediaType = MediaType.APPLICATION_JSON_VALUE,
                 schema = @Schema(implementation = ErrorResponse.class),
-                examples =
-                    @ExampleObject(
-                        value =
-                            "{\"success\":false,\"code\":\"INVALID_REQUEST\",\"message\":\"Refresh Token은 필수입니다.\"}"))),
+                examples = {
+                  @ExampleObject(
+                      name = "요청 본문 누락 또는 JSON 형식 오류",
+                      value =
+                          "{\"success\":false,\"code\":\"INVALID_REQUEST\",\"message\":\"요청값이 올바르지 않습니다.\"}"),
+                  @ExampleObject(
+                      name = "Refresh Token 누락",
+                      value =
+                          "{\"success\":false,\"code\":\"INVALID_REQUEST\",\"message\":\"Refresh Token은 필수입니다.\"}")
+                })),
     @ApiResponse(
         responseCode = "401",
         description = "Refresh Token이 유효하지 않거나 이미 사용된 경우",
