@@ -1,17 +1,32 @@
 package com.todayit.member.service;
 
+import com.todayit.common.exception.BusinessException;
 import com.todayit.common.exception.InvalidRequestException;
+import com.todayit.common.file.entity.FileRelatedType;
+import com.todayit.common.file.exception.FileException;
+import com.todayit.common.file.service.FileValidationService;
 import com.todayit.member.client.external.GoogleIdentity;
 import com.todayit.member.client.external.KakaoIdentity;
 import com.todayit.member.entity.Member;
 import com.todayit.member.entity.MemberProvider;
+import com.todayit.member.exception.MemberErrorCode;
 import com.todayit.member.service.command.SignupCommand;
+import com.todayit.member.service.model.LoginResult;
+import com.todayit.member.service.model.MemberProfileResult;
+import com.todayit.member.service.model.SignupResult;
+import com.todayit.member.service.model.SignupResult.ProfileImageStatus;
+import io.jsonwebtoken.JwtException;
+import java.util.List;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.dao.DataAccessException;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.TransactionException;
+import org.springframework.transaction.annotation.Propagation;
+import org.springframework.transaction.annotation.Transactional;
+import org.springframework.web.multipart.MultipartFile;
 
-/** LOCAL·GOOGLE·KAKAO 회원가입 과정을 연결합니다. */
+/** LOCAL·GOOGLE·KAKAO 회원가입과 프로필 이미지 등록 및 자동 로그인 과정을 조정한다. */
 @Service
 public class SignupFacade {
   private static final Logger LOG = LoggerFactory.getLogger(SignupFacade.class);
@@ -19,6 +34,10 @@ public class SignupFacade {
   private final SignupService signupService;
   private final GoogleSignupTokenService googleSignupTokenService;
   private final KakaoSignupTokenService kakaoSignupTokenService;
+  private final MemberProfileFacade memberProfileFacade;
+  private final MemberProfileService memberProfileService;
+  private final FileValidationService fileValidationService;
+  private final LoginFacade loginFacade;
 
   /**
    * 회원가입 처리에 필요한 서비스를 주입받습니다.
@@ -26,14 +45,122 @@ public class SignupFacade {
    * @param signupService 회원 생성 및 DB 저장 서비스
    * @param googleSignupTokenService Google 임시 가입 토큰 서비스
    * @param kakaoSignupTokenService Kakao 임시 가입 토큰 서비스
+   * @param memberProfileFacade 프로필 이미지 등록 Facade
+   * @param memberProfileService 프로필 이미지 약관 검증 서비스
+   * @param fileValidationService 파일 검증 서비스
+   * @param loginFacade 로그인 토큰 발급 Facade
    */
   public SignupFacade(
       SignupService signupService,
       GoogleSignupTokenService googleSignupTokenService,
-      KakaoSignupTokenService kakaoSignupTokenService) {
+      KakaoSignupTokenService kakaoSignupTokenService,
+      MemberProfileFacade memberProfileFacade,
+      MemberProfileService memberProfileService,
+      FileValidationService fileValidationService,
+      LoginFacade loginFacade) {
     this.signupService = signupService;
     this.googleSignupTokenService = googleSignupTokenService;
     this.kakaoSignupTokenService = kakaoSignupTokenService;
+    this.memberProfileFacade = memberProfileFacade;
+    this.memberProfileService = memberProfileService;
+    this.fileValidationService = fileValidationService;
+    this.loginFacade = loginFacade;
+  }
+
+  /**
+   * 회원가입 후 선택한 프로필 이미지를 등록하고 로그인 토큰을 발급한다.
+   *
+   * <p>이미지 입력은 회원 생성 전에 검증한다. 회원 생성 커밋 이후 발생한 파일 또는 토큰 발급 장애는 회원가입 결과와 구분하여 반환한다.
+   *
+   * <p>회원, 권한 및 약관 저장이 커밋된 후에만 외부 파일 저장과 토큰 발급을 수행한다. 확인 가능한 후속 처리
+   * 장애가 발생해도 생성한 회원을 삭제하지 않는다.
+   *
+   * @param command 회원가입 요청 정보
+   * @param files 선택한 프로필 이미지 파일 목록. 미첨부 시 null 또는 빈 목록
+   * @return 생성된 회원, 이미지 처리 결과 및 로그인 토큰 발급 결과
+   * @throws InvalidRequestException 회원가입 요청 정보가 유효하지 않은 경우
+   * @throws FileException 첨부 파일이 유효하지 않거나 회원 생성 전에 읽을 수 없는 경우
+   * @throws BusinessException 가입 인증, 중복 가입, 약관 동의 또는 활성 회원 상태 검증에 실패한 경우
+   * @throws DataAccessException 회원 생성에 필요한 데이터 접근에 실패한 경우
+   * @throws TransactionException 호출 시 이미 트랜잭션이 존재하거나 회원 저장 트랜잭션에 실패한 경우
+   * @throws IllegalStateException 회원가입 또는 권한 정보가 유효하게 구성되지 않은 경우
+   */
+  @Transactional(propagation = Propagation.NEVER)
+  public SignupResult signup(SignupCommand command, List<MultipartFile> files) {
+    boolean hasImage = files != null && !files.isEmpty();
+
+    if (hasImage) {
+      memberProfileService.validateSignupProfileImageConsent(command.agreements());
+      fileValidationService.validate(FileRelatedType.MEMBER_PROFILE, files);
+    }
+
+    // 회원 생성이 커밋된 뒤에만 이미지 등록과 토큰 발급을 진행한다.
+    Member member = signup(command);
+
+    MemberProfileResult profileResult =
+        hasImage ? uploadSignupProfileImage(member.getId(), files.getFirst()) : null;
+
+    ProfileImageStatus imageStatus = ProfileImageStatus.NOT_REQUESTED;
+
+    if (hasImage) {
+      imageStatus = profileResult != null ? ProfileImageStatus.UPLOADED : ProfileImageStatus.FAILED;
+    }
+
+    // 이미지 등록 결과가 실패여도 활성 회원 확인 후 토큰 발급을 계속 진행한다.
+    LoginResult loginResult = issueSignupTokens(member);
+
+    return new SignupResult(
+        member,
+        profileResult != null ? profileResult.profileImage() : null,
+        imageStatus,
+        loginResult);
+  }
+
+  /**
+   * 생성된 회원의 프로필 이미지를 기존 이미지 등록 기능을 사용하여 저장한다.
+   *
+   * <p>파일 및 저장소 오류 또는 동의 상태 변경은 등록 실패로 반환한다. 회원 탈퇴 등의 상태 오류는 전파한다.
+   * 파일 메타데이터와 프로필 URL의 일관성 및 외부 파일 보상 처리는 기존 파일 서비스에 위임한다.
+   *
+   * @param memberId 생성된 회원 식별자
+   * @param file 사전 검증한 프로필 이미지
+   * @return 등록 결과. 등록 성공을 확인하지 못한 경우 null
+   * @throws BusinessException 회원이 존재하지 않거나 비활성 상태인 경우 등 회원 상태 오류
+   */
+  private MemberProfileResult uploadSignupProfileImage(String memberId, MultipartFile file) {
+    try {
+      return memberProfileFacade.uploadProfileImage(memberId, file);
+    } catch (BusinessException | DataAccessException | TransactionException exception) {
+      // 탈퇴 등 회원 상태 오류는 이미지 등록 장애로 숨기지 않는다.
+      if (exception instanceof BusinessException businessException
+          && !(businessException instanceof FileException)
+          && businessException.getErrorCode() != MemberErrorCode.PROFILE_IMAGE_CONSENT_REQUIRED) {
+        throw exception;
+      }
+
+      LOG.error("회원가입 후 프로필 이미지 등록에 실패했습니다. memberId={}", memberId, exception);
+      return null;
+    }
+  }
+
+  /**
+   * 이미 인증된 가입 회원에게 기존 로그인 토큰 발급 기능을 사용하여 토큰을 발급한다.
+   *
+   * <p>데이터 접근, 트랜잭션 또는 JWT 발급 장애는 자동 로그인 실패로 처리한다. 회원 상태나 권한 설정 오류까지
+   * 정상 가입 응답으로 숨기지 않는다.
+   *
+   * @param member 저장이 완료된 회원
+   * @return 발급된 로그인 토큰. 자동 로그인 장애 시 null
+   * @throws BusinessException 회원이 존재하지 않거나 비활성 상태인 경우
+   * @throws IllegalStateException 회원에게 유효한 권한이 없는 경우
+   */
+  private LoginResult issueSignupTokens(Member member) {
+    try {
+      return loginFacade.issueTokensForMember(member);
+    } catch (DataAccessException | TransactionException | JwtException exception) {
+      LOG.error("회원가입 후 로그인 토큰 발급에 실패했습니다. memberId={}", member.getId(), exception);
+      return null;
+    }
   }
 
   /**

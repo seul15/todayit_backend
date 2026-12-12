@@ -22,8 +22,10 @@ import com.todayit.member.dto.response.SignupResponse;
 import com.todayit.member.dto.response.TokenRefreshResponse;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.media.Content;
+import io.swagger.v3.oas.annotations.media.Encoding;
 import io.swagger.v3.oas.annotations.media.ExampleObject;
 import io.swagger.v3.oas.annotations.media.Schema;
+import io.swagger.v3.oas.annotations.media.SchemaProperty;
 import io.swagger.v3.oas.annotations.parameters.RequestBody;
 import io.swagger.v3.oas.annotations.responses.ApiResponse;
 import io.swagger.v3.oas.annotations.responses.ApiResponses;
@@ -428,35 +430,112 @@ public interface AuthApiDocs {
   ResponseEntity<CommonResponse<EmailAvailabilityResponse>> checkEmail(String email);
 
   /**
-   * LOCAL·GOOGLE·KAKAO 회원가입을 처리합니다.
+   * LOCAL·GOOGLE·KAKAO 회원가입, 선택적 프로필 이미지 등록 및 자동 로그인을 처리한다.
    *
    * @param request 회원가입 요청
-   * @return 생성된 회원 정보
+   * @return 회원 정보, 프로필 이미지 등록 결과와 로그인 토큰
    */
   @Operation(
       summary = "회원가입 (LOCAL / GOOGLE / KAKAO)",
       description =
-          "LOCAL은 이메일 인증 토큰과 비밀번호를 사용합니다. "
-              + "GOOGLE과 KAKAO는 각 소셜 로그인 API에서 발급한 signupToken을 사용합니다. "
-              + "GOOGLE과 KAKAO는 이메일을 저장하지 않고 제공자의 고유 ID로 회원을 식별합니다. "
-              + "필수 약관은 TOS, ACCOUNT_PRIVACY이며 동의값은 true여야 합니다. "
-              + "PREFERENCE, PROFILE_IMAGE는 선택 약관입니다. "
-              + "프로필 이미지는 가입 후 별도 API에서 등록합니다."
-              + "탈퇴 이전에 발급된 회원가입 인증 토큰은 사용할 수 없습니다. "
-              + "동일 계정으로 재가입하려면 새로운 인증 절차가 필요합니다. ",
+          """
+                    LOCAL, GOOGLE, KAKAO 회원가입을 처리하고 선택한 프로필 이미지를 등록한 후 로그인 토큰을 발급합니다.
+                    별도의 Access Token 없이 호출할 수 있습니다.
+
+                    ### 가입 방식별 인증 정보
+                    - `LOCAL` 또는 provider 생략: 이메일, 회원가입 목적의 이메일 인증 완료 토큰(`emailVerificationToken`), 비밀번호가 필요합니다.
+                    - LOCAL은 이메일 앞뒤 공백을 제거하고 영문을 소문자로 변환합니다. 이메일은 100자 이하이며 `signupToken`은 입력할 수 없습니다.
+                    - LOCAL 비밀번호는 10~72자, UTF-8 기준 72바이트 이하이며 영문, 숫자, ASCII 특수문자를 각각 1개 이상 포함해야 합니다. 금칙어 비밀번호는 사용할 수 없습니다.
+                    - `GOOGLE`: Google 로그인 API에서 신규 회원에게 발급한 `signupToken`을 전달합니다.
+                    - `KAKAO`: Kakao 로그인 API에서 신규 회원에게 발급한 `signupToken`을 전달합니다.
+                    - 소셜 가입 토큰은 해당 제공자의 인증 정보에만 사용할 수 있으며, `email`, `emailVerificationToken`, `password`는 입력할 수 없습니다.
+                    - GOOGLE·KAKAO 회원은 이메일을 저장하지 않고 제공자의 고유 ID로 식별합니다. 응답의 `email`은 null입니다.
+
+                    ### 공통 입력 및 약관 동의
+                    - `nickname`: 앞뒤 공백 제거 후 한글, 영문, 숫자로만 구성된 2~8자입니다. 금칙어와 중복 닉네임은 사용할 수 없습니다.
+                    - `agreements`: 현재 적용 중인 약관 코드별 Boolean 동의값입니다.
+                    - 필수 약관: `TOS`, `ACCOUNT_PRIVACY`는 모두 true여야 합니다.
+                    - 선택 약관: `PREFERENCE`, `PROFILE_IMAGE`는 생략하거나 true/false로 전달할 수 있습니다. 프로필 이미지를 첨부하면 `PROFILE_IMAGE`는 반드시 true여야 합니다.
+                    - 알 수 없는 약관 코드 또는 null 동의값은 허용하지 않습니다.
+                    - 선호 지역, 선호 테마 및 커플 연결은 이 API에서 설정하지 않습니다.
+
+                    ### 요청 형식
+                    - `application/json`: 이미지를 첨부하지 않는 기존 회원가입 요청 형식입니다. 기존 가입 방식별 JSON 예시를 사용합니다.
+                    - `multipart/form-data`: 이미지와 회원가입 정보를 함께 전달하는 요청 형식입니다.
+                    - `request` (필수): `application/json` 타입의 JSON 파트입니다. JSON 회원가입과 동일한 필드를 전달합니다.
+                    - `file` (선택): 프로필 이미지 파일 파트입니다. 사진을 선택하지 않았다면 파트를 생략합니다.
+
+                    #### Multipart 요청 예시 (JavaScript)
+                    ```javascript
+                    const formData = new FormData();
+                    formData.append('request', new Blob([JSON.stringify(signupRequest)], {
+                      type: 'application/json'
+                    }));
+                    if (profileFile) {
+                      formData.append('file', profileFile);
+                    }
+                    await fetch('/api/v1/auth/signup', {
+                      method: 'POST',
+                      body: formData
+                    });
+                    ```
+                    - `signupRequest`는 가입 방식별 JSON 객체이며, 파일을 첨부할 경우 `agreements.PROFILE_IMAGE`를 true로 전달합니다.
+                    - 브라우저에서 FormData를 전송할 때 Content-Type을 직접 지정하지 않습니다. 브라우저가 multipart boundary를 포함하여 설정합니다.
+
+                    ### 프로필 이미지 등록 정책
+                    - 업로드 파일은 최대 1개이며 허용 확장자는 jpg, jpeg, png, webp입니다.
+                    - 최대 파일 크기 10MB, 전체 Multipart 요청 크기 32MB 설정을 적용합니다.
+                    - 파일명, 파일 크기, 확장자, 선언된 MIME 타입과 실제 파일 형식을 검증합니다.
+                    - 이미지 입력 및 약관 동의는 회원 생성 전에 검증합니다. 사전 검증에 실패한 요청은 회원을 생성하지 않습니다.
+                    - 외부 파일 업로드는 회원 생성 커밋 후 수행합니다. 이미지 메타데이터와 회원 프로필 URL은 기존 파일 등록 처리에 따라 함께 저장합니다.
+                    - 이미지 미첨부 시 기본 이미지를 유지하고 응답의 profileImage는 null입니다. 등록 실패로 응답한 경우에는 실제 등록 여부를 프로필 조회로 확인할 수 있습니다.
+
+                    ### 회원가입 및 자동 로그인 처리
+                    1. 가입 방식별 인증 정보, 닉네임, 약관 동의와 이미지 입력을 검증합니다.
+                    2. 회원, 기본 USER 권한, 약관 동의를 저장하고 회원가입 트랜잭션을 커밋합니다.
+                    3. 기존 정책에 따라 가입 인증 토큰 무효화를 시도합니다. 커밋 후 토큰 정리 장애가 발생해도 가입 결과를 유지합니다.
+                    4. 첨부한 이미지가 있으면 프로필 이미지 등록을 진행합니다.
+                    5. 활성 회원 상태와 실제 저장된 권한을 확인하여 기존 로그인 방식으로 Access Token과 Refresh Token을 발급합니다.
+                    - Access Token은 JWT이며 Refresh Token은 기존 Redis 세션 관리 방식으로 발급합니다.
+                    - `expiresIn`은 Access Token 유효 시간(초)이며 서버 설정에 따라 달라집니다.
+
+                    ### HTTP 201 응답 및 후속 처리 결과
+                    - `success: true`는 회원 생성이 완료되었음을 의미합니다. 이미지 등록과 자동 로그인은 각 응답 필드로 판단합니다.
+
+                    | profileImageStatus | profileImage | 의미 |
+                    | --- | --- | --- |
+                    | NOT_REQUESTED | null | 이미지를 첨부하지 않았습니다. |
+                    | UPLOADED | 등록한 URL | 이미지 등록이 완료되었습니다. |
+                    | FAILED | null | 이미지 등록 성공을 확인하지 못했습니다. |
+
+                    - 확인 가능한 이미지 저장소 또는 데이터 저장 장애가 발생해도 회원가입을 유지하고 자동 로그인을 계속 진행합니다.
+                    - 확인 가능한 자동 로그인 장애가 발생하면 회원 및 이미지 등록 결과를 유지하며 `accessToken`, `refreshToken`, `expiresIn`을 모두 null로 반환합니다.
+                    - 이미지와 자동 로그인에 모두 장애가 발생해도 회원 생성이 완료되었다면 두 실패 결과를 함께 반환합니다.
+                    - 회원 탈퇴에 따른 상태 검증 오류나 예상하지 못한 내부 오류까지 부분 성공으로 처리하지는 않습니다.
+
+                    ### 실패한 기능 재시도
+                    - 201 응답을 받았다면 회원가입 API를 다시 호출하지 않습니다.
+                    - 토큰이 null이면 POST /api/v1/auth/login 또는 새 Google·Kakao 인증을 통해 로그인합니다. 이미 사용한 가입 토큰으로 로그인할 수 없습니다.
+                    - 이미지 등록 실패 시 로그인 후 GET /api/v1/members/me로 실제 등록 상태를 확인하고, 필요한 경우 POST /api/v1/members/me/profile-image로 이미지를 등록합니다.
+                    - 응답이 유실되거나 커밋 결과를 확인하지 못했다면 무조건 가입을 반복하지 말고 기존 계정의 로그인 가능 여부를 먼저 확인합니다.
+
+                    ### 탈퇴 및 재가입
+                    - 탈퇴 이전에 발급된 회원가입 인증 토큰은 사용할 수 없습니다.
+                    - 동일 계정으로 재가입하려면 새로운 인증 절차가 필요합니다.
+                    """,
       requestBody =
           @RequestBody(
               required = true,
-              description = "가입 방식별 인증 정보, 닉네임 및 약관 동의 여부",
-              content =
-                  @Content(
-                      mediaType = MediaType.APPLICATION_JSON_VALUE,
-                      schema = @Schema(implementation = SignupRequest.class),
-                      examples = {
-                        @ExampleObject(
-                            name = "LOCAL 회원가입",
-                            value =
-                                """
+              description = "가입 방식별 인증 정보, 닉네임 및 약관 동의 여부. Multipart 요청은 request(JSON)와 선택적 file 파트를 전달합니다.",
+              content = {
+                @Content(
+                    mediaType = MediaType.APPLICATION_JSON_VALUE,
+                    schema = @Schema(implementation = SignupRequest.class),
+                    examples = {
+                      @ExampleObject(
+                          name = "LOCAL 회원가입",
+                          value =
+                              """
                                                                       {
                                                                         "provider": "LOCAL",
                                                                         "email": "user@example.com",
@@ -471,10 +550,10 @@ public interface AuthApiDocs {
                                                                         }
                                                                       }
                                                                       """),
-                        @ExampleObject(
-                            name = "GOOGLE 회원가입",
-                            value =
-                                """
+                      @ExampleObject(
+                          name = "GOOGLE 회원가입",
+                          value =
+                              """
                                                                       {
                                                                         "provider": "GOOGLE",
                                                                         "signupToken": "example-signup-token",
@@ -487,10 +566,10 @@ public interface AuthApiDocs {
                                                                         }
                                                                       }
                                                                       """),
-                        @ExampleObject(
-                            name = "KAKAO 회원가입",
-                            value =
-                                """
+                      @ExampleObject(
+                          name = "KAKAO 회원가입",
+                          value =
+                              """
                                                                   {
                                                                     "provider": "KAKAO",
                                                                     "signupToken": "example-kakao-signup-token",
@@ -503,11 +582,28 @@ public interface AuthApiDocs {
                                                                     }
                                                                   }
                                                                   """)
-                      })))
+                    }),
+                @Content(
+                    mediaType = MediaType.MULTIPART_FORM_DATA_VALUE,
+                    schema =
+                        @Schema(
+                            type = "object",
+                            requiredProperties = {"request"}),
+                    schemaProperties = {
+                      @SchemaProperty(
+                          name = "request",
+                          schema = @Schema(implementation = SignupRequest.class)),
+                      @SchemaProperty(
+                          name = "file",
+                          schema = @Schema(type = "string", format = "binary"))
+                    },
+                    encoding =
+                        @Encoding(name = "request", contentType = MediaType.APPLICATION_JSON_VALUE))
+              }))
   @ApiResponses({
     @ApiResponse(
         responseCode = "201",
-        description = "회원가입 성공",
+        description = "회원가입 성공 (이미지 등록 및 자동 로그인 결과 포함)",
         content =
             @Content(
                 mediaType = MediaType.APPLICATION_JSON_VALUE,
@@ -523,7 +619,12 @@ public interface AuthApiDocs {
                                                                       "email": "user@example.com",
                                                                       "nickname": "유저",
                                                                       "coupleConnected": false,
-                                                                      "createdAt": "2026-10-11T09:00:00"
+                                                                      "createdAt": "2026-10-11T09:00:00",
+                                                                      "profileImage": null,
+                                                                      "profileImageStatus": "NOT_REQUESTED",
+                                                                      "accessToken": "eyJ...",
+                                                                      "refreshToken": "example-refresh-token",
+                                                                      "expiresIn": 3600
                                                                     }
                                                                   }
                                                                   """),
@@ -538,19 +639,144 @@ public interface AuthApiDocs {
                                                                       "email": null,
                                                                       "nickname": "오늘이",
                                                                       "coupleConnected": false,
-                                                                      "createdAt": "2026-10-11T09:00:00"
+                                                                      "createdAt": "2026-10-11T09:00:00",
+                                                                      "profileImage": null,
+                                                                      "profileImageStatus": "NOT_REQUESTED",
+                                                                      "accessToken": "eyJ...",
+                                                                      "refreshToken": "example-refresh-token",
+                                                                      "expiresIn": 3600
+                                                                    }
+                                                                  }
+                                                                  """),
+                  @ExampleObject(
+                      name = "프로필 이미지 등록 및 자동 로그인 성공",
+                      value =
+                          """
+                                                                  {
+                                                                    "success": true,
+                                                                    "data": {
+                                                                      "memberId": "123e4567-e89b-12d3-a456-426614174000",
+                                                                      "email": "user@example.com",
+                                                                      "nickname": "오늘이",
+                                                                      "coupleConnected": false,
+                                                                      "createdAt": "2026-10-11T09:00:00",
+                                                                      "profileImage": "https://example.com/profile.png",
+                                                                      "profileImageStatus": "UPLOADED",
+                                                                      "accessToken": "eyJ...",
+                                                                      "refreshToken": "example-refresh-token",
+                                                                      "expiresIn": 3600
+                                                                    }
+                                                                  }
+                                                                  """),
+                  @ExampleObject(
+                      name = "프로필 이미지 등록 실패",
+                      value =
+                          """
+                                                                  {
+                                                                    "success": true,
+                                                                    "data": {
+                                                                      "memberId": "123e4567-e89b-12d3-a456-426614174000",
+                                                                      "email": "user@example.com",
+                                                                      "nickname": "오늘이",
+                                                                      "coupleConnected": false,
+                                                                      "createdAt": "2026-10-11T09:00:00",
+                                                                      "profileImage": null,
+                                                                      "profileImageStatus": "FAILED",
+                                                                      "accessToken": "eyJ...",
+                                                                      "refreshToken": "example-refresh-token",
+                                                                      "expiresIn": 3600
+                                                                    }
+                                                                  }
+                                                                  """),
+                  @ExampleObject(
+                      name = "자동 로그인 실패",
+                      value =
+                          """
+                                                                  {
+                                                                    "success": true,
+                                                                    "data": {
+                                                                      "memberId": "123e4567-e89b-12d3-a456-426614174000",
+                                                                      "email": "user@example.com",
+                                                                      "nickname": "오늘이",
+                                                                      "coupleConnected": false,
+                                                                      "createdAt": "2026-10-11T09:00:00",
+                                                                      "profileImage": "https://example.com/profile.png",
+                                                                      "profileImageStatus": "UPLOADED",
+                                                                      "accessToken": null,
+                                                                      "refreshToken": null,
+                                                                      "expiresIn": null
+                                                                    }
+                                                                  }
+                                                                  """),
+                  @ExampleObject(
+                      name = "프로필 이미지 및 자동 로그인 실패",
+                      value =
+                          """
+                                                                  {
+                                                                    "success": true,
+                                                                    "data": {
+                                                                      "memberId": "123e4567-e89b-12d3-a456-426614174000",
+                                                                      "email": "user@example.com",
+                                                                      "nickname": "오늘이",
+                                                                      "coupleConnected": false,
+                                                                      "createdAt": "2026-10-11T09:00:00",
+                                                                      "profileImage": null,
+                                                                      "profileImageStatus": "FAILED",
+                                                                      "accessToken": null,
+                                                                      "refreshToken": null,
+                                                                      "expiresIn": null
                                                                     }
                                                                   }
                                                                   """)
                 })),
     @ApiResponse(
         responseCode = "400",
-        description = "필수 입력, 형식, 약관 동의, 이메일 인증 또는 소셜 가입 토큰 오류",
+        description = "필수 입력, 형식, 약관 동의, 이미지, 이메일 인증 또는 소셜 가입 토큰 오류",
         content =
             @Content(
                 mediaType = MediaType.APPLICATION_JSON_VALUE,
                 schema = @Schema(implementation = ErrorResponse.class),
                 examples = {
+                  @ExampleObject(
+                      name = "필수 request 파트 누락 또는 JSON 형식 오류",
+                      value =
+                          "{\"success\":false,\"code\":\"INVALID_REQUEST\",\"message\":\"요청값이 올바르지 않습니다.\"}"),
+                  @ExampleObject(
+                      name = "프로필 이미지 약관 미동의",
+                      value =
+                          "{\"success\":false,\"code\":\"PROFILE_IMAGE_CONSENT_REQUIRED\",\"message\":\"프로필 이미지 등록을 위한 약관 동의가 필요합니다.\"}"),
+                  @ExampleObject(
+                      name = "파일 목록 오류",
+                      value =
+                          "{\"success\":false,\"code\":\"FILE_INVALID_FILES\",\"message\":\"업로드할 파일과 사용처를 지정해 주세요.\"}"),
+                  @ExampleObject(
+                      name = "파일명 오류",
+                      value =
+                          "{\"success\":false,\"code\":\"FILE_INVALID_NAME\",\"message\":\"유효한 원본 파일명이 필요합니다.\"}"),
+                  @ExampleObject(
+                      name = "빈 파일 또는 파일 크기 오류",
+                      value =
+                          "{\"success\":false,\"code\":\"FILE_INVALID_SIZE\",\"message\":\"파일 크기가 허용 범위를 벗어났습니다.\"}"),
+                  @ExampleObject(
+                      name = "허용하지 않는 확장자",
+                      value =
+                          "{\"success\":false,\"code\":\"FILE_UNSUPPORTED_EXTENSION\",\"message\":\"허용 확장자는 jpg/jpeg/png/webp/pdf입니다.\"}"),
+                  @ExampleObject(
+                      name = "이미지가 아닌 파일",
+                      value =
+                          "{\"success\":false,\"code\":\"FILE_PROFILE_IMAGE_REQUIRED\",\"message\":\"프로필에는 이미지만 업로드할 수 있습니다.\"}"),
+                  @ExampleObject(
+                      name = "프로필 이미지 개수 초과",
+                      value =
+                          "{\"success\":false,\"code\":\"FILE_PROFILE_LIMIT_EXCEEDED\",\"message\":\"프로필 이미지는 하나만 업로드할 수 있습니다.\"}"),
+                  @ExampleObject(
+                      name = "MIME 불일치",
+                      value =
+                          "{\"success\":false,\"code\":\"FILE_MIME_MISMATCH\",\"message\":\"확장자와 MIME이 일치하지 않습니다.\"}"),
+                  @ExampleObject(
+                      name = "실제 파일 형식 불일치",
+                      value =
+                          "{\"success\":false,\"code\":\"FILE_CONTENT_MISMATCH\",\"message\":\"파일의 실제 형식이 확장자 및 MIME과 일치하지 않습니다.\"}"),
                   @ExampleObject(
                       name = "이메일 누락",
                       value =
@@ -649,6 +875,17 @@ public interface AuthApiDocs {
                           "{\"success\":false,\"code\":\"KAKAO_SIGNUP_TOKEN_INVALID\",\"message\":\"Kakao 회원가입 인증 정보가 만료되었거나 유효하지 않습니다.\"}")
                 })),
     @ApiResponse(
+        responseCode = "404",
+        description = "가입 후 회원이 비활성화되었거나 존재하지 않아 후속 처리를 수행할 수 없음",
+        content =
+            @Content(
+                mediaType = MediaType.APPLICATION_JSON_VALUE,
+                schema = @Schema(implementation = ErrorResponse.class),
+                examples =
+                    @ExampleObject(
+                        value =
+                            "{\"success\":false,\"code\":\"MEMBER_NOT_FOUND\",\"message\":\"회원을 찾을 수 없습니다.\"}"))),
+    @ApiResponse(
         responseCode = "409",
         description = "이메일, 닉네임 또는 소셜 계정 중복",
         content =
@@ -678,7 +915,24 @@ public interface AuthApiDocs {
                                                                     "message": "이미 가입된 Kakao 계정입니다."
                                                                   }
                                                                   """)
-                }))
+                })),
+    @ApiResponse(
+        responseCode = "413",
+        description = "Multipart 파일 또는 요청 크기 제한 초과 (Spring MVC 기본 오류 응답)"),
+    @ApiResponse(
+        responseCode = "415",
+        description = "지원하지 않는 요청 또는 request 파트의 Content-Type (Spring MVC 기본 오류 응답)"),
+    @ApiResponse(
+        responseCode = "500",
+        description = "회원 생성 전 파일 읽기 실패 또는 예상하지 못한 서버 오류",
+        content =
+            @Content(
+                mediaType = MediaType.APPLICATION_JSON_VALUE,
+                schema = @Schema(implementation = ErrorResponse.class),
+                examples =
+                    @ExampleObject(
+                        value =
+                            "{\"success\":false,\"code\":\"FILE_READ_FAILED\",\"message\":\"업로드 파일을 읽을 수 없습니다.\"}")))
   })
   ResponseEntity<CommonResponse<SignupResponse>> signup(SignupRequest request);
 

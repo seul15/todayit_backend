@@ -1,8 +1,11 @@
 package com.todayit.member.service;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.Mockito.doThrow;
+import static org.mockito.Mockito.inOrder;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
@@ -11,17 +14,22 @@ import com.todayit.common.auth.jwt.JwtTokenProvider;
 import com.todayit.common.auth.token.RefreshTokenResult;
 import com.todayit.common.auth.token.RefreshTokenService;
 import com.todayit.common.exception.BusinessException;
+import com.todayit.member.entity.Member;
 import com.todayit.member.exception.MemberErrorCode;
 import com.todayit.member.service.command.LoginCommand;
 import com.todayit.member.service.model.LoginResult;
 import com.todayit.member.service.model.MemberLoginResult;
+import io.jsonwebtoken.JwtException;
 import java.util.List;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.InOrder;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 @ExtendWith(MockitoExtension.class)
 class LoginFacadeTest {
@@ -126,5 +134,113 @@ class LoginFacadeTest {
     assertEquals(MemberErrorCode.MEMBER_NOT_FOUND, exception.getErrorCode());
 
     verifyNoInteractions(refreshTokenService, jwtTokenProvider);
+  }
+
+  @Test
+  @DisplayName("JWT 생성에 실패하면 새로 발급한 Redis 세션만 삭제한다")
+  void cleansUpSessionWhenAccessTokenCreationFails() {
+    // given
+    MemberLoginResult member = new MemberLoginResult("member-1", "테스트", false, List.of("USER"));
+    RefreshTokenResult refreshToken = new RefreshTokenResult("refresh-token", "session-1");
+    JwtException failure = new JwtException("JWT 생성 실패");
+
+    when(refreshTokenService.create(member.memberId())).thenReturn(refreshToken);
+    when(jwtTokenProvider.createAccessToken(
+            member.memberId(), member.roles(), refreshToken.sessionId()))
+        .thenThrow(failure);
+
+    // when
+    JwtException exception =
+        assertThrows(JwtException.class, () -> loginFacade.issueTokens(member));
+
+    // then
+    assertSame(failure, exception);
+    verify(refreshTokenService).delete(refreshToken.token(), member.memberId());
+    verify(refreshTokenService, never()).deleteAll(member.memberId());
+  }
+
+  @Test
+  @DisplayName("토큰 발급 트랜잭션이 롤백되면 새로 발급한 세션만 삭제한다")
+  void cleansUpSessionWhenTokenTransactionRollsBack() {
+    // given
+    MemberLoginResult member = new MemberLoginResult("member-1", "테스트", false, List.of("USER"));
+    RefreshTokenResult refreshToken = new RefreshTokenResult("refresh-token", "session-1");
+
+    when(refreshTokenService.create(member.memberId())).thenReturn(refreshToken);
+    when(jwtTokenProvider.createAccessToken(
+            member.memberId(), member.roles(), refreshToken.sessionId()))
+        .thenReturn("access-token");
+
+    TransactionSynchronizationManager.initSynchronization();
+
+    try {
+      // when
+      loginFacade.issueTokens(member);
+      for (TransactionSynchronization synchronization :
+          TransactionSynchronizationManager.getSynchronizations()) {
+        synchronization.afterCompletion(TransactionSynchronization.STATUS_ROLLED_BACK);
+      }
+
+      // then
+      verify(refreshTokenService).delete(refreshToken.token(), member.memberId());
+      verify(refreshTokenService, never()).deleteAll(member.memberId());
+    } finally {
+      TransactionSynchronizationManager.clearSynchronization();
+    }
+  }
+
+  @Test
+  @DisplayName("토큰 발급 트랜잭션이 커밋되면 로그인 세션을 유지한다")
+  void preservesSessionWhenTokenTransactionCommits() {
+    // given
+    MemberLoginResult member = new MemberLoginResult("member-1", "테스트", false, List.of("USER"));
+    RefreshTokenResult refreshToken = new RefreshTokenResult("refresh-token", "session-1");
+
+    when(refreshTokenService.create(member.memberId())).thenReturn(refreshToken);
+    when(jwtTokenProvider.createAccessToken(
+            member.memberId(), member.roles(), refreshToken.sessionId()))
+        .thenReturn("access-token");
+
+    TransactionSynchronizationManager.initSynchronization();
+
+    try {
+      // when
+      loginFacade.issueTokens(member);
+      for (TransactionSynchronization synchronization :
+          TransactionSynchronizationManager.getSynchronizations()) {
+        synchronization.afterCompletion(TransactionSynchronization.STATUS_COMMITTED);
+      }
+
+      // then
+      verify(refreshTokenService, never()).delete(refreshToken.token(), member.memberId());
+    } finally {
+      TransactionSynchronizationManager.clearSynchronization();
+    }
+  }
+
+  @Test
+  @DisplayName("가입한 회원의 활성 상태를 잠근 다음 권한을 조회하고 토큰을 발급한다")
+  void issuesTokensForMemberAfterActiveCheck() {
+    // given
+    Member member = Member.createLocal("test@example.com", "encoded-password", "테스트");
+    MemberLoginResult loginMember =
+        new MemberLoginResult(member.getId(), member.getNickname(), false, List.of("USER"));
+    RefreshTokenResult refreshToken = new RefreshTokenResult("refresh-token", "session-1");
+
+    when(memberLoginService.createLoginResult(member)).thenReturn(loginMember);
+    when(refreshTokenService.create(member.getId())).thenReturn(refreshToken);
+    when(jwtTokenProvider.createAccessToken(
+            member.getId(), loginMember.roles(), refreshToken.sessionId()))
+        .thenReturn("access-token");
+
+    // when
+    LoginResult result = loginFacade.issueTokensForMember(member);
+
+    // then
+    assertEquals("access-token", result.accessToken());
+    InOrder order = inOrder(memberLoginService, refreshTokenService);
+    order.verify(memberLoginService).validateActiveMemberForTokenIssuance(member.getId());
+    order.verify(memberLoginService).createLoginResult(member);
+    order.verify(refreshTokenService).create(member.getId());
   }
 }

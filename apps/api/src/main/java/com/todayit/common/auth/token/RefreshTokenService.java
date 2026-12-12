@@ -8,6 +8,10 @@ import java.util.Base64;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.dao.DataAccessException;
+import org.springframework.dao.DataAccessResourceFailureException;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.data.redis.core.script.RedisScript;
 import org.springframework.stereotype.Service;
@@ -23,6 +27,7 @@ import org.springframework.stereotype.Service;
  */
 @Service
 public class RefreshTokenService {
+  private static final Logger LOG = LoggerFactory.getLogger(RefreshTokenService.class);
 
   // Refresh Token 생성에 사용하는 난수의 바이트 길이
   private static final int TOKEN_BYTE_LENGTH = 32;
@@ -197,13 +202,15 @@ public class RefreshTokenService {
   }
 
   /**
-   * 회원의 로그인 세션과 최초 Refresh Token을 생성합니다.
+   * 회원의 로그인 세션과 최초 Refresh Token을 생성한다.
    *
-   * <p>Refresh Token과 세션 ID를 각각 생성하고 Redis에 저장합니다. 세션 ID는 이후 Refresh Token이 회전하더라도 변경되지 않습니다.
+   * <p>Refresh Token과 세션 ID를 각각 생성하여 Redis에 저장한다. 토큰이 회전해도 세션 ID는 유지한다.
+   * 생성 결과가 불명확하면 해당 요청의 세션만 보상 삭제하며, 기존 키 충돌로 생성이 거부되면 삭제하지 않는다.
    *
    * @param memberId 로그인한 회원 식별자
    * @return 생성된 Refresh Token과 로그인 세션 ID
-   * @throws IllegalStateException 세션 정보 생성에 실패한 경우
+   * @throws DataAccessResourceFailureException Redis 세션 생성이 거부되거나 생성 성공을 확인할 수 없는 경우
+   * @throws DataAccessException Redis 세션 생성 중 데이터 접근 오류가 발생한 경우
    */
   public RefreshTokenResult create(String memberId) {
 
@@ -217,20 +224,36 @@ public class RefreshTokenService {
     String sessionId = UUID.randomUUID().toString();
 
     // 세션 정보와 토큰 정보를 원자적으로 저장
-    Long created =
-        redisTemplate.execute(
-            CREATE_SCRIPT,
-            List.of(
-                SESSION_KEY_PREFIX + sessionId,
-                TOKEN_KEY_PREFIX + tokenHash,
-                CURRENT_TOKEN_KEY_PREFIX + sessionId,
-                MEMBER_KEY_PREFIX + memberId),
-            memberId,
-            sessionId,
-            tokenHash);
+    Long created;
+
+    try {
+      created =
+          redisTemplate.execute(
+              CREATE_SCRIPT,
+              List.of(
+                  SESSION_KEY_PREFIX + sessionId,
+                  TOKEN_KEY_PREFIX + tokenHash,
+                  CURRENT_TOKEN_KEY_PREFIX + sessionId,
+                  MEMBER_KEY_PREFIX + memberId),
+              memberId,
+              sessionId,
+              tokenHash);
+    } catch (DataAccessException exception) {
+      // Redis가 저장한 뒤 응답을 잃었을 수 있으므로 이번 요청의 세션만 정리를 시도한다.
+      cleanupUnconfirmedSession(tokenHash, sessionId, memberId, exception);
+      throw exception;
+    }
 
     if (!Long.valueOf(1L).equals(created)) {
-      throw new IllegalStateException("로그인 세션 생성에 실패했습니다.");
+      DataAccessResourceFailureException exception =
+          new DataAccessResourceFailureException("로그인 세션 생성에 실패했습니다.");
+
+      // 0은 기존 키와 충돌하여 저장하지 않았다는 결과이므로 삭제하지 않는다.
+      if (!Long.valueOf(0L).equals(created)) {
+        cleanupUnconfirmedSession(tokenHash, sessionId, memberId, exception);
+      }
+
+      throw exception;
     }
 
     // Refresh Token 원문은 서버에 저장하지 않고 클라이언트에 반환
@@ -324,7 +347,41 @@ public class RefreshTokenService {
       return;
     }
 
-    // 회원과 토큰의 소유 관계 확인 후 현재 세션 삭제
+    deleteSession(tokenHash, sessionId, memberId);
+  }
+
+  /**
+   * 생성 결과가 불명확한 로그인 세션에 대해 보상 삭제를 시도한다.
+   *
+   * <p>Redis 응답을 받지 못했더라도 요청이 실행되었을 수 있다. 정리 실패가 원래 예외를 덮어쓰지 않도록 한다.
+   *
+   * @param tokenHash 이번 요청에서 생성한 Refresh Token 해시
+   * @param sessionId 이번 요청에서 생성한 세션 식별자
+   * @param memberId 세션 소유 회원 식별자
+   * @param failure 원래 세션 생성 실패 예외
+   */
+  private void cleanupUnconfirmedSession(
+      String tokenHash, String sessionId, String memberId, RuntimeException failure) {
+    try {
+      deleteSession(tokenHash, sessionId, memberId);
+    } catch (RuntimeException exception) {
+      if (exception != failure) {
+        failure.addSuppressed(exception);
+      }
+      LOG.error("생성 미확인 로그인 세션 정리에 실패했습니다. memberId={}", memberId, exception);
+    }
+  }
+
+  /**
+   * 회원, 세션 및 현재 토큰의 소유 관계가 일치하는 Redis 로그인 세션만 삭제한다.
+   *
+   * @param tokenHash Refresh Token 해시
+   * @param sessionId 로그인 세션 식별자
+   * @param memberId 세션 소유 회원 식별자
+   * @throws DataAccessException Redis 세션 삭제에 실패한 경우
+   */
+  private void deleteSession(String tokenHash, String sessionId, String memberId) {
+    // 회원, 토큰, 세션의 소유 관계를 검증한 후 현재 세션만 삭제한다.
     redisTemplate.execute(
         DELETE_SCRIPT,
         List.of(

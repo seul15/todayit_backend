@@ -1,10 +1,13 @@
 package com.todayit.member.controller;
 
+import static org.hamcrest.Matchers.nullValue;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.multipart;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
@@ -38,6 +41,8 @@ import com.todayit.member.service.model.GoogleLoginResult;
 import com.todayit.member.service.model.KakaoLoginResult;
 import com.todayit.member.service.model.LoginResult;
 import com.todayit.member.service.model.MemberLoginResult;
+import com.todayit.member.service.model.SignupResult;
+import com.todayit.member.service.model.SignupResult.ProfileImageStatus;
 import com.todayit.member.service.model.TokenRefreshResult;
 import java.util.List;
 import java.util.Map;
@@ -48,6 +53,7 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.http.MediaType;
+import org.springframework.mock.web.MockMultipartFile;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultActions;
@@ -324,7 +330,9 @@ class AuthControllerTest {
 
     Member member = Member.createLocal("test@test.com", "encoded-password", "테스트");
 
-    when(signupFacade.signup(any())).thenReturn(member);
+    when(signupFacade.signup(any(), eq(List.of())))
+        .thenReturn(
+            new SignupResult(member, null, ProfileImageStatus.NOT_REQUESTED, signupLogin(member)));
 
     // When
     ResultActions response =
@@ -341,9 +349,120 @@ class AuthControllerTest {
         .andExpect(jsonPath("$.data.email").value("test@test.com"))
         .andExpect(jsonPath("$.data.nickname").value("테스트"))
         .andExpect(jsonPath("$.data.coupleConnected").value(false))
-        .andExpect(jsonPath("$.data.createdAt").exists());
+        .andExpect(jsonPath("$.data.createdAt").exists())
+        .andExpect(jsonPath("$.data.profileImage").value(nullValue()))
+        .andExpect(jsonPath("$.data.profileImageStatus").value("NOT_REQUESTED"))
+        .andExpect(jsonPath("$.data.accessToken").value("access-token"))
+        .andExpect(jsonPath("$.data.refreshToken").value("refresh-token"))
+        .andExpect(jsonPath("$.data.expiresIn").value(3600));
 
-    verify(signupFacade).signup(any());
+    verify(signupFacade).signup(any(), eq(List.of()));
+  }
+
+  @Test
+  @DisplayName("Multipart 회원가입에서 JSON 가입 정보와 이미지 파일을 전달한다")
+  void acceptsMultipartSignupWithImage() throws Exception {
+    // given
+    SignupRequest request =
+        new SignupRequest(
+            "test@test.com",
+            "verification-token",
+            "Password123!",
+            "테스트",
+            Map.of("TOS", true, "ACCOUNT_PRIVACY", true, "PROFILE_IMAGE", true));
+    Member member = Member.createLocal("test@test.com", "encoded-password", "테스트");
+    MockMultipartFile requestPart =
+        new MockMultipartFile(
+            "request",
+            "",
+            MediaType.APPLICATION_JSON_VALUE,
+            objectMapper.writeValueAsBytes(request));
+    MockMultipartFile file =
+        new MockMultipartFile("file", "profile.png", "image/png", new byte[] {1});
+    String imageUrl = "https://example.com/profile.png";
+
+    when(signupFacade.signup(any(), eq(List.of(file))))
+        .thenReturn(
+            new SignupResult(member, imageUrl, ProfileImageStatus.UPLOADED, signupLogin(member)));
+
+    // when
+    ResultActions response =
+        mockMvc.perform(multipart("/api/v1/auth/signup").file(requestPart).file(file));
+
+    // then
+    response
+        .andExpect(status().isCreated())
+        .andExpect(jsonPath("$.data.profileImage").value(imageUrl))
+        .andExpect(jsonPath("$.data.profileImageStatus").value("UPLOADED"))
+        .andExpect(jsonPath("$.data.accessToken").value("access-token"))
+        .andExpect(jsonPath("$.data.refreshToken").value("refresh-token"));
+
+    verify(signupFacade).signup(eq(request.toCommand()), eq(List.of(file)));
+  }
+
+  @Test
+  @DisplayName("이미지와 자동 로그인에 실패해도 생성된 회원 정보와 201 응답을 반환한다")
+  void returnsCreatedMemberAfterBothFollowUpFailures() throws Exception {
+    // given
+    SignupRequest request =
+        new SignupRequest(
+            "test@test.com",
+            "verification-token",
+            "Password123!",
+            "테스트",
+            Map.of("TOS", true, "ACCOUNT_PRIVACY", true, "PROFILE_IMAGE", true));
+    Member member = Member.createLocal("test@test.com", "encoded-password", "테스트");
+    MockMultipartFile requestPart =
+        new MockMultipartFile(
+            "request",
+            "",
+            MediaType.APPLICATION_JSON_VALUE,
+            objectMapper.writeValueAsBytes(request));
+    MockMultipartFile file =
+        new MockMultipartFile("file", "profile.png", "image/png", new byte[] {1});
+
+    when(signupFacade.signup(any(), eq(List.of(file))))
+        .thenReturn(new SignupResult(member, null, ProfileImageStatus.FAILED, null));
+
+    // when
+    ResultActions response =
+        mockMvc.perform(multipart("/api/v1/auth/signup").file(requestPart).file(file));
+
+    // then
+    response
+        .andExpect(status().isCreated())
+        .andExpect(jsonPath("$.success").value(true))
+        .andExpect(jsonPath("$.data.memberId").value(member.getId()))
+        .andExpect(jsonPath("$.data.profileImage").value(nullValue()))
+        .andExpect(jsonPath("$.data.profileImageStatus").value("FAILED"))
+        .andExpect(jsonPath("$.data.accessToken").value(nullValue()))
+        .andExpect(jsonPath("$.data.refreshToken").value(nullValue()))
+        .andExpect(jsonPath("$.data.expiresIn").value(nullValue()));
+  }
+
+  @Test
+  @DisplayName("Multipart 회원가입에 필수 request 파트가 없으면 거부한다")
+  void rejectsMultipartSignupWithoutRequestPart() throws Exception {
+    // given
+    MockMultipartFile file =
+        new MockMultipartFile("file", "profile.png", "image/png", new byte[] {1});
+
+    // when
+    ResultActions response = mockMvc.perform(multipart("/api/v1/auth/signup").file(file));
+
+    // then
+    response
+        .andExpect(status().isBadRequest())
+        .andExpect(jsonPath("$.code").value("INVALID_REQUEST"));
+    verify(signupFacade, never()).signup(any(), any());
+  }
+
+  private LoginResult signupLogin(Member member) {
+    return new LoginResult(
+        new MemberLoginResult(member.getId(), member.getNickname(), false, List.of("USER")),
+        "access-token",
+        "refresh-token",
+        3600L);
   }
 
   @Test
@@ -376,7 +495,7 @@ class AuthControllerTest {
         .andExpect(jsonPath("$.code").value("INVALID_REQUEST"))
         .andExpect(jsonPath("$.message").value("이메일 인증 토큰은 필수입니다."));
 
-    verify(signupFacade, never()).signup(any());
+    verify(signupFacade, never()).signup(any(), any());
   }
 
   @Test
@@ -529,7 +648,7 @@ class AuthControllerTest {
         .andExpect(jsonPath("$.code").value("INVALID_REQUEST"))
         .andExpect(jsonPath("$.message").value("비밀번호는 UTF-8 기준 72바이트 이하로 입력해 주세요."));
 
-    verify(signupFacade, never()).signup(any());
+    verify(signupFacade, never()).signup(any(), any());
   }
 
   @Test
@@ -601,7 +720,7 @@ class AuthControllerTest {
         .andExpect(jsonPath("$.code").value("INVALID_REQUEST"))
         .andExpect(jsonPath("$.message").value("이메일은 100자 이하로 입력해 주세요."));
 
-    verify(signupFacade, never()).signup(any());
+    verify(signupFacade, never()).signup(any(), any());
   }
 
   @Test
@@ -748,7 +867,9 @@ class AuthControllerTest {
 
     Member member = Member.createGoogle("google-user-123", "구글회원");
 
-    when(signupFacade.signup(any())).thenReturn(member);
+    when(signupFacade.signup(any(), eq(List.of())))
+        .thenReturn(
+            new SignupResult(member, null, ProfileImageStatus.NOT_REQUESTED, signupLogin(member)));
 
     // When
     ResultActions response =
@@ -771,7 +892,8 @@ class AuthControllerTest {
             org.mockito.ArgumentMatchers.argThat(
                 command ->
                     command.provider() == MemberProvider.GOOGLE
-                        && "google-signup-token".equals(command.signupToken())));
+                        && "google-signup-token".equals(command.signupToken())),
+            eq(List.of()));
   }
 
   @Test

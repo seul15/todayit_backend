@@ -20,6 +20,7 @@ import com.todayit.region.exception.RegionException;
 import com.todayit.region.repository.RegionRepository;
 import java.time.LocalDateTime;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import org.hibernate.exception.ConstraintViolationException;
@@ -274,15 +275,40 @@ public class MemberProfileService {
   }
 
   /**
-   * 프로필 이미지 등록을 위한 약관 동의 여부를 확인합니다.
+   * 현재 적용 중인 프로필 이미지 약관에 대한 회원의 저장된 동의 여부를 확인한다.
    *
    * @param memberId 회원 식별자
    * @throws BusinessException 약관에 동의하지 않은 경우
    */
   @Transactional(readOnly = true)
   public void validateProfileImageConsent(String memberId) {
-    if (!memberAgreementRepository.existsAgreedActiveAgreement(
-        memberId, PROFILE_IMAGE_AGREEMENT_CODE)) {
+    requireProfileImageConsent(
+        memberAgreementRepository.existsAgreedActiveAgreement(
+            memberId, PROFILE_IMAGE_AGREEMENT_CODE));
+  }
+
+  /**
+   * 회원가입 요청에 프로필 이미지 수집 동의가 포함되어 있는지 확인한다.
+   *
+   * <p>회원 생성 전에는 저장된 약관 동의가 없으므로 요청값을 검증한다. 현재 적용 중인 약관과의 일치 여부는
+   * 회원가입 서비스에서 검증하고 실제 이미지 등록 시 저장된 동의 여부를 다시 확인한다.
+   *
+   * @param agreements 약관 코드별 동의 여부
+   * @throws BusinessException 프로필 이미지 약관에 동의하지 않은 경우
+   */
+  public void validateSignupProfileImageConsent(Map<String, Boolean> agreements) {
+    requireProfileImageConsent(
+        agreements != null && Boolean.TRUE.equals(agreements.get(PROFILE_IMAGE_AGREEMENT_CODE)));
+  }
+
+  /**
+   * 프로필 이미지 등록에 필요한 명시적인 동의를 확인한다.
+   *
+   * @param agreed 프로필 이미지 약관 동의 여부
+   * @throws BusinessException 약관에 동의하지 않은 경우
+   */
+  private void requireProfileImageConsent(boolean agreed) {
+    if (!agreed) {
       throw new BusinessException(MemberErrorCode.PROFILE_IMAGE_CONSENT_REQUIRED);
     }
   }

@@ -22,7 +22,6 @@ import com.todayit.member.dto.response.LoginResponse;
 import com.todayit.member.dto.response.SignupResponse;
 import com.todayit.member.dto.response.TokenRefreshResponse;
 import com.todayit.member.entity.EmailVerificationPurpose;
-import com.todayit.member.entity.Member;
 import com.todayit.member.exception.EmailVerificationCodeExpiredException;
 import com.todayit.member.exception.InvalidEmailVerificationCodeException;
 import com.todayit.member.exception.InvalidEmailVerificationTokenException;
@@ -41,8 +40,11 @@ import com.todayit.member.service.model.EmailVerificationConfirmResult;
 import com.todayit.member.service.model.GoogleLoginResult;
 import com.todayit.member.service.model.KakaoLoginResult;
 import com.todayit.member.service.model.LoginResult;
+import com.todayit.member.service.model.SignupResult;
 import com.todayit.member.service.model.TokenRefreshResult;
 import com.todayit.member.util.EmailNormalizer;
+import io.swagger.v3.oas.annotations.Hidden;
+import java.util.List;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
@@ -53,7 +55,9 @@ import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
+import org.springframework.web.bind.annotation.RequestPart;
 import org.springframework.web.bind.annotation.RestController;
+import org.springframework.web.multipart.MultipartFile;
 
 /** 인증과 회원가입 관련 API를 처리합니다. */
 @RestController
@@ -228,23 +232,56 @@ public class AuthController implements AuthApiDocs {
   }
 
   /**
-   * LOCAL, GOOGLE 또는 KAKAO 회원가입을 처리합니다.
+   * 이미지 없는 JSON 회원가입을 처리한다.
    *
    * @param request 회원가입 요청
-   * @return 생성된 회원 정보
+   * @return HTTP 201과 생성된 회원 정보 및 로그인 토큰 발급 결과
+   * @throws InvalidRequestException 회원가입 입력값이 유효하지 않은 경우
+   * @throws BusinessException 가입 인증, 약관, 중복 또는 회원 상태 검증에 실패한 경우
    */
   @Override
   @PostMapping(value = "/signup", consumes = MediaType.APPLICATION_JSON_VALUE)
   public ResponseEntity<CommonResponse<SignupResponse>> signup(@RequestBody SignupRequest request) {
-    // 회원가입 필수 입력값 확인
+    return signup(request, List.of());
+  }
+
+  /**
+   * 프로필 이미지가 포함된 회원가입을 처리한다.
+   *
+   * <p>request 파트는 application/json이며 파일 파트는 선택 사항이다. 두 요청 형식은 AuthApiDocs의 동일한
+   * 회원가입 명세로 제공한다.
+   *
+   * @param request 회원가입 요청
+   * @param files 선택한 프로필 이미지 파일 목록. 최대 1개이며 미첨부 시 null
+   * @return HTTP 201과 생성된 회원 정보, 이미지 등록 및 로그인 토큰 발급 결과
+   * @throws InvalidRequestException 회원가입 입력값이 유효하지 않은 경우
+   * @throws BusinessException 가입 인증, 중복, 약관, 파일 또는 회원 상태 검증에 실패한 경우
+   */
+  @Hidden
+  @PostMapping(value = "/signup", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
+  public ResponseEntity<CommonResponse<SignupResponse>> signupMultipart(
+      @RequestPart("request") SignupRequest request,
+      @RequestPart(value = "file", required = false) List<MultipartFile> files) {
+    return signup(request, files);
+  }
+
+  /**
+   * JSON과 Multipart 회원가입의 공통 요청 검증 및 응답 변환을 수행한다.
+   *
+   * @param request 회원가입 요청
+   * @param files 선택한 프로필 이미지 파일 목록
+   * @return HTTP 201과 공통 회원가입 응답
+   * @throws InvalidRequestException 회원가입 입력값이 유효하지 않은 경우
+   * @throws BusinessException 회원가입 또는 후속 회원 상태 검증에 실패한 경우
+   */
+  private ResponseEntity<CommonResponse<SignupResponse>> signup(
+      SignupRequest request, List<MultipartFile> files) {
     request.validate();
 
-    // LOCAL, GOOGLE 또는 KAKAO 회원가입 방식에 따라 처리
-    Member member = signupFacade.signup(request.toCommand());
+    SignupResult result = signupFacade.signup(request.toCommand(), files);
 
-    // 회원가입 성공 응답 반환
     return ResponseEntity.status(HttpStatus.CREATED)
-        .body(CommonResponse.success(SignupResponse.from(member)));
+        .body(CommonResponse.success(SignupResponse.from(result)));
   }
 
   /**

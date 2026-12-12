@@ -31,6 +31,7 @@ import com.todayit.region.exception.RegionException;
 import com.todayit.region.repository.RegionRepository;
 import java.time.LocalDateTime;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import org.hibernate.exception.ConstraintViolationException;
 import org.junit.jupiter.api.BeforeEach;
@@ -167,6 +168,35 @@ class MemberProfileServiceTest {
             exception ->
                 assertThat(exception.getErrorCode())
                     .isEqualTo(MemberErrorCode.PROFILE_IMAGE_CONSENT_REQUIRED));
+  }
+
+  @Test
+  @DisplayName("회원가입 요청에 프로필 이미지 약관 동의가 있으면 검증을 통과한다")
+  void acceptsSignupProfileImageConsent() {
+    // given
+    Map<String, Boolean> agreements = Map.of("PROFILE_IMAGE", true);
+
+    // when & Then
+    assertThatCode(() -> service.validateSignupProfileImageConsent(agreements))
+        .doesNotThrowAnyException();
+  }
+
+  @Test
+  @DisplayName("회원가입 요청에서 프로필 이미지 약관을 거부하거나 생략하면 등록할 수 없다")
+  void rejectsMissingSignupProfileImageConsent() {
+    // given
+    List<Map<String, Boolean>> agreements =
+        List.of(Map.of("PROFILE_IMAGE", false), Map.of("TOS", true));
+
+    // when & Then
+    for (Map<String, Boolean> agreement : agreements) {
+      assertThatThrownBy(() -> service.validateSignupProfileImageConsent(agreement))
+          .isInstanceOfSatisfying(
+              BusinessException.class,
+              exception ->
+                  assertThat(exception.getErrorCode())
+                      .isEqualTo(MemberErrorCode.PROFILE_IMAGE_CONSENT_REQUIRED));
+    }
   }
 
   @Test

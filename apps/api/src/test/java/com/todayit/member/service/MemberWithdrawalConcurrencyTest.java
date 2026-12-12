@@ -14,6 +14,8 @@ import com.todayit.common.auth.jwt.JwtTokenProvider;
 import com.todayit.common.auth.token.RefreshTokenService;
 import com.todayit.common.exception.BusinessException;
 import com.todayit.common.exception.InvalidRequestException;
+import com.todayit.common.file.client.FileStorage;
+import com.todayit.common.file.exception.FileStorageException;
 import com.todayit.course.exception.CourseErrorCode;
 import com.todayit.course.exception.CourseException;
 import com.todayit.course.service.CourseCommandService;
@@ -34,8 +36,11 @@ import com.todayit.member.service.command.MemberWithdrawalCommand;
 import com.todayit.member.service.command.SignupCommand;
 import com.todayit.member.service.model.LoginResult;
 import com.todayit.member.service.model.MemberLoginResult;
+import com.todayit.member.service.model.SignupResult;
+import com.todayit.member.service.model.SignupResult.ProfileImageStatus;
 import com.todayit.member.service.model.TokenRefreshResult;
 import java.time.Duration;
+import java.util.Base64;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -50,11 +55,15 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.testcontainers.service.connection.ServiceConnection;
+import org.springframework.dao.DataAccessResourceFailureException;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.mock.web.MockMultipartFile;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.DynamicPropertyRegistry;
@@ -120,6 +129,7 @@ class MemberWithdrawalConcurrencyTest {
 
   @MockitoSpyBean private EmailVerificationService emailVerificationService;
   @MockitoBean private ResendEmailClient resendEmailClient;
+  @MockitoBean private FileStorage fileStorage;
   @MockitoSpyBean private RefreshTokenService refreshTokenService;
   @MockitoSpyBean private MemberLoginService memberLoginService;
   @Autowired private CourseCommandService courseCommandService;
@@ -784,6 +794,8 @@ class MemberWithdrawalConcurrencyTest {
     }
     jdbc.update("DELETE FROM course WHERE member_id = ?", ownerId);
     jdbc.update("DELETE FROM place_scrap WHERE member_id = ?", ownerId);
+    jdbc.update(
+        "DELETE FROM file WHERE related_type = 'MEMBER_PROFILE' AND related_id = ?", ownerId);
     jdbc.update("DELETE FROM member_roles WHERE member_id = ?", ownerId);
     jdbc.update("DELETE FROM member_agreement WHERE member_id = ?", ownerId);
     jdbc.update("DELETE FROM member WHERE member_id = ?", ownerId);
@@ -820,8 +832,13 @@ class MemberWithdrawalConcurrencyTest {
             freshToken,
             "재가입회원",
             Map.of("TOS", true, "ACCOUNT_PRIVACY", true));
-    Member newMember = signupFacade.signup(command);
+    SignupResult signup = signupFacade.signup(command, List.of());
+    Member newMember = signup.member();
     otherMemberId = newMember.getId();
+
+    assertThat(signup.loginResult()).isNotNull();
+    assertThat(refreshTokenService.findMemberId(signup.loginResult().refreshToken()))
+        .contains(newMember.getId());
     assertThat(newMember.getId()).isNotEqualTo(memberId);
     assertThat(newMember.getProviderUserId()).isEqualTo(providerId);
   }
@@ -868,6 +885,108 @@ class MemberWithdrawalConcurrencyTest {
                 ('ACCOUNT_PRIVACY', '테스트 개인정보 동의', '테스트 동의 내용', 'test', TRUE)
             ON CONFLICT DO NOTHING
             """);
+  }
+
+  @ParameterizedTest
+  @ValueSource(booleans = {false, true})
+  @DisplayName("회원가입 후 프로필 이미지와 파일 정보는 자동 로그인 성공 여부와 관계없이 유지한다")
+  void persistsSignupImageWhenAutomaticLoginFails(boolean tokenFailure) {
+    // given
+    SignupCommand command = signupWithProfileConsent();
+    String imageUrl = "https://example.com/profile.png";
+
+    doReturn(imageUrl).when(fileStorage).accessUrl(any(), any(), any());
+
+    if (tokenFailure) {
+      doThrow(new DataAccessResourceFailureException("Redis 연결 실패"))
+          .when(refreshTokenService)
+          .create(any());
+    }
+
+    // when
+    SignupResult result = signupFacade.signup(command, List.of(signupProfileImage()));
+    otherMemberId = result.member().getId();
+
+    // then
+    assertThat(result.profileImageStatus()).isEqualTo(ProfileImageStatus.UPLOADED);
+    assertThat(result.profileImage()).isEqualTo(imageUrl);
+    assertThat(memberRepository.findById(otherMemberId).orElseThrow().getRegisteredProfileImage())
+        .isEqualTo(imageUrl);
+    assertThat(
+            jdbc.queryForObject(
+                "SELECT COUNT(*) FROM file WHERE related_type = 'MEMBER_PROFILE' AND related_id = ?",
+                Long.class,
+                otherMemberId))
+        .isEqualTo(1L);
+
+    if (tokenFailure) {
+      assertThat(result.loginResult()).isNull();
+    } else {
+      assertThat(jwtTokenProvider.validateToken(result.loginResult().accessToken())).isTrue();
+      assertThat(refreshTokenService.findMemberId(result.loginResult().refreshToken()))
+          .contains(otherMemberId);
+    }
+
+    assertThrows(
+        BusinessException.class,
+        () -> googleSignupTokenService.getVerifiedIdentity(command.signupToken()));
+  }
+
+  @Test
+  @DisplayName("프로필 저장소 장애가 발생해도 회원을 유지하고 로그인 토큰을 발급한다")
+  void preservesSignupWhenProfileStorageFails() {
+    // given
+    SignupCommand command = signupWithProfileConsent();
+
+    doThrow(new FileStorageException()).when(fileStorage).upload(any(), any(), any(), any());
+
+    // when
+    SignupResult result = signupFacade.signup(command, List.of(signupProfileImage()));
+    otherMemberId = result.member().getId();
+
+    // then
+    assertThat(result.profileImageStatus()).isEqualTo(ProfileImageStatus.FAILED);
+    assertThat(result.profileImage()).isNull();
+    assertThat(memberRepository.findById(otherMemberId).orElseThrow().getRegisteredProfileImage())
+        .isNull();
+    assertThat(
+            jdbc.queryForObject(
+                "SELECT COUNT(*) FROM file WHERE related_type = 'MEMBER_PROFILE' AND related_id = ?",
+                Long.class,
+                otherMemberId))
+        .isZero();
+    assertThat(refreshTokenService.findMemberId(result.loginResult().refreshToken()))
+        .contains(otherMemberId);
+  }
+
+  private SignupCommand signupWithProfileConsent() {
+    seedRequiredAgreements();
+    jdbc.update(
+        """
+            INSERT INTO agreement (code, title, content, version, is_required)
+            VALUES ('PROFILE_IMAGE', '프로필 이미지 동의', '테스트 동의 내용', 'test', FALSE)
+            ON CONFLICT DO NOTHING
+            """);
+
+    GoogleIdentity identity = new GoogleIdentity("google-" + UUID.randomUUID(), null, false);
+
+    return new SignupCommand(
+        MemberProvider.GOOGLE,
+        null,
+        null,
+        null,
+        googleSignupTokenService.issue(identity),
+        "가입" + UUID.randomUUID().toString().substring(0, 4),
+        Map.of("TOS", true, "ACCOUNT_PRIVACY", true, "PROFILE_IMAGE", true));
+  }
+
+  private MockMultipartFile signupProfileImage() {
+    byte[] png =
+        Base64.getDecoder()
+            .decode(
+                "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jv1sAAAAASUVORK5CYII=");
+
+    return new MockMultipartFile("file", "profile.png", "image/png", png);
   }
 
   @Test
@@ -1190,8 +1309,13 @@ class MemberWithdrawalConcurrencyTest {
             nickname,
             Map.of("TOS", true, "ACCOUNT_PRIVACY", true));
 
-    Member newMember = signupFacade.signup(command);
+    SignupResult signup = signupFacade.signup(command, List.of());
+    Member newMember = signup.member();
     otherMemberId = newMember.getId();
+
+    assertThat(signup.loginResult()).isNotNull();
+    assertThat(refreshTokenService.findMemberId(signup.loginResult().refreshToken()))
+        .contains(newMember.getId());
 
     assertThat(newMember.getId()).isNotEqualTo(memberId);
     assertThat(newMember.getEmail()).isEqualTo(email);
@@ -1254,8 +1378,13 @@ class MemberWithdrawalConcurrencyTest {
             "카카오재가입",
             Map.of("TOS", true, "ACCOUNT_PRIVACY", true));
 
-    Member newMember = signupFacade.signup(command);
+    SignupResult signup = signupFacade.signup(command, List.of());
+    Member newMember = signup.member();
     otherMemberId = newMember.getId();
+
+    assertThat(signup.loginResult()).isNotNull();
+    assertThat(refreshTokenService.findMemberId(signup.loginResult().refreshToken()))
+        .contains(newMember.getId());
 
     assertThat(newMember.getId()).isNotEqualTo(memberId);
     assertThat(newMember.getProviderUserId()).isEqualTo(providerId);

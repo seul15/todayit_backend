@@ -12,12 +12,13 @@ import com.todayit.member.service.command.LoginCommand;
 import com.todayit.member.service.model.MemberLoginResult;
 import com.todayit.member.util.EmailNormalizer;
 import java.util.List;
+import org.springframework.dao.DataAccessException;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
-/** 로컬 회원의 로그인 인증을 처리합니다. */
+/** LOCAL 회원 인증과 인증된 회원의 로그인 정보 및 활성 상태 검증을 처리한다. */
 @Service
 public class MemberLoginService {
 
@@ -94,17 +95,32 @@ public class MemberLoginService {
 
       throw new LoginFailedException(failureCount);
     }
-    // 로그인 회원의 권한 확인
+    MemberLoginResult result = createLoginResult(member);
+
+    // 로그인 성공 시 로그인 실패 횟수 초기화
+    loginAttemptService.resetFailures(email);
+
+    return result;
+  }
+
+  /**
+   * 인증된 회원의 저장된 권한을 조회하여 로그인 결과를 구성한다.
+   *
+   * <p>비밀번호나 소셜 인증을 다시 수행하지 않는다. 신규 회원의 토큰 발급 시에는 회원 행을 잠근 호출자가 활성 상태 검증을 완료한 후 호출한다.
+   *
+   * @param member 인증 또는 회원가입이 완료된 회원
+   * @return 로그인 토큰 발급에 필요한 회원 정보
+   * @throws IllegalStateException 회원에게 유효한 권한이 없는 경우
+   * @throws DataAccessException 회원 권한 조회에 실패한 경우
+   */
+  @Transactional(readOnly = true)
+  public MemberLoginResult createLoginResult(Member member) {
     List<String> roles = memberRepository.findRoleNamesByMemberId(member.getId());
 
     if (roles.isEmpty()) {
       throw new IllegalStateException("회원 권한 정보가 없습니다.");
     }
 
-    // 로그인 성공 시 로그인 실패 횟수 초기화
-    loginAttemptService.resetFailures(email);
-
-    // 인증 완료된 회원 정보 리턴
     return new MemberLoginResult(member.getId(), member.getNickname(), false, roles);
   }
 

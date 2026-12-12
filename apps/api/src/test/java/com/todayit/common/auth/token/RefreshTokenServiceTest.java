@@ -3,11 +3,13 @@ package com.todayit.common.auth.token;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
+import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.anyList;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -22,9 +24,12 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.ArgumentCaptor;
 import org.mockito.ArgumentMatchers;
+import org.mockito.Captor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.dao.DataAccessResourceFailureException;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.data.redis.core.ValueOperations;
 import org.springframework.data.redis.core.script.RedisScript;
@@ -42,6 +47,8 @@ class RefreshTokenServiceTest {
   @Mock private StringRedisTemplate redisTemplate;
 
   @Mock private ValueOperations<String, String> valueOperations;
+
+  @Captor private ArgumentCaptor<List<String>> sessionKeys;
 
   private RefreshTokenService refreshTokenService;
 
@@ -108,7 +115,54 @@ class RefreshTokenServiceTest {
         .thenReturn(0L);
 
     // When & Then
-    assertThrows(IllegalStateException.class, () -> refreshTokenService.create("member-1"));
+    assertThrows(
+        DataAccessResourceFailureException.class, () -> refreshTokenService.create("member-1"));
+    verify(redisTemplate)
+        .execute(
+            ArgumentMatchers.<RedisScript<Long>>any(),
+            anyList(),
+            anyString(),
+            anyString(),
+            anyString());
+  }
+
+  @Test
+  @DisplayName("Redis 세션 생성 응답을 잃으면 해당 요청의 세션만 정리한다")
+  void cleansUpSessionWhenCreationResponseIsLost() {
+    // given
+    DataAccessResourceFailureException failure =
+        new DataAccessResourceFailureException("Redis 응답 확인 실패");
+
+    when(redisTemplate.execute(
+            ArgumentMatchers.<RedisScript<Long>>any(),
+            anyList(),
+            anyString(),
+            anyString(),
+            anyString()))
+        .thenThrow(failure)
+        .thenReturn(1L);
+
+    // when
+    DataAccessResourceFailureException exception =
+        assertThrows(
+            DataAccessResourceFailureException.class, () -> refreshTokenService.create("member-1"));
+
+    // then
+    assertSame(failure, exception);
+    verify(redisTemplate, times(2))
+        .execute(
+            ArgumentMatchers.<RedisScript<Long>>any(),
+            sessionKeys.capture(),
+            anyString(),
+            anyString(),
+            anyString());
+
+    List<String> createdKeys = sessionKeys.getAllValues().getFirst();
+    List<String> deletedKeys = sessionKeys.getAllValues().getLast();
+
+    assertEquals(
+        List.of(createdKeys.get(0), createdKeys.get(2), createdKeys.get(1), createdKeys.get(3)),
+        deletedKeys);
   }
 
   @Test
