@@ -248,8 +248,7 @@ public class AuthController implements AuthApiDocs {
   /**
    * 프로필 이미지가 포함된 회원가입을 처리한다.
    *
-   * <p>request 파트는 application/json이며 파일 파트는 선택 사항이다. 두 요청 형식은 AuthApiDocs의 동일한
-   * 회원가입 명세로 제공한다.
+   * <p>request 파트는 application/json이며 파일 파트는 선택 사항이다. 두 요청 형식은 AuthApiDocs의 동일한 회원가입 명세로 제공한다.
    *
    * @param request 회원가입 요청
    * @param files 선택한 프로필 이미지 파일 목록. 최대 1개이며 미첨부 시 null

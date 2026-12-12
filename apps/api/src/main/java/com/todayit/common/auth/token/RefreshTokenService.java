@@ -204,8 +204,8 @@ public class RefreshTokenService {
   /**
    * 회원의 로그인 세션과 최초 Refresh Token을 생성한다.
    *
-   * <p>Refresh Token과 세션 ID를 각각 생성하여 Redis에 저장한다. 토큰이 회전해도 세션 ID는 유지한다.
-   * 생성 결과가 불명확하면 해당 요청의 세션만 보상 삭제하며, 기존 키 충돌로 생성이 거부되면 삭제하지 않는다.
+   * <p>Refresh Token과 세션 ID를 각각 생성하여 Redis에 저장한다. 토큰이 회전해도 세션 ID는 유지한다. 생성 결과가 불명확하면 해당 요청의 세션만 보상
+   * 삭제하며, 기존 키 충돌로 생성이 거부되면 삭제하지 않는다.
    *
    * @param memberId 로그인한 회원 식별자
    * @return 생성된 Refresh Token과 로그인 세션 ID
@@ -375,23 +375,30 @@ public class RefreshTokenService {
   /**
    * 회원, 세션 및 현재 토큰의 소유 관계가 일치하는 Redis 로그인 세션만 삭제한다.
    *
+   * <p>삭제 결과가 null이면 정리 성공 여부를 확인할 수 없으므로 경고를 기록한다. 소유 관계 불일치 또는 이미 삭제된 경우의 0은 기존 로그아웃 정책과 동일하게 정상
+   * 처리한다.
+   *
    * @param tokenHash Refresh Token 해시
    * @param sessionId 로그인 세션 식별자
    * @param memberId 세션 소유 회원 식별자
    * @throws DataAccessException Redis 세션 삭제에 실패한 경우
    */
   private void deleteSession(String tokenHash, String sessionId, String memberId) {
-    // 회원, 토큰, 세션의 소유 관계를 검증한 후 현재 세션만 삭제한다.
-    redisTemplate.execute(
-        DELETE_SCRIPT,
-        List.of(
-            SESSION_KEY_PREFIX + sessionId,
-            CURRENT_TOKEN_KEY_PREFIX + sessionId,
-            TOKEN_KEY_PREFIX + tokenHash,
-            MEMBER_KEY_PREFIX + memberId),
-        memberId,
-        tokenHash,
-        sessionId);
+    Long deleted =
+        redisTemplate.execute(
+            DELETE_SCRIPT,
+            List.of(
+                SESSION_KEY_PREFIX + sessionId,
+                CURRENT_TOKEN_KEY_PREFIX + sessionId,
+                TOKEN_KEY_PREFIX + tokenHash,
+                MEMBER_KEY_PREFIX + memberId),
+            memberId,
+            tokenHash,
+            sessionId);
+
+    if (deleted == null) {
+      LOG.warn("로그인 세션 삭제 결과를 확인할 수 없습니다. memberId={}", memberId);
+    }
   }
 
   /**

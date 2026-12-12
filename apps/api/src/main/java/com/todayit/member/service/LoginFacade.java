@@ -45,9 +45,9 @@ public class LoginFacade {
   }
 
   /**
-   * LOCAL 회원의 이메일과 비밀번호를 검증하고 로그인 토큰을 발급합니다.
+   * LOCAL 회원의 이메일과 비밀번호를 검증하고 로그인 토큰을 발급한다.
    *
-   * <p>회원 인증과 토큰 발급 전 활성 상태 확인을 동일한 DB 트랜잭션에서 처리합니다. 회원 행 잠금을 토큰 발급까지 유지하여 이미 탈퇴한 회원의 세션 발급을 방지합니다.
+   * <p>회원 인증과 토큰 발급 전 활성 상태 확인을 동일한 DB 트랜잭션에서 처리한다. 회원 행 잠금을 토큰 발급까지 유지하여 이미 탈퇴한 회원의 세션 발급을 방지한다.
    *
    * @param command 로그인할 이메일과 비밀번호
    * @return 회원 정보와 Access Token·Refresh Token
@@ -55,6 +55,8 @@ public class LoginFacade {
    * @throws LoginLockedException 로그인 실패 횟수가 5회 이상인 경우
    * @throws BusinessException 인증 이후 회원이 탈퇴 상태로 변경된 경우
    * @throws IllegalStateException 인증된 회원에게 유효한 권한이 없는 경우
+   * @throws DataAccessException 회원 정보 조회, 로그인 실패 횟수 관리 또는 Redis 세션 생성에 실패한 경우
+   * @throws JwtException Access Token 생성에 실패한 경우
    */
   @Transactional
   public LoginResult login(LoginCommand command) {
@@ -74,7 +76,7 @@ public class LoginFacade {
    */
   @Transactional
   public LoginResult issueTokens(MemberLoginResult member) {
-    // 탈퇴 처리와 동일한 회원 행을 잠그고 최신 활성 상태를 확인합니다.
+    // 탈퇴 처리와 동일한 회원 행을 잠그고 최신 활성 상태를 확인한다.
     memberLoginService.validateActiveMemberForTokenIssuance(member.memberId());
     return issueTokensAfterValidation(member);
   }
@@ -98,8 +100,8 @@ public class LoginFacade {
   /**
    * 활성 상태 검증이 완료된 회원에게 로그인 세션과 토큰을 발급한다.
    *
-   * <p>호출자의 트랜잭션에서 회원 행 잠금이 유지되어야 한다. Refresh Token 생성 이후 토큰 발급 또는
-   * 트랜잭션 완료에 실패하면 해당 요청에서 생성한 세션만 정리한다.
+   * <p>호출자의 트랜잭션에서 회원 행 잠금이 유지되어야 한다. Refresh Token 생성 이후 토큰 발급 또는 트랜잭션 완료에 실패하면 해당 요청에서 생성한 세션만
+   * 정리한다.
    *
    * @param member 인증 및 활성 상태 검증이 완료된 회원 정보
    * @return 발급된 토큰과 회원 정보

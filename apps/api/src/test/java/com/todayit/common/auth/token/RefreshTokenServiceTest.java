@@ -24,6 +24,9 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.NullSource;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.ArgumentCaptor;
 import org.mockito.ArgumentMatchers;
 import org.mockito.Captor;
@@ -126,9 +129,11 @@ class RefreshTokenServiceTest {
             anyString());
   }
 
-  @Test
+  @ParameterizedTest
+  @NullSource
+  @ValueSource(longs = {0L, 1L})
   @DisplayName("Redis 세션 생성 응답을 잃으면 해당 요청의 세션만 정리한다")
-  void cleansUpSessionWhenCreationResponseIsLost() {
+  void cleansUpSessionWhenCreationResponseIsLost(Long deleted) {
     // given
     DataAccessResourceFailureException failure =
         new DataAccessResourceFailureException("Redis 응답 확인 실패");
@@ -140,7 +145,7 @@ class RefreshTokenServiceTest {
             anyString(),
             anyString()))
         .thenThrow(failure)
-        .thenReturn(1L);
+        .thenReturn(deleted);
 
     // when
     DataAccessResourceFailureException exception =
@@ -335,11 +340,13 @@ class RefreshTokenServiceTest {
     assertFalse(active);
   }
 
-  @Test
-  @DisplayName("로그아웃 시 현재 로그인 세션을 삭제한다")
-  void deletesCurrentLoginSession() {
+  @ParameterizedTest
+  @NullSource
+  @ValueSource(longs = {0L, 1L})
+  @DisplayName("현재 세션을 삭제하고 삭제 결과가 null 또는 0이어도 기존 로그아웃 정책을 유지한다")
+  void deletesCurrentLoginSession(Long deleted) {
 
-    // Given
+    // given
     String token = "refresh-token";
     String memberId = "member-1";
     String sessionId = "session-1";
@@ -347,11 +354,18 @@ class RefreshTokenServiceTest {
     when(redisTemplate.opsForValue()).thenReturn(valueOperations);
 
     when(valueOperations.get("auth:refresh:token:" + hash(token))).thenReturn(sessionId);
+    when(redisTemplate.execute(
+            ArgumentMatchers.<RedisScript<Long>>any(),
+            anyList(),
+            eq(memberId),
+            eq(hash(token)),
+            eq(sessionId)))
+        .thenReturn(deleted);
 
-    // When
+    // when
     refreshTokenService.delete(token, memberId);
 
-    // Then
+    // then
     // 현재 기기의 세션 및 토큰을 삭제하는 Lua 스크립트 호출
     verify(redisTemplate)
         .execute(

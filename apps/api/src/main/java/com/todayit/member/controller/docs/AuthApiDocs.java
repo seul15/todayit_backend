@@ -508,10 +508,11 @@ public interface AuthApiDocs {
                     | UPLOADED | 등록한 URL | 이미지 등록이 완료되었습니다. |
                     | FAILED | null | 이미지 등록 성공을 확인하지 못했습니다. |
 
-                    - 확인 가능한 이미지 저장소 또는 데이터 저장 장애가 발생해도 회원가입을 유지하고 자동 로그인을 계속 진행합니다.
-                    - 확인 가능한 자동 로그인 장애가 발생하면 회원 및 이미지 등록 결과를 유지하며 `accessToken`, `refreshToken`, `expiresIn`을 모두 null로 반환합니다.
+                    - 파일 오류, 약관 동의 상태 변경, 저장소 접근 장애, 일시적 데이터 접근 오류 또는 트랜잭션 생성·시간 초과·시스템 오류가 발생하면 회원가입을 유지하고 자동 로그인을 계속 진행합니다.
+                    - 자동 로그인 중 저장소 접근 장애, 일시적 데이터 접근 오류, 트랜잭션 생성·시간 초과·시스템 오류 또는 JWT 발급 장애가 발생하면 회원 및 이미지 등록 결과를 유지하며 `accessToken`, `refreshToken`, `expiresIn`을 모두 null로 반환합니다.
                     - 이미지와 자동 로그인에 모두 장애가 발생해도 회원 생성이 완료되었다면 두 실패 결과를 함께 반환합니다.
-                    - 회원 탈퇴에 따른 상태 검증 오류나 예상하지 못한 내부 오류까지 부분 성공으로 처리하지는 않습니다.
+                    - 회원 탈퇴에 따른 상태 검증 오류, 잘못된 SQL이나 트랜잭션 사용 오류 등 부분 성공 대상이 아닌 예외는 전파합니다.
+                    - 예상하지 못한 서버 오류는 Spring의 기본 오류 응답이 반환될 수 있으며, 500 응답 예시는 회원 생성 전 FILE_READ_FAILED에 해당합니다.
 
                     ### 실패한 기능 재시도
                     - 201 응답을 받았다면 회원가입 API를 다시 호출하지 않습니다.
@@ -526,7 +527,8 @@ public interface AuthApiDocs {
       requestBody =
           @RequestBody(
               required = true,
-              description = "가입 방식별 인증 정보, 닉네임 및 약관 동의 여부. Multipart 요청은 request(JSON)와 선택적 file 파트를 전달합니다.",
+              description =
+                  "가입 방식별 인증 정보, 닉네임 및 약관 동의 여부. Multipart 요청은 request(JSON)와 선택적 file 파트를 전달합니다.",
               content = {
                 @Content(
                     mediaType = MediaType.APPLICATION_JSON_VALUE,
@@ -924,7 +926,7 @@ public interface AuthApiDocs {
         description = "지원하지 않는 요청 또는 request 파트의 Content-Type (Spring MVC 기본 오류 응답)"),
     @ApiResponse(
         responseCode = "500",
-        description = "회원 생성 전 파일 읽기 실패 또는 예상하지 못한 서버 오류",
+        description = "회원 생성 전 파일 읽기 실패 (공통 오류 응답)",
         content =
             @Content(
                 mediaType = MediaType.APPLICATION_JSON_VALUE,

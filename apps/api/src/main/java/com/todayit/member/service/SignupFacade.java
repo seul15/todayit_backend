@@ -20,8 +20,13 @@ import java.util.List;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.dao.DataAccessException;
+import org.springframework.dao.DataAccessResourceFailureException;
+import org.springframework.dao.TransientDataAccessException;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.CannotCreateTransactionException;
 import org.springframework.transaction.TransactionException;
+import org.springframework.transaction.TransactionSystemException;
+import org.springframework.transaction.TransactionTimedOutException;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.multipart.MultipartFile;
@@ -40,7 +45,7 @@ public class SignupFacade {
   private final LoginFacade loginFacade;
 
   /**
-   * 회원가입 처리에 필요한 서비스를 주입받습니다.
+   * 회원가입 처리에 필요한 서비스를 주입받는다.
    *
    * @param signupService 회원 생성 및 DB 저장 서비스
    * @param googleSignupTokenService Google 임시 가입 토큰 서비스
@@ -72,8 +77,7 @@ public class SignupFacade {
    *
    * <p>이미지 입력은 회원 생성 전에 검증한다. 회원 생성 커밋 이후 발생한 파일 또는 토큰 발급 장애는 회원가입 결과와 구분하여 반환한다.
    *
-   * <p>회원, 권한 및 약관 저장이 커밋된 후에만 외부 파일 저장과 토큰 발급을 수행한다. 확인 가능한 후속 처리
-   * 장애가 발생해도 생성한 회원을 삭제하지 않는다.
+   * <p>회원, 권한 및 약관 저장이 커밋된 후에만 외부 파일 저장과 토큰 발급을 수행한다. 확인 가능한 후속 처리 장애가 발생해도 생성한 회원을 삭제하지 않는다.
    *
    * @param command 회원가입 요청 정보
    * @param files 선택한 프로필 이미지 파일 목록. 미첨부 시 null 또는 빈 목록
@@ -81,8 +85,8 @@ public class SignupFacade {
    * @throws InvalidRequestException 회원가입 요청 정보가 유효하지 않은 경우
    * @throws FileException 첨부 파일이 유효하지 않거나 회원 생성 전에 읽을 수 없는 경우
    * @throws BusinessException 가입 인증, 중복 가입, 약관 동의 또는 활성 회원 상태 검증에 실패한 경우
-   * @throws DataAccessException 회원 생성에 필요한 데이터 접근에 실패한 경우
-   * @throws TransactionException 호출 시 이미 트랜잭션이 존재하거나 회원 저장 트랜잭션에 실패한 경우
+   * @throws DataAccessException 회원 생성 중 또는 후속 처리 중 부분 성공 대상이 아닌 데이터 접근 오류가 발생한 경우
+   * @throws TransactionException 호출 시 이미 트랜잭션이 존재하거나 회원 저장 또는 후속 처리 중 부분 성공 대상이 아닌 트랜잭션 오류가 발생한 경우
    * @throws IllegalStateException 회원가입 또는 권한 정보가 유효하게 구성되지 않은 경우
    */
   @Transactional(propagation = Propagation.NEVER)
@@ -95,7 +99,7 @@ public class SignupFacade {
     }
 
     // 회원 생성이 커밋된 뒤에만 이미지 등록과 토큰 발급을 진행한다.
-    Member member = signup(command);
+    Member member = createMember(command);
 
     MemberProfileResult profileResult =
         hasImage ? uploadSignupProfileImage(member.getId(), files.getFirst()) : null;
@@ -119,8 +123,8 @@ public class SignupFacade {
   /**
    * 생성된 회원의 프로필 이미지를 기존 이미지 등록 기능을 사용하여 저장한다.
    *
-   * <p>파일 및 저장소 오류 또는 동의 상태 변경은 등록 실패로 반환한다. 회원 탈퇴 등의 상태 오류는 전파한다.
-   * 파일 메타데이터와 프로필 URL의 일관성 및 외부 파일 보상 처리는 기존 파일 서비스에 위임한다.
+   * <p>파일 오류, 동의 상태 변경, 저장소 접근 장애, 일시적 데이터 접근 오류 또는 트랜잭션 생성·시간 초과·시스템 오류는 등록 실패로 반환한다. 회원 상태 오류와
+   * 잘못된 SQL 등 그 밖의 예외는 전파한다. 외부 파일 보상 처리는 기존 파일 서비스에 위임한다.
    *
    * @param memberId 생성된 회원 식별자
    * @param file 사전 검증한 프로필 이미지
@@ -130,7 +134,12 @@ public class SignupFacade {
   private MemberProfileResult uploadSignupProfileImage(String memberId, MultipartFile file) {
     try {
       return memberProfileFacade.uploadProfileImage(memberId, file);
-    } catch (BusinessException | DataAccessException | TransactionException exception) {
+    } catch (BusinessException
+        | DataAccessResourceFailureException
+        | TransientDataAccessException
+        | CannotCreateTransactionException
+        | TransactionTimedOutException
+        | TransactionSystemException exception) {
       // 탈퇴 등 회원 상태 오류는 이미지 등록 장애로 숨기지 않는다.
       if (exception instanceof BusinessException businessException
           && !(businessException instanceof FileException)
@@ -146,8 +155,8 @@ public class SignupFacade {
   /**
    * 이미 인증된 가입 회원에게 기존 로그인 토큰 발급 기능을 사용하여 토큰을 발급한다.
    *
-   * <p>데이터 접근, 트랜잭션 또는 JWT 발급 장애는 자동 로그인 실패로 처리한다. 회원 상태나 권한 설정 오류까지
-   * 정상 가입 응답으로 숨기지 않는다.
+   * <p>저장소 접근 장애, 일시적 데이터 접근 오류, 트랜잭션 생성·시간 초과·시스템 오류 또는 JWT 발급 장애는 자동 로그인 실패로 처리한다. 회원 상태나 권한 설정
+   * 오류, 잘못된 SQL과 트랜잭션 사용 오류는 부분 성공으로 숨기지 않는다.
    *
    * @param member 저장이 완료된 회원
    * @return 발급된 로그인 토큰. 자동 로그인 장애 시 null
@@ -157,22 +166,27 @@ public class SignupFacade {
   private LoginResult issueSignupTokens(Member member) {
     try {
       return loginFacade.issueTokensForMember(member);
-    } catch (DataAccessException | TransactionException | JwtException exception) {
+    } catch (DataAccessResourceFailureException
+        | TransientDataAccessException
+        | CannotCreateTransactionException
+        | TransactionTimedOutException
+        | TransactionSystemException
+        | JwtException exception) {
       LOG.error("회원가입 후 로그인 토큰 발급에 실패했습니다. memberId={}", member.getId(), exception);
       return null;
     }
   }
 
   /**
-   * 회원가입 방식에 따라 회원을 생성합니다.
+   * 회원가입 방식에 따라 회원을 생성한다.
    *
-   * <p>Facade에는 DB 트랜잭션을 적용하지 않습니다. 실제 회원 저장이 완료된 이후 소셜 가입 토큰을 삭제합니다.
+   * <p>외부 회원가입 진입점에서 기존 트랜잭션의 존재를 금지한다. 회원 저장 커밋 후 소셜 가입 토큰을 정리한다.
    *
    * @param command 회원가입 요청 정보
    * @return 생성된 회원
    * @throws InvalidRequestException 지원하지 않는 회원가입 방식인 경우
    */
-  public Member signup(SignupCommand command) {
+  private Member createMember(SignupCommand command) {
     // LOCAL 회원가입
     if (command.provider() == MemberProvider.LOCAL) {
       return signupService.createLocalMember(command);
