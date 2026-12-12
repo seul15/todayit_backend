@@ -7,7 +7,16 @@ import io.swagger.v3.oas.annotations.media.Schema;
  *
  * @param available 사용 가능 여부
  */
-@Schema(description = "닉네임 중복 확인 응답 데이터")
+@Schema(description = "닉네임 중복 확인 응답입니다.")
 public record NicknameAvailabilityResponse(
-    @Schema(description = "사용 가능한 닉네임이면 true, 이미 사용 중이면 false입니다.", example = "true")
+    @Schema(
+            description =
+                """
+                닉네임 사용 가능 여부입니다.
+
+                - `true`: 사용 가능
+                - `false`: 이미 사용 중
+                """,
+            example = "true",
+            requiredMode = Schema.RequiredMode.REQUIRED)
         boolean available) {}

@@ -11,15 +11,25 @@ import java.nio.charset.StandardCharsets;
  * @param email 로그인 이메일
  * @param password 로그인 비밀번호
  */
-@Schema(description = "로컬 로그인 요청")
+@Schema(description = "LOCAL 로그인 요청입니다.")
 public record LoginRequest(
     @Schema(
-            description = "로그인에 사용할 이메일입니다. 필수 입력값입니다.",
+            description =
+                """
+                로그인에 사용할 이메일입니다.
+
+                - 앞뒤 공백을 제거하고 영문을 소문자로 변환하여 비교합니다.
+                """,
             example = "user@example.com",
             requiredMode = Schema.RequiredMode.REQUIRED)
         String email,
     @Schema(
-            description = "로그인 비밀번호입니다. 필수 입력값이며 UTF-8 기준 최대 72바이트입니다.",
+            description =
+                """
+                로그인 비밀번호입니다.
+
+                - UTF-8 기준 최대 72바이트입니다.
+                """,
             example = "ExamplePassword123!",
             format = "password",
             accessMode = Schema.AccessMode.WRITE_ONLY,

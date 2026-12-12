@@ -8,10 +8,16 @@ import io.swagger.v3.oas.annotations.media.Schema;
  *
  * @param refreshToken 로그인 세션의 Refresh Token
  */
-@Schema(description = "Access Token 갱신 요청")
+@Schema(description = "Access Token 갱신 및 Refresh Token 회전 요청입니다.")
 public record TokenRefreshRequest(
     @Schema(
-            description = "로그인 시 발급받은 Refresh Token입니다. Access Token을 별도로 요구하지 않습니다.",
+            description =
+                """
+                현재 유효한 Refresh Token입니다.
+
+                - Access Token은 별도로 요구하지 않습니다.
+                - 갱신 후에는 새로 발급받은 Refresh Token을 사용합니다.
+                """,
             example = "example-refresh-token",
             requiredMode = Schema.RequiredMode.REQUIRED)
         String refreshToken) {

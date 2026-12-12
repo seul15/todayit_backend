@@ -18,29 +18,101 @@ import java.util.Map;
  * @param nickname 회원 닉네임
  * @param agreements 약관 코드별 동의 여부
  */
-@Schema(description = "LOCAL, GOOGLE 및 KAKAO 통합 회원가입 요청")
+@Schema(description = "LOCAL, GOOGLE 및 KAKAO 통합 회원가입 요청입니다.")
 public record SignupRequest(
     @Schema(
-            description = "회원가입 방식입니다. LOCAL 또는 GOOGLE 및 KAKAO을 지원하며 생략 시 LOCAL입니다.",
+            description =
+                """
+                회원가입 방식입니다.
+
+                - `LOCAL`: 이메일과 비밀번호를 이용한 자체 가입
+                - `GOOGLE`: Google 소셜 가입
+                - `KAKAO`: Kakao 소셜 가입
+                - 생략하거나 `null`이면 `LOCAL`로 처리합니다.
+                """,
             example = "LOCAL",
-            defaultValue = "LOCAL")
+            defaultValue = "LOCAL",
+            nullable = true,
+            requiredMode = Schema.RequiredMode.NOT_REQUIRED)
         MemberProvider provider,
-    @Schema(description = "LOCAL 회원가입 시 입력할 이메일입니다.", example = "user@example.com", maxLength = 100)
-        String email,
-    @Schema(description = "LOCAL 회원가입 시 사용할 이메일 인증 완료 토큰입니다.") String emailVerificationToken,
     @Schema(
             description =
-                "LOCAL 회원가입 비밀번호입니다. 10~72자, UTF-8 72바이트 이하이며 영문·숫자·특수문자를 각각 1개 이상 포함해야 합니다.",
-            format = "password",
-            accessMode = Schema.AccessMode.WRITE_ONLY)
-        String password,
-    @Schema(description = "GOOGLE 또는 KAKAO 인증 완료 후 발급받은 회원가입용 임시 토큰입니다.") String signupToken,
+                """
+                LOCAL 회원가입에 사용할 이메일입니다.
+
+                - LOCAL 회원은 필수이며 최대 100자입니다.
+                - GOOGLE·KAKAO 회원은 생략하거나 `null`로 전달합니다.
+                """,
+            example = "user@example.com",
+            maxLength = 100,
+            nullable = true,
+            requiredMode = Schema.RequiredMode.NOT_REQUIRED)
+        String email,
     @Schema(
-            description = "닉네임은 앞뒤 공백 제거 후 한글, 영문, 숫자 2~8자입니다.",
+            description =
+                """
+                회원가입 목적의 이메일 인증 완료 토큰입니다.
+
+                - LOCAL 회원은 필수입니다.
+                - GOOGLE·KAKAO 회원은 생략하거나 `null`로 전달합니다.
+                """,
+            example = "example-verification-token",
+            nullable = true,
+            requiredMode = Schema.RequiredMode.NOT_REQUIRED)
+        String emailVerificationToken,
+    @Schema(
+            description =
+                """
+                LOCAL 회원가입 비밀번호입니다.
+
+                - LOCAL 회원은 필수이며 10~72자, UTF-8 기준 최대 72바이트입니다.
+                - 영문, 숫자, ASCII 특수문자를 각각 1개 이상 포함해야 하며 금칙어는 사용할 수 없습니다.
+                - GOOGLE·KAKAO 회원은 생략하거나 `null`로 전달합니다.
+                """,
+            example = "ExamplePassword123!",
+            minLength = 10,
+            maxLength = 72,
+            format = "password",
+            accessMode = Schema.AccessMode.WRITE_ONLY,
+            nullable = true,
+            requiredMode = Schema.RequiredMode.NOT_REQUIRED)
+        String password,
+    @Schema(
+            description =
+                """
+                소셜 회원가입용 임시 토큰입니다.
+
+                - GOOGLE·KAKAO 회원은 해당 로그인 API에서 발급받은 토큰을 필수로 전달합니다.
+                - 발급 후 30분 동안 유효합니다.
+                - LOCAL 회원은 생략하거나 `null`로 전달합니다.
+                """,
+            example = "example-signup-token",
+            nullable = true,
+            requiredMode = Schema.RequiredMode.NOT_REQUIRED)
+        String signupToken,
+    @Schema(
+            description =
+                """
+                회원 닉네임입니다.
+
+                - 앞뒤 공백 제거 후 한글, 영문, 숫자 2~8자입니다.
+                - 금칙어와 중복 닉네임은 사용할 수 없습니다.
+                """,
+            example = "오늘이",
             requiredMode = Schema.RequiredMode.REQUIRED)
         String nickname,
     @Schema(
-            description = "약관 코드별 동의 여부입니다. 필수 약관은 TOS, ACCOUNT_PRIVACY입니다.",
+            description =
+                """
+                약관 코드별 동의 여부입니다.
+
+                - 필수 약관 `TOS`, `ACCOUNT_PRIVACY`는 모두 `true`여야 합니다.
+                - 선택 약관 `PREFERENCE`, `PROFILE_IMAGE`는 생략하거나 `true` 또는 `false`로 전달합니다.
+                - 프로필 이미지를 첨부하면 `PROFILE_IMAGE`는 반드시 `true`여야 합니다.
+                - 현재 적용 중인 약관 코드만 허용하며 동의값 `null`은 허용하지 않습니다.
+                """,
+            example =
+                "{\"TOS\":true,\"ACCOUNT_PRIVACY\":true,\"PREFERENCE\":false,\"PROFILE_IMAGE\":false}",
             requiredMode = Schema.RequiredMode.REQUIRED)
         Map<String, Boolean> agreements) {
 

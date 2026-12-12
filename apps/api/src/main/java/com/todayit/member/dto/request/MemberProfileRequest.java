@@ -12,18 +12,21 @@ import java.util.List;
  * @param preferredRegions 변경할 선호 지역
  * @param preferredThemes 변경할 선호 테마 이름 목록
  */
-@Schema(description = "회원 프로필 수정 요청")
+@Schema(description = "회원 프로필 수정 요청입니다. 수정할 항목을 하나 이상 전달합니다.")
 public record MemberProfileRequest(
     @Schema(
             description =
                 """
                 변경할 닉네임입니다.
 
-                - 2~8자의 한글, 영문, 숫자만 허용됩니다.
+                - 앞뒤 공백 제거 후 한글, 영문, 숫자 2~8자입니다.
+                - 금칙어와 중복 닉네임은 사용할 수 없습니다.
                 - 생략하거나 `null`이면 기존 닉네임을 유지합니다.
-                - 실제 닉네임 변경 시 마지막 변경일로부터 90일 제한이 적용됩니다.
+                - 최초 변경 이후 실제 변경은 마지막 변경일부터 90일이 지나야 가능합니다.
                 """,
-            example = "새닉네임")
+            example = "새닉네임",
+            nullable = true,
+            requiredMode = Schema.RequiredMode.NOT_REQUIRED)
         String nickname,
     @Schema(
             description =
@@ -34,22 +37,26 @@ public record MemberProfileRequest(
                 - 각 지역은 `sidoCode`(시도 2자리), `sigunguCode`(시군구 3자리) 문자열로 구성합니다.
                 - 생략하거나 `null`이면 기존 선택을 유지합니다.
                 - 빈 배열(`[]`)을 전달하면 선호 지역 선택을 해제합니다.
+                - 선호 지역을 저장하려면 `PREFERENCE` 약관 동의가 필요합니다.
                 """,
-            example = "[{\"sidoCode\":\"11\",\"sigunguCode\":\"440\"}]")
+            example = "[{\"sidoCode\":\"11\",\"sigunguCode\":\"440\"}]",
+            nullable = true,
+            requiredMode = Schema.RequiredMode.NOT_REQUIRED)
         List<PreferredRegionCode> preferredRegions,
     @Schema(
             description =
                 """
-                    선호 테마 이름 목록입니다.
+                선호 테마 이름 목록입니다.
 
-                    - 코스 콘셉트와 동일한 테마 이름을 사용합니다.
-                    - 최대 2개까지 선택할 수 있으며 중복 선택은 허용하지 않습니다.
-                    - 생략하거나 `null`이면 기존 선택을 유지합니다.
-                    - 빈 배열(`[]`)을 전달하면 모든 선호 테마 선택을 해제합니다.
-                    - 사용 가능 테마: `조용함`, `로맨틱`, `아늑함`, `감성적`,
-                      `활기참`, `이색적`, `여유로움`, `고급스러움`, `레트로`, `자연친화적`
-                    """,
-            example = "[\"조용함\",\"로맨틱\"]")
+                - 코스 콘셉트와 동일한 이름을 사용하며 중복 없이 최대 2개까지 선택합니다.
+                - 생략하거나 `null`이면 기존 선택을 유지합니다.
+                - 빈 배열(`[]`)을 전달하면 모든 선호 테마 선택을 해제합니다.
+                - 선호 테마를 저장하려면 `PREFERENCE` 약관 동의가 필요합니다.
+                - 사용 가능 테마: `조용함`, `로맨틱`, `아늑함`, `감성적`, `활기참`, `이색적`, `여유로움`, `고급스러움`, `레트로`, `자연친화적`
+                """,
+            example = "[\"조용함\",\"로맨틱\"]",
+            nullable = true,
+            requiredMode = Schema.RequiredMode.NOT_REQUIRED)
         List<String> preferredThemes) {
   /**
    * 요청을 서비스 Command로 변환합니다.

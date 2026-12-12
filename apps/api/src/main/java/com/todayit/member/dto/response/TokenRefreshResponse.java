@@ -12,14 +12,33 @@ import io.swagger.v3.oas.annotations.media.Schema;
  * @param refreshToken 새로 발급된 Refresh Token
  * @param expiresIn Access Token 유효 시간(초)
  */
-@Schema(description = "Access Token 갱신 및 Refresh Token 회전 성공 응답")
+@Schema(description = "Access Token 갱신 및 Refresh Token 회전 성공 응답입니다.")
 public record TokenRefreshResponse(
-    @Schema(description = "새로 발급된 Access Token입니다.", example = "eyJ...") String accessToken,
     @Schema(
-            description = "새로 발급된 Refresh Token입니다. 기존 Refresh Token은 즉시 무효화됩니다.",
-            example = "new-refresh-token")
+            description = "새로 발급된 Access Token입니다.",
+            example = "eyJ...",
+            requiredMode = Schema.RequiredMode.REQUIRED)
+        String accessToken,
+    @Schema(
+            description =
+                """
+                새로 발급된 Refresh Token입니다.
+
+                - 기존 Refresh Token은 즉시 무효화됩니다.
+                - 이후 토큰 갱신에는 새 Refresh Token을 사용합니다.
+                """,
+            example = "new-refresh-token",
+            requiredMode = Schema.RequiredMode.REQUIRED)
         String refreshToken,
-    @Schema(description = "새 Access Token의 유효 시간(초)입니다. 실제 값은 JWT 설정에 따라 달라집니다.", example = "3600")
+    @Schema(
+            description =
+                """
+                Access Token 유효 시간(초)입니다.
+
+                - 서버의 JWT 설정값에 따라 달라집니다.
+                """,
+            example = "3600",
+            requiredMode = Schema.RequiredMode.REQUIRED)
         long expiresIn) {
 
   /**

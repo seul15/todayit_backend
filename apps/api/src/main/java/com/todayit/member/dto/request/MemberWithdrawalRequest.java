@@ -16,23 +16,46 @@ import java.nio.charset.StandardCharsets;
  * @param authorizationCode GOOGLE·KAKAO에서 새로 발급받은 인가 코드
  * @param redirectUri 해당 인가 코드를 요청할 때 사용한 Redirect URI
  */
-@Schema(description = "회원 탈퇴 본인 확인 요청. 가입 방식에 따라 필요한 필드만 전달합니다.")
+@Schema(description = "회원 탈퇴 본인 확인 요청입니다. 가입 방식에 따라 필요한 필드만 전달합니다.")
 public record MemberWithdrawalRequest(
     @Schema(
-            description = "LOCAL 회원의 현재 비밀번호입니다. UTF-8 기준 최대 72바이트이며, 소셜 회원은 전달하지 않습니다.",
+            description =
+                """
+                LOCAL 회원의 현재 비밀번호입니다.
+
+                - LOCAL 회원은 필수이며 UTF-8 기준 최대 72바이트입니다.
+                - GOOGLE·KAKAO 회원은 생략합니다.
+                """,
             example = "CurrentPassword123!",
             format = "password",
-            accessMode = Schema.AccessMode.WRITE_ONLY)
+            accessMode = Schema.AccessMode.WRITE_ONLY,
+            nullable = true,
+            requiredMode = Schema.RequiredMode.NOT_REQUIRED)
         String password,
     @Schema(
-            description = "GOOGLE·KAKAO 회원만 입력합니다. 탈퇴용 OAuth 인증 과정에서 새로 발급받은 인가 코드입니다.",
-            example = "authorization-code")
+            description =
+                """
+                탈퇴용 OAuth 인증 과정에서 새로 발급받은 인가 코드입니다.
+
+                - GOOGLE·KAKAO 회원은 필수입니다.
+                - LOCAL 회원은 생략합니다.
+                """,
+            example = "authorization-code",
+            nullable = true,
+            requiredMode = Schema.RequiredMode.NOT_REQUIRED)
         String authorizationCode,
     @Schema(
             description =
-                "GOOGLE·KAKAO 회원만 입력합니다. 인가 코드 발급 시 사용한 Redirect URI와 완전히 동일해야 하며, "
-                    + "백엔드에 등록된 허용 URI만 사용할 수 있습니다.",
-            example = "http://localhost:3000/oauth/google/callback")
+                """
+                인가 코드를 발급받을 때 사용한 Redirect URI입니다.
+
+                - GOOGLE·KAKAO 회원은 필수이며 인가 요청 URI와 동일해야 합니다.
+                - 백엔드에 등록된 허용 URI만 사용할 수 있습니다.
+                - LOCAL 회원은 생략합니다.
+                """,
+            example = "http://localhost:3000/oauth/google/callback",
+            nullable = true,
+            requiredMode = Schema.RequiredMode.NOT_REQUIRED)
         String redirectUri) {
 
   /**

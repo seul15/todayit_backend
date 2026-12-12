@@ -11,7 +11,7 @@ import java.time.LocalDateTime;
  * @param profileImage 변경된 프로필 이미지 URL
  * @param updatedAt 회원정보 수정 시각
  */
-@Schema(description = "프로필 이미지 등록, 변경 및 삭제 응답")
+@Schema(description = "프로필 이미지 등록, 변경 및 삭제 응답입니다.")
 public record MemberProfileImageResponse(
     @Schema(
             description = "회원 식별자입니다.",
@@ -19,16 +19,28 @@ public record MemberProfileImageResponse(
             requiredMode = Schema.RequiredMode.REQUIRED)
         String memberId,
     @Schema(
-            description = "변경된 프로필 이미지 URL입니다. 이미지 삭제 또는 기본 이미지 상태라면 null을 반환합니다.",
+            description =
+                """
+                변경된 프로필 이미지 URL입니다.
+
+                - 등록 또는 교체에 성공하면 새 이미지 URL을 반환합니다.
+                - 삭제 후 또는 기본 이미지 상태이면 `null`을 반환합니다.
+                """,
             example = "https://example.com/profile.png",
-            requiredMode = Schema.RequiredMode.NOT_REQUIRED,
-            nullable = true)
+            nullable = true,
+            requiredMode = Schema.RequiredMode.REQUIRED)
         String profileImage,
     @Schema(
-            description = "회원정보 최종 수정 시각입니다. 수정 이력이 없으면 null일 수 있습니다.",
+            description =
+                """
+                회원정보 최종 수정 일시입니다.
+
+                - ISO 8601 형식(`yyyy-MM-dd'T'HH:mm:ss`)으로 반환합니다.
+                - 수정 이력이 없으면 `null`을 반환할 수 있습니다.
+                """,
             example = "2026-11-11T07:00:00",
-            requiredMode = Schema.RequiredMode.NOT_REQUIRED,
-            nullable = true)
+            nullable = true,
+            requiredMode = Schema.RequiredMode.REQUIRED)
         LocalDateTime updatedAt) {
 
   /**

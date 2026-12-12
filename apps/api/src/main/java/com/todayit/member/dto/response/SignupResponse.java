@@ -23,38 +23,106 @@ import java.time.LocalDateTime;
  * @param expiresIn Access Token 유효 시간(초). 발급 실패 시 null
  */
 @JsonInclude(JsonInclude.Include.ALWAYS)
-@Schema(description = "회원가입 성공 응답 데이터")
+@Schema(description = "회원가입 및 후속 처리 결과 응답입니다.")
 public record SignupResponse(
-    @Schema(description = "생성된 회원 식별자입니다.", example = "123e4567-e89b-12d3-a456-426614174000")
+    @Schema(
+            description = "생성된 회원 식별자입니다.",
+            example = "123e4567-e89b-12d3-a456-426614174000",
+            requiredMode = Schema.RequiredMode.REQUIRED)
         String memberId,
     @Schema(
-            description = "LOCAL 회원 이메일입니다. GOOGLE·KAKAO 회원은 null입니다.",
-            example = "user@example.com")
+            description =
+                """
+                LOCAL 회원 이메일입니다.
+
+                - GOOGLE·KAKAO 회원은 `null`을 반환합니다.
+                """,
+            example = "user@example.com",
+            nullable = true,
+            requiredMode = Schema.RequiredMode.REQUIRED)
         String email,
-    @Schema(description = "회원 닉네임입니다.", example = "오늘") String nickname,
-    @Schema(description = "커플 연결 여부입니다.", example = "false") boolean coupleConnected,
-    @Schema(description = "회원 생성 시각입니다. ISO-8601 형식입니다.", example = "2026-10-11T09:00:00")
+    @Schema(
+            description = "회원 닉네임입니다.",
+            example = "오늘이",
+            requiredMode = Schema.RequiredMode.REQUIRED)
+        String nickname,
+    @Schema(
+            description =
+                """
+                커플 연결 여부입니다.
+
+                - 회원가입 직후에는 `false`를 반환합니다.
+                """,
+            example = "false",
+            requiredMode = Schema.RequiredMode.REQUIRED)
+        boolean coupleConnected,
+    @Schema(
+            description =
+                """
+                회원 생성 일시입니다.
+
+                - ISO 8601 형식(`yyyy-MM-dd'T'HH:mm:ss`)으로 반환합니다.
+                """,
+            example = "2026-10-11T09:00:00",
+            requiredMode = Schema.RequiredMode.REQUIRED)
         LocalDateTime createdAt,
-    @Schema(description = "등록한 이미지 URL입니다. 미첨부 또는 등록 성공 미확인 시 null입니다.", nullable = true)
+    @Schema(
+            description =
+                """
+                등록한 프로필 이미지 URL입니다.
+
+                - `profileImageStatus`가 `UPLOADED`이면 등록된 URL을 반환합니다.
+                - 미첨부 또는 등록 성공 미확인 시 `null`을 반환합니다.
+                """,
+            example = "https://example.com/profile.png",
+            nullable = true,
+            requiredMode = Schema.RequiredMode.REQUIRED)
         String profileImage,
     @Schema(
-            description = "이미지 등록 결과입니다. NOT_REQUESTED: 미첨부, UPLOADED: 등록 성공, FAILED: 등록 성공 미확인.",
-            example = "UPLOADED")
+            description =
+                """
+                프로필 이미지 등록 결과입니다.
+
+                - `NOT_REQUESTED`: 이미지 미첨부
+                - `UPLOADED`: 이미지 등록 완료
+                - `FAILED`: 이미지 등록 성공 미확인. 로그인 후 조회하여 필요하면 다시 등록합니다.
+                """,
+            example = "UPLOADED",
+            requiredMode = Schema.RequiredMode.REQUIRED)
         ProfileImageStatus profileImageStatus,
     @Schema(
-            description = "자동 로그인 및 인증 API 호출에 사용할 Access Token입니다. 발급 실패 시 null입니다.",
+            description =
+                """
+                자동 로그인 및 API 인증에 사용할 Access Token입니다.
+
+                - 자동 로그인 실패 시 `null`을 반환합니다.
+                """,
             example = "eyJ...",
-            nullable = true)
+            nullable = true,
+            requiredMode = Schema.RequiredMode.REQUIRED)
         String accessToken,
     @Schema(
-            description = "토큰 갱신 및 로그아웃에 사용할 Refresh Token입니다. 발급 실패 시 null입니다.",
+            description =
+                """
+                토큰 갱신 및 로그아웃에 사용할 Refresh Token입니다.
+
+                - 자동 로그인 실패 시 `null`을 반환합니다.
+                """,
             example = "example-refresh-token",
-            nullable = true)
+            nullable = true,
+            requiredMode = Schema.RequiredMode.REQUIRED)
         String refreshToken,
     @Schema(
-            description = "Access Token의 유효 시간(초)입니다. 실제 설정값을 반환하며 발급 실패 시 null입니다.",
+            description =
+                """
+                Access Token 유효 시간(초)입니다.
+
+                - 서버의 JWT 설정값에 따라 달라집니다.
+                - 자동 로그인 실패 시 `null`을 반환합니다.
+                """,
             example = "3600",
-            nullable = true)
+            nullable = true,
+            requiredMode = Schema.RequiredMode.REQUIRED)
         Long expiresIn) {
 
   /**

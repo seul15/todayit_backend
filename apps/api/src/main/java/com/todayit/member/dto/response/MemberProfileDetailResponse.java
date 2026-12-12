@@ -17,7 +17,7 @@ import java.util.List;
  * @param preferredThemes 선호 테마 이름 목록
  * @param updatedAt 회원정보 최종 수정 시각
  */
-@Schema(description = "회원 프로필 상세 조회 응답")
+@Schema(description = "회원 프로필 상세 조회 응답입니다.")
 public record MemberProfileDetailResponse(
     @Schema(
             description = "회원 식별자입니다.",
@@ -25,34 +25,66 @@ public record MemberProfileDetailResponse(
             requiredMode = Schema.RequiredMode.REQUIRED)
         String memberId,
     @Schema(
-            description = "LOCAL 회원 이메일입니다. Google·Kakao 회원은 null을 반환합니다.",
+            description =
+                """
+                LOCAL 회원 이메일입니다.
+
+                - GOOGLE·KAKAO 회원은 `null`을 반환합니다.
+                """,
             example = "user@example.com",
-            requiredMode = Schema.RequiredMode.NOT_REQUIRED,
-            nullable = true)
+            nullable = true,
+            requiredMode = Schema.RequiredMode.REQUIRED)
         String email,
-    @Schema(description = "회원 닉네임입니다.", example = "오늘", requiredMode = Schema.RequiredMode.REQUIRED)
+    @Schema(
+            description = "회원 닉네임입니다.",
+            example = "오늘이",
+            requiredMode = Schema.RequiredMode.REQUIRED)
         String nickname,
     @Schema(
-            description = "등록된 프로필 이미지 URL입니다. 기본 이미지 상태라면 null을 반환합니다.",
+            description =
+                """
+                등록된 프로필 이미지 URL입니다.
+
+                - 등록한 이미지가 없거나 기본 이미지 상태이면 `null`을 반환합니다.
+                """,
             example = "https://example.com/profile.png",
-            requiredMode = Schema.RequiredMode.NOT_REQUIRED,
-            nullable = true)
+            nullable = true,
+            requiredMode = Schema.RequiredMode.REQUIRED)
         String profileImage,
     @Schema(
-            description = "선호 지역 목록입니다. 설정하지 않았으면 빈 배열을 반환하며 최대 1개까지 포함합니다.",
+            description =
+                """
+                회원의 선호 지역 목록입니다.
+
+                - 지정된 지역 중 최대 1개를 반환합니다.
+                - 설정하지 않았으면 빈 배열(`[]`)을 반환합니다.
+                - 각 지역은 `sidoCode`(2자리), `sigunguCode`(3자리) 문자열로 구성합니다.
+                """,
+            example = "[{\"sidoCode\":\"11\",\"sigunguCode\":\"440\"}]",
             requiredMode = Schema.RequiredMode.REQUIRED)
         List<PreferredRegionCode> preferredRegions,
     @Schema(
             description =
-                "선호 테마 이름 목록입니다. 코스 콘셉트와 동일한 이름을 사용하며, " + "설정하지 않았으면 빈 배열을 반환하고 최대 2개까지 포함합니다.",
+                """
+                회원의 선호 테마 이름 목록입니다.
+
+                - 코스 콘셉트와 동일한 이름을 사용하며 최대 2개를 선택한 순서대로 반환합니다.
+                - 설정하지 않았으면 빈 배열(`[]`)을 반환합니다.
+                """,
             example = "[\"조용함\",\"로맨틱\"]",
             requiredMode = Schema.RequiredMode.REQUIRED)
         List<String> preferredThemes,
     @Schema(
-            description = "회원정보 최종 수정 시각입니다. 수정 이력이 없으면 null일 수 있습니다.",
+            description =
+                """
+                회원정보 최종 수정 일시입니다.
+
+                - ISO 8601 형식(`yyyy-MM-dd'T'HH:mm:ss`)으로 반환합니다.
+                - 수정 이력이 없으면 `null`을 반환할 수 있습니다.
+                """,
             example = "2026-11-11T07:00:00",
-            requiredMode = Schema.RequiredMode.NOT_REQUIRED,
-            nullable = true)
+            nullable = true,
+            requiredMode = Schema.RequiredMode.REQUIRED)
         LocalDateTime updatedAt) {
 
   /** 선호 지역과 테마 목록을 불변으로 보관합니다. */
