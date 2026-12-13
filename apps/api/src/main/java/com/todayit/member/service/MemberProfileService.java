@@ -24,6 +24,8 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import org.hibernate.exception.ConstraintViolationException;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -31,6 +33,8 @@ import org.springframework.transaction.annotation.Transactional;
 /** 회원 프로필 변경과 약관 동의 검증을 처리합니다. */
 @Service
 public class MemberProfileService {
+
+  private static final Logger LOG = LoggerFactory.getLogger(MemberProfileService.class);
 
   private static final String PROFILE_IMAGE_AGREEMENT_CODE = "PROFILE_IMAGE";
   private static final String PREFERENCE_AGREEMENT_CODE = "PREFERENCE";
@@ -144,6 +148,7 @@ public class MemberProfileService {
     int updated = memberRepository.updateProfileImage(memberId, profileImage, now);
 
     if (updated != 1) {
+      LOG.warn("프로필 이미지 변경 거부: memberId={}, updatedRows={}", memberId, updated);
       throw new BusinessException(MemberErrorCode.MEMBER_NOT_FOUND);
     }
 
@@ -190,6 +195,7 @@ public class MemberProfileService {
     if (settingPreference
         && !memberAgreementRepository.existsAgreedActiveAgreement(
             memberId, PREFERENCE_AGREEMENT_CODE)) {
+      LOG.debug("선호 정보 변경 거부: code={}", MemberErrorCode.PREFERENCE_CONSENT_REQUIRED.code());
       throw new BusinessException(MemberErrorCode.PREFERENCE_CONSENT_REQUIRED);
     }
 
@@ -315,6 +321,7 @@ public class MemberProfileService {
    */
   private void requireProfileImageConsent(boolean agreed) {
     if (!agreed) {
+      LOG.debug("프로필 이미지 등록 거부: code={}", MemberErrorCode.PROFILE_IMAGE_CONSENT_REQUIRED.code());
       throw new BusinessException(MemberErrorCode.PROFILE_IMAGE_CONSENT_REQUIRED);
     }
   }
@@ -392,6 +399,7 @@ public class MemberProfileService {
 
     // 최초 변경은 허용, 이후 변경은 90일 제한
     if (lastUpdatedAt != null && now.isBefore(lastUpdatedAt.plusDays(90))) {
+      LOG.debug("닉네임 변경 거부: code={}", MemberErrorCode.NICKNAME_CHANGE_TOO_SOON.code());
       throw new BusinessException(MemberErrorCode.NICKNAME_CHANGE_TOO_SOON);
     }
 

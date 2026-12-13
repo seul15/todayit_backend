@@ -93,6 +93,7 @@ public class SignupFacade {
   @Transactional(propagation = Propagation.NEVER)
   public SignupResult signup(SignupCommand command, List<MultipartFile> files) {
     boolean hasImage = files != null && !files.isEmpty();
+    LOG.debug("회원가입 처리 시작: provider={}, hasImage={}", command.provider(), hasImage);
 
     if (hasImage) {
       memberProfileService.validateSignupProfileImageConsent(command.agreements());
@@ -100,7 +101,15 @@ public class SignupFacade {
     }
 
     // 회원 생성이 커밋된 뒤에만 이미지 등록과 토큰 발급을 진행한다.
-    Member member = createMember(command);
+    Member member;
+    try {
+      member = createMember(command);
+    } catch (BusinessException exception) {
+      LOG.debug(
+          "회원 생성 거부: provider={}, code={}", command.provider(), exception.getErrorCode().code());
+      throw exception;
+    }
+    LOG.debug("회원 생성 커밋 완료: memberId={}, provider={}", member.getId(), command.provider());
 
     MemberProfileResult profileResult =
         hasImage ? uploadSignupProfileImage(member.getId(), files.getFirst()) : null;
@@ -148,7 +157,10 @@ public class SignupFacade {
         throw exception;
       }
 
-      LOG.error("회원가입 후 프로필 이미지 등록에 실패했습니다. memberId={}", memberId, exception);
+      LOG.error(
+          "회원가입 후 프로필 이미지 등록 실패: memberId={}, error={}",
+          memberId,
+          exception.getClass().getSimpleName());
       return null;
     }
   }
@@ -174,7 +186,10 @@ public class SignupFacade {
         | TransactionSystemException
         | RedisSystemException
         | JwtException exception) {
-      LOG.error("회원가입 후 로그인 토큰 발급에 실패했습니다. memberId={}", member.getId(), exception);
+      LOG.error(
+          "회원가입 후 로그인 토큰 발급 실패: memberId={}, error={}",
+          member.getId(),
+          exception.getClass().getSimpleName());
       return null;
     }
   }
@@ -231,7 +246,10 @@ public class SignupFacade {
       // DB 가입은 이미 성공했으므로 Redis 정리 실패 때문에
       // 클라이언트에 회원가입 실패를 반환하지 않음
       // 남은 토큰이 재사용되더라도 DB UNIQUE 제약으로 중복 가입 방어
-      LOG.error("Google 회원가입 완료 후 임시 토큰 삭제에 실패했습니다. memberId={}", member.getId(), exception);
+      LOG.error(
+          "Google 회원가입 완료 후 임시 토큰 삭제 실패: memberId={}, error={}",
+          member.getId(),
+          exception.getClass().getSimpleName());
     }
 
     return member;
@@ -259,7 +277,10 @@ public class SignupFacade {
     } catch (DataAccessException exception) {
       // 회원가입은 이미 완료되었으므로 Redis 정리 실패로
       // 사용자에게 회원가입 실패 응답을 반환하지 않음
-      LOG.error("Kakao 회원가입 완료 후 임시 토큰 삭제에 실패했습니다. memberId={}", member.getId(), exception);
+      LOG.error(
+          "Kakao 회원가입 완료 후 임시 토큰 삭제 실패: memberId={}, error={}",
+          member.getId(),
+          exception.getClass().getSimpleName());
     }
 
     return member;

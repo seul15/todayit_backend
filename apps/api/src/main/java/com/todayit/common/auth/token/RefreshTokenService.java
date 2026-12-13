@@ -256,6 +256,7 @@ public class RefreshTokenService {
       throw exception;
     }
 
+    LOG.debug("Redis 로그인 세션 생성 완료: memberId={}", memberId);
     // Refresh Token 원문은 서버에 저장하지 않고 클라이언트에 반환
     return new RefreshTokenResult(token, sessionId);
   }
@@ -344,6 +345,7 @@ public class RefreshTokenService {
 
     // 존재하지 않거나 이미 무효화된 토큰이면 종료
     if (sessionId == null) {
+      LOG.debug("로그인 세션 삭제 대상 없음: memberId={}", memberId);
       return;
     }
 
@@ -368,7 +370,10 @@ public class RefreshTokenService {
       if (exception != failure) {
         failure.addSuppressed(exception);
       }
-      LOG.error("생성 미확인 로그인 세션 정리에 실패했습니다. memberId={}", memberId, exception);
+      LOG.error(
+          "생성 미확인 로그인 세션 정리 실패: memberId={}, error={}",
+          memberId,
+          exception.getClass().getSimpleName());
     }
   }
 
@@ -398,6 +403,8 @@ public class RefreshTokenService {
 
     if (deleted == null) {
       LOG.warn("로그인 세션 삭제 결과를 확인할 수 없습니다. memberId={}", memberId);
+    } else {
+      LOG.debug("Redis 로그인 세션 삭제 처리 완료: memberId={}, deleted={}", memberId, deleted);
     }
   }
 
@@ -425,8 +432,11 @@ public class RefreshTokenService {
             TOKEN_KEY_PREFIX);
 
     if (deletedSessions == null) {
+      LOG.error("전체 로그인 세션 삭제 결과 확인 실패: memberId={}", memberId);
       throw new IllegalStateException("로그인 세션 삭제 결과를 확인할 수 없습니다.");
     }
+
+    LOG.debug("Redis 전체 로그인 세션 삭제 처리 완료: memberId={}, count={}", memberId, deletedSessions);
   }
 
   /**

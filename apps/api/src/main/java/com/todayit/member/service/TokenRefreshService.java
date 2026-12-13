@@ -8,12 +8,16 @@ import com.todayit.member.exception.MemberErrorCode;
 import com.todayit.member.repository.MemberRepository;
 import com.todayit.member.service.model.TokenRefreshResult;
 import java.util.List;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 /** Refresh Token으로 Access Token을 갱신합니다. */
 @Service
 public class TokenRefreshService {
+
+  private static final Logger LOG = LoggerFactory.getLogger(TokenRefreshService.class);
 
   private final RefreshTokenService refreshTokenService;
   private final JwtTokenProvider jwtTokenProvider;
@@ -53,12 +57,17 @@ public class TokenRefreshService {
     String memberId =
         refreshTokenService
             .findMemberId(refreshToken)
-            .orElseThrow(() -> new BusinessException(MemberErrorCode.REFRESH_TOKEN_INVALID));
+            .orElseThrow(
+                () -> {
+                  LOG.debug("토큰 갱신 거부: reason=invalidRefreshToken");
+                  return new BusinessException(MemberErrorCode.REFRESH_TOKEN_INVALID);
+                });
 
     // 회원 탈퇴와 동일한 회원 행을 잠그고 최신 활성 상태를 확인합니다.
     boolean active = memberRepository.findActiveStatusForUpdate(memberId).orElse(false);
 
     if (!active) {
+      LOG.debug("토큰 갱신 거부: reason=inactiveOrMissingMember");
       throw new BusinessException(MemberErrorCode.REFRESH_TOKEN_INVALID);
     }
 
@@ -66,6 +75,7 @@ public class TokenRefreshService {
     List<String> roles = memberRepository.findRoleNamesByMemberId(memberId);
 
     if (roles.isEmpty()) {
+      LOG.error("토큰 갱신에 필요한 회원 권한이 없습니다. memberId={}", memberId);
       throw new IllegalStateException("회원 권한 정보가 없습니다.");
     }
 
@@ -73,7 +83,11 @@ public class TokenRefreshService {
     RefreshTokenResult rotatedToken =
         refreshTokenService
             .rotate(refreshToken, memberId)
-            .orElseThrow(() -> new BusinessException(MemberErrorCode.REFRESH_TOKEN_INVALID));
+            .orElseThrow(
+                () -> {
+                  LOG.debug("토큰 갱신 거부: reason=rotationRejected");
+                  return new BusinessException(MemberErrorCode.REFRESH_TOKEN_INVALID);
+                });
 
     // 기존 로그인 세션 ID를 유지하면서 새 Access Token 생성
     String accessToken =

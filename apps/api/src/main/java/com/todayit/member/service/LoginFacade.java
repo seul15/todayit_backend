@@ -146,7 +146,8 @@ public class LoginFacade {
     try {
       refreshTokenService.delete(refreshToken.token(), memberId);
     } catch (RuntimeException exception) {
-      LOG.error("로그인 세션 보상 삭제에 실패했습니다. memberId={}", memberId, exception);
+      LOG.error(
+          "로그인 세션 보상 삭제 실패: memberId={}, error={}", memberId, exception.getClass().getSimpleName());
     }
   }
 

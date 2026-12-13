@@ -45,6 +45,8 @@ import com.todayit.member.service.model.TokenRefreshResult;
 import com.todayit.member.util.EmailNormalizer;
 import io.swagger.v3.oas.annotations.Hidden;
 import java.util.List;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
@@ -63,6 +65,9 @@ import org.springframework.web.multipart.MultipartFile;
 @RestController
 @RequestMapping("/api/v1/auth")
 public class AuthController implements AuthApiDocs {
+
+  private static final Logger LOG = LoggerFactory.getLogger(AuthController.class);
+
   private final LoginRequestService loginRequestService;
   private final LogoutService logoutService;
   private final SignupService signupService;
@@ -128,6 +133,7 @@ public class AuthController implements AuthApiDocs {
 
     LoginResult result = loginRequestService.login(request.toCommand());
 
+    LOG.info("LOCAL 로그인 완료: memberId={}", result.member().memberId());
     return ResponseEntity.ok(CommonResponse.success(LoginResponse.from(result)));
   }
 
@@ -152,6 +158,7 @@ public class AuthController implements AuthApiDocs {
         googleLoginService.login(request.authorizationCode(), request.redirectUri());
 
     // 신규 회원 여부에 맞게 응답 필드를 구성하고 공통 성공 형식으로 반환
+    LOG.info("Google 인증 처리 완료: isNewMember={}", result.isNewMember());
     return ResponseEntity.ok(CommonResponse.success(GoogleLoginResponse.from(result)));
   }
 
@@ -175,6 +182,7 @@ public class AuthController implements AuthApiDocs {
         kakaoLoginService.login(request.authorizationCode(), request.redirectUri());
 
     // 기존 회원 또는 신규 회원에 맞는 응답 반환
+    LOG.info("Kakao 인증 처리 완료: isNewMember={}", result.isNewMember());
     return ResponseEntity.ok(CommonResponse.success(KakaoLoginResponse.from(result)));
   }
 
@@ -199,7 +207,7 @@ public class AuthController implements AuthApiDocs {
     // 현재 기기의 로그인 세션만 종료
     logoutService.logout(memberId, request.refreshToken());
 
-    // 로그아웃 완료
+    LOG.info("로그아웃 요청 처리 완료: memberId={}", memberId);
     return ResponseEntity.noContent().build();
   }
 
@@ -227,6 +235,7 @@ public class AuthController implements AuthApiDocs {
 
     boolean available = signupService.isEmailAvailable(normalizedEmail);
 
+    LOG.debug("이메일 중복 확인 완료: available={}", available);
     return ResponseEntity.ok(
         CommonResponse.success(new EmailAvailabilityResponse(normalizedEmail, available)));
   }
@@ -279,6 +288,12 @@ public class AuthController implements AuthApiDocs {
 
     SignupResult result = signupFacade.signup(request.toCommand(), files);
 
+    LOG.info(
+        "회원가입 처리 완료: memberId={}, provider={}, profileImageStatus={}, automaticLogin={}",
+        result.member().getId(),
+        request.provider(),
+        result.profileImageStatus(),
+        result.loginResult() != null);
     return ResponseEntity.status(HttpStatus.CREATED)
         .body(CommonResponse.success(SignupResponse.from(result)));
   }
@@ -316,6 +331,7 @@ public class AuthController implements AuthApiDocs {
             emailVerificationService.getCodeExpirationSeconds(),
             emailVerificationService.getResendCooldownSeconds());
 
+    LOG.info("이메일 인증번호 발급 요청 처리 완료: purpose={}", request.purpose());
     return ResponseEntity.ok(CommonResponse.success(response));
   }
 
@@ -359,6 +375,7 @@ public class AuthController implements AuthApiDocs {
             request.purpose(),
             emailVerificationService.getVerificationTokenExpirationSeconds());
 
+    LOG.info("이메일 인증 완료: purpose={}", request.purpose());
     return ResponseEntity.ok(CommonResponse.success(response));
   }
 
@@ -380,6 +397,7 @@ public class AuthController implements AuthApiDocs {
 
     passwordResetService.resetPassword(request.resetToken(), request.newPassword());
 
+    LOG.info("비밀번호 재설정 완료");
     return ResponseEntity.noContent().build();
   }
 
@@ -398,6 +416,7 @@ public class AuthController implements AuthApiDocs {
 
     TokenRefreshResult result = tokenRefreshService.refresh(request.refreshToken());
 
+    LOG.debug("로그인 토큰 갱신 완료");
     return ResponseEntity.ok(CommonResponse.success(TokenRefreshResponse.from(result)));
   }
 }

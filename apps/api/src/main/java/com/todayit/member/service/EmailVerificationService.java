@@ -16,6 +16,8 @@ import java.time.Duration;
 import java.util.Base64;
 import java.util.List;
 import java.util.UUID;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.data.redis.core.script.RedisScript;
@@ -24,6 +26,9 @@ import org.springframework.stereotype.Service;
 /** 이메일 인증번호와 목적별 인증 완료 토큰의 발급·검증·무효화를 관리합니다. */
 @Service
 public class EmailVerificationService {
+
+  private static final Logger LOG = LoggerFactory.getLogger(EmailVerificationService.class);
+
   // 실제 인증번호를 저장하는 Redis Key prefix
   private static final String CODE_KEY_PREFIX = "auth:email-verification:code:";
   // 인증번호 재발송 제한을 저장하는 Redis Key prefix
@@ -446,6 +451,7 @@ public class EmailVerificationService {
       String generation = signupProofService.refresh(MemberProvider.LOCAL, normalizedEmail);
 
       if (generation == null) {
+        LOG.debug("이메일 인증 거부: purpose={}, reason=expiredCode", purpose);
         throw new EmailVerificationCodeExpiredException();
       }
 
@@ -510,10 +516,12 @@ public class EmailVerificationService {
     }
 
     if (result == null) {
+      LOG.error("이메일 인증번호 검증 결과 확인 실패: purpose={}", purpose);
       throw new IllegalStateException("이메일 인증번호 검증 결과를 확인할 수 없습니다.");
     }
 
     if (result == -2L) {
+      LOG.debug("이메일 인증 거부: purpose={}, reason=expiredOrReplacedCode", purpose);
       throw new EmailVerificationCodeExpiredException();
     }
 
@@ -525,18 +533,22 @@ public class EmailVerificationService {
     }
 
     if (result == -3L) {
+      LOG.warn("이메일 인증 실패 횟수 초과로 자동 재발급 시도: purpose={}", purpose);
       return reissueAfterThreeFailures(
           normalizedEmail, keySuffix, previousCode, codePrefix, requestId);
     }
 
     if (result == -4L) {
+      LOG.debug("이메일 인증 자동 재발급 거부: purpose={}, reason=issuanceInProgress", purpose);
       throw new EmailVerificationResendTooSoonException();
     }
 
     if (result <= 0L) {
+      LOG.error("알 수 없는 이메일 인증 검증 결과: purpose={}, result={}", purpose, result);
       throw new IllegalStateException("알 수 없는 이메일 인증번호 검증 결과입니다.");
     }
 
+    LOG.debug("이메일 인증 실패: purpose={}, failureCount={}", purpose, result);
     throw new InvalidEmailVerificationCodeException(result, maxFailureCount);
   }
 
@@ -570,6 +582,7 @@ public class EmailVerificationService {
       // 기존 가입 인증 세대 또는 재설정 대상 회원 식별자를 유지합니다.
       activateSentCode(keySuffix, codePrefix + verificationCode, requestId);
 
+      LOG.info("이메일 인증번호 자동 재발급 완료");
       return EmailVerificationConfirmResult.reissued();
 
     } finally {
@@ -651,10 +664,12 @@ public class EmailVerificationService {
             .setIfAbsent(PENDING_KEY_PREFIX + keySuffix, requestId, PENDING_ISSUE_TTL);
 
     if (reserved == null) {
+      LOG.error("이메일 인증번호 발급 상태 확인 실패");
       throw new IllegalStateException("이메일 인증번호 발급 상태를 확인할 수 없습니다.");
     }
 
     if (!reserved) {
+      LOG.debug("이메일 인증번호 발급 거부: reason=issuanceInProgress");
       throw new EmailVerificationResendTooSoonException();
     }
 
@@ -694,6 +709,7 @@ public class EmailVerificationService {
             requestId);
 
     if (!Long.valueOf(1L).equals(activated)) {
+      LOG.error("발송한 이메일 인증번호 활성화 실패");
       throw new BusinessException(MemberErrorCode.EMAIL_VERIFICATION_ACTIVATION_FAILED);
     }
   }
@@ -809,6 +825,7 @@ public class EmailVerificationService {
     try {
       resendEmailClient.sendVerificationCode(email, verificationCode);
     } catch (RuntimeException exception) {
+      LOG.error("인증 이메일 발송 실패: error={}", exception.getClass().getSimpleName());
       // 해당 발송 요청이 소유한 재발송 제한만 해제
       redisTemplate.execute(
           RELEASE_RESEND_SCRIPT,
@@ -849,14 +866,17 @@ public class EmailVerificationService {
             checkCooldown ? "1" : "0");
 
     if (result == null) {
+      LOG.error("이메일 발송 제한 정보 확인 실패");
       throw new IllegalStateException("이메일 발송 제한 정보를 확인할 수 없습니다.");
     }
 
     if (result == -1L) {
+      LOG.warn("이메일 인증 발송 제한 적용");
       throw new BusinessException(MemberErrorCode.EMAIL_VERIFICATION_SEND_LIMIT_EXCEEDED);
     }
 
     if (result == -2L) {
+      LOG.debug("이메일 인증 발송 거부: reason=resendCooldown");
       throw new EmailVerificationResendTooSoonException();
     }
   }

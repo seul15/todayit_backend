@@ -12,6 +12,8 @@ import com.todayit.member.service.command.LoginCommand;
 import com.todayit.member.service.model.MemberLoginResult;
 import com.todayit.member.util.EmailNormalizer;
 import java.util.List;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.dao.DataAccessException;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
@@ -21,6 +23,8 @@ import org.springframework.transaction.annotation.Transactional;
 /** LOCAL 회원 인증과 인증된 회원의 로그인 정보 및 활성 상태 검증을 처리한다. */
 @Service
 public class MemberLoginService {
+
+  private static final Logger LOG = LoggerFactory.getLogger(MemberLoginService.class);
 
   private final MemberRepository memberRepository;
   private final PasswordEncoder passwordEncoder;
@@ -69,6 +73,7 @@ public class MemberLoginService {
     if (member == null) {
       // 회원이 없어도 BCrypt 검증을 수행해 로그인 응답 시간 차이를 줄임
       performDummyPasswordCheck(password);
+      LOG.debug("LOCAL 인증 거부: code={}", MemberErrorCode.LOGIN_FAILED.code());
       throw new LoginFailedException();
     }
 
@@ -76,11 +81,13 @@ public class MemberLoginService {
     if (!member.isActive()) {
       // 비활성 회원도 BCrypt 검증을 수행해 계정 상태에 따른 응답 시간 차이를 줄임
       performDummyPasswordCheck(password);
+      LOG.debug("LOCAL 인증 거부: code={}", MemberErrorCode.LOGIN_FAILED.code());
       throw new LoginFailedException();
     }
 
     // 로그인 실패 횟수가 5회 이상이면 로그인 차단
     if (loginAttemptService.isLocked(email)) {
+      LOG.debug("LOCAL 인증 거부: code={}", MemberErrorCode.LOGIN_LOCKED.code());
       throw new LoginLockedException();
     }
 
@@ -90,9 +97,11 @@ public class MemberLoginService {
       long failureCount = loginAttemptService.recordFailure(email);
 
       if (failureCount >= 5) {
+        LOG.warn("LOCAL 계정 로그인 잠금 적용: failureCount={}", failureCount);
         throw new LoginLockedException();
       }
 
+      LOG.debug("LOCAL 인증 실패: failureCount={}", failureCount);
       throw new LoginFailedException(failureCount);
     }
     MemberLoginResult result = createLoginResult(member);
@@ -118,6 +127,7 @@ public class MemberLoginService {
     List<String> roles = memberRepository.findRoleNamesByMemberId(member.getId());
 
     if (roles.isEmpty()) {
+      LOG.error("회원 권한 조회 결과가 비어 있습니다. memberId={}", member.getId());
       throw new IllegalStateException("회원 권한 정보가 없습니다.");
     }
 
@@ -137,6 +147,7 @@ public class MemberLoginService {
     boolean active = memberRepository.findActiveStatusForUpdate(memberId).orElse(false);
 
     if (!active) {
+      LOG.debug("토큰 발급 거부: code={}", MemberErrorCode.MEMBER_NOT_FOUND.code());
       throw new BusinessException(MemberErrorCode.MEMBER_NOT_FOUND);
     }
   }

@@ -18,6 +18,8 @@ import com.todayit.member.util.EmailNormalizer;
 import com.todayit.member.util.PasswordValidator;
 import java.time.LocalDateTime;
 import java.util.Optional;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -25,6 +27,8 @@ import org.springframework.transaction.annotation.Transactional;
 /** LOCAL 회원의 비밀번호 재설정을 처리한다. */
 @Service
 public class PasswordResetService {
+
+  private static final Logger LOG = LoggerFactory.getLogger(PasswordResetService.class);
 
   private final MemberRepository memberRepository;
   private final PasswordBlocklistRepository passwordBlocklistRepository;
@@ -137,6 +141,7 @@ public class PasswordResetService {
     // 기존 비밀번호 금칙어 검사
     if (passwordBlocklistRepository.existsByWordAndMatchTypeAndEnabledTrue(
         newPassword, BlocklistMatchType.EXACT)) {
+      LOG.debug("비밀번호 재설정 거부: reason=blockedPassword");
       throw new InvalidRequestException("쉽게 추측되거나 유출된 비밀번호입니다. 다른 비밀번호를 입력해 주세요.");
     }
 
@@ -154,6 +159,7 @@ public class PasswordResetService {
 
     // 기존 비밀번호와 동일한 값은 거부
     if (passwordEncoder.matches(newPassword, member.getPassword())) {
+      LOG.debug("비밀번호 재설정 거부: reason=samePassword");
       throw new InvalidRequestException("기존 비밀번호와 다른 비밀번호를 입력해 주세요.");
     }
 
@@ -168,6 +174,7 @@ public class PasswordResetService {
         memberRepository.updatePassword(member.getId(), encodedPassword, LocalDateTime.now());
 
     if (updated != 1) {
+      LOG.warn("비밀번호 변경 실패: memberId={}, updatedRows={}", memberId, updated);
       throw new InvalidEmailVerificationTokenException();
     }
 

@@ -12,11 +12,16 @@ import com.todayit.member.service.model.KakaoLoginResult;
 import com.todayit.member.service.model.LoginResult;
 import com.todayit.member.service.model.MemberLoginResult;
 import java.util.List;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
 
 /** Kakao 인증 결과를 Today-it 로그인 또는 회원가입 흐름으로 연결합니다. */
 @Service
 public class KakaoLoginService {
+
+  private static final Logger LOG = LoggerFactory.getLogger(KakaoLoginService.class);
+
   private final KakaoOAuthClient kakaoOAuthClient;
   private final MemberRepository memberRepository;
   private final KakaoSignupTokenService kakaoSignupTokenService;
@@ -73,6 +78,7 @@ public class KakaoLoginService {
         || identity.providerUserId() == null
         || identity.providerUserId().isBlank()
         || identity.providerUserId().length() > 255) {
+      LOG.debug("Kakao 인증 거부: reason=invalidIdentity");
       throw new BusinessException(MemberErrorCode.KAKAO_AUTHENTICATION_FAILED);
     }
 
@@ -93,6 +99,7 @@ public class KakaoLoginService {
 
     // 탈퇴했거나 비활성화된 기존 회원은 로그인 차단
     if (!member.isActive()) {
+      LOG.debug("Kakao 인증 거부: reason=inactiveMember");
       throw new BusinessException(MemberErrorCode.KAKAO_AUTHENTICATION_FAILED);
     }
 
@@ -102,9 +109,11 @@ public class KakaoLoginService {
     if (roles.isEmpty()) {
       // 회원 조회 이후 탈퇴가 완료되어 권한이 제거된 경우입니다.
       if (!memberRepository.existsByIdAndActiveTrue(member.getId())) {
+        LOG.debug("Kakao 인증 거부: reason=inactiveMember");
         throw new BusinessException(MemberErrorCode.KAKAO_AUTHENTICATION_FAILED);
       }
 
+      LOG.error("Kakao 회원의 권한 조회 결과가 비어 있습니다. memberId={}", member.getId());
       throw new IllegalStateException("회원 권한 정보가 없습니다.");
     }
 
@@ -141,6 +150,7 @@ public class KakaoLoginService {
     // Kakao 인증 서버 장애 또는 외부 API 요청 거부
     if (reason == KakaoOAuthException.Reason.PROVIDER_UNAVAILABLE
         || reason == KakaoOAuthException.Reason.PROVIDER_REQUEST_REJECTED) {
+      LOG.warn("Kakao OAuth 연동 실패: reason={}", reason);
       return new BusinessException(MemberErrorCode.KAKAO_AUTH_SERVER_ERROR);
     }
 
@@ -148,6 +158,7 @@ public class KakaoLoginService {
     if (reason == KakaoOAuthException.Reason.INVALID_AUTHORIZATION_CODE
         || reason == KakaoOAuthException.Reason.INVALID_ACCESS_TOKEN
         || reason == KakaoOAuthException.Reason.INVALID_USER_INFO) {
+      LOG.debug("Kakao OAuth 인증 거부: reason={}", reason);
       return new BusinessException(MemberErrorCode.KAKAO_AUTHENTICATION_FAILED);
     }
 

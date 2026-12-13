@@ -328,6 +328,7 @@ public class SignupService {
     boolean hasRequiredAgreement = currentAgreements.stream().anyMatch(Agreement::isRequired);
 
     if (!hasRequiredAgreement) {
+      LOG.error("회원가입에 필요한 필수 약관 정보가 없습니다.");
       throw new IllegalStateException("필수 약관 정보가 없습니다.");
     }
 
@@ -489,7 +490,7 @@ public class SignupService {
       try {
         emailVerificationService.invalidateVerificationToken(verificationToken);
       } catch (DataAccessException exception) {
-        LOG.error("회원가입 완료 후 이메일 인증 토큰 삭제에 실패했습니다.", exception);
+        LOG.error("회원가입 완료 후 이메일 인증 토큰 삭제 실패: error={}", exception.getClass().getSimpleName());
       }
     }
   }

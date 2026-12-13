@@ -96,7 +96,10 @@ public class MemberWithdrawalService {
       } catch (RuntimeException exception) {
         // 외부 소셜 연결 해제는 DB 트랜잭션 롤백으로 복구할 수 없다.
         LOG.error(
-            "소셜 연결 해제 후 자체 회원 탈퇴 실패. memberId={}, provider={}", memberId, provider, exception);
+            "소셜 연결 해제 후 자체 회원 탈퇴 실패: memberId={}, provider={}, error={}",
+            memberId,
+            provider,
+            exception.getClass().getSimpleName());
 
         throw exception;
       }
@@ -132,6 +135,10 @@ public class MemberWithdrawalService {
     if (member.getProviderUserId() == null
         || identity == null
         || !member.getProviderUserId().equals(identity.providerUserId())) {
+      LOG.warn(
+          "회원 탈퇴 본인 확인 실패: provider={}, code={}",
+          member.getProvider(),
+          MemberErrorCode.WITHDRAWAL_ACCOUNT_MISMATCH.code());
       throw new BusinessException(MemberErrorCode.WITHDRAWAL_ACCOUNT_MISMATCH);
     }
 
@@ -144,6 +151,7 @@ public class MemberWithdrawalService {
 
         throw new BusinessException(MemberErrorCode.KAKAO_UNLINK_FAILED);
       }
+      LOG.debug("Kakao 계정 연결 해제 완료: memberId={}", member.getId());
     } catch (KakaoOAuthException exception) {
       // 타임아웃 등에서는 카카오 측 연결 해제 여부가 불확실할 수 있다.
       // Access Token 등 인증 정보는 로그에 기록하지 않는다.
@@ -181,11 +189,16 @@ public class MemberWithdrawalService {
     if (member.getProviderUserId() == null
         || identity == null
         || !member.getProviderUserId().equals(identity.providerUserId())) {
+      LOG.warn(
+          "회원 탈퇴 본인 확인 실패: provider={}, code={}",
+          member.getProvider(),
+          MemberErrorCode.WITHDRAWAL_ACCOUNT_MISMATCH.code());
       throw new BusinessException(MemberErrorCode.WITHDRAWAL_ACCOUNT_MISMATCH);
     }
 
     try {
       googleOAuthClient.revoke(authenticated.accessToken());
+      LOG.debug("Google OAuth 권한 철회 완료: memberId={}", member.getId());
     } catch (GoogleOAuthException exception) {
       // 응답을 받지 못한 경우 Google 측 권한 철회 여부를 확인해야 한다.
       // Google Access Token은 로그에 기록하지 않는다.

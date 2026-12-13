@@ -5,6 +5,8 @@ import jakarta.servlet.http.HttpServletResponse;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.util.Map;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.http.MediaType;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.security.web.access.AccessDeniedHandler;
@@ -17,6 +19,8 @@ import tools.jackson.databind.json.JsonMapper;
  */
 @Component
 public class RestAccessDeniedHandler implements AccessDeniedHandler {
+
+  private static final Logger LOG = LoggerFactory.getLogger(RestAccessDeniedHandler.class);
 
   // 임시 오류 코드입니다.
   private static final String ERROR_CODE = "ACCESS_DENIED";
@@ -40,6 +44,7 @@ public class RestAccessDeniedHandler implements AccessDeniedHandler {
       HttpServletResponse response,
       AccessDeniedException accessDeniedException)
       throws IOException {
+    LOG.warn("접근 권한 거부: status=403, code={}", ERROR_CODE);
     response.setStatus(HttpServletResponse.SC_FORBIDDEN); // 권한이 없는 요청 -> HTTP 상태 코드를 403으로
     response.setContentType(MediaType.APPLICATION_JSON_VALUE);
     response.setCharacterEncoding(StandardCharsets.UTF_8.name());

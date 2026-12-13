@@ -5,6 +5,8 @@ import jakarta.servlet.http.HttpServletResponse;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.util.Map;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.http.MediaType;
 import org.springframework.security.core.AuthenticationException;
 import org.springframework.security.web.AuthenticationEntryPoint;
@@ -17,6 +19,8 @@ import tools.jackson.databind.json.JsonMapper;
  */
 @Component
 public class RestAuthenticationEntryPoint implements AuthenticationEntryPoint {
+
+  private static final Logger LOG = LoggerFactory.getLogger(RestAuthenticationEntryPoint.class);
 
   // 임시 오류 코드 입니다.
   private static final String ERROR_CODE = "AUTHENTICATION_REQUIRED";
@@ -40,6 +44,7 @@ public class RestAuthenticationEntryPoint implements AuthenticationEntryPoint {
       HttpServletResponse response,
       AuthenticationException authenticationException)
       throws IOException {
+    LOG.debug("인증 필요: status=401, code={}", ERROR_CODE);
     response.setStatus(HttpServletResponse.SC_UNAUTHORIZED); // 인증되지 않은 요청 -> HTTP 상태 코드를 401로
     response.setContentType(MediaType.APPLICATION_JSON_VALUE);
     response.setCharacterEncoding(StandardCharsets.UTF_8.name());

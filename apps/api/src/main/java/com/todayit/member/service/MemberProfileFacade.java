@@ -164,6 +164,7 @@ public class MemberProfileFacade {
       }
 
       deleteProfileFiles(memberId, findProfileFileIds(memberId));
+      LOG.debug("탈퇴 회원 프로필 파일 정리 요청 완료: memberId={}", memberId);
 
     } catch (RuntimeException exception) {
       LOG.error(
@@ -195,6 +196,7 @@ public class MemberProfileFacade {
         return;
       }
 
+      LOG.info("탈퇴 회원 프로필 파일 정리 재시도: count={}", memberIds.size());
       for (String memberId : memberIds) {
         cleanupWithdrawnProfileImages(memberId);
       }

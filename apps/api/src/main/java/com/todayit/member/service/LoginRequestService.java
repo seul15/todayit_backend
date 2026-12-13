@@ -82,10 +82,12 @@ public class LoginRequestService {
     Boolean acquired = redisTemplate.opsForValue().setIfAbsent(key, requestId, REQUEST_TTL);
 
     if (acquired == null) {
+      LOG.error("로그인 요청 선점 결과를 확인할 수 없습니다.");
       throw new IllegalStateException("로그인 요청 처리 상태를 확인할 수 없습니다.");
     }
 
     if (!acquired) {
+      LOG.debug("동시 로그인 요청 거부: code={}", MemberErrorCode.LOGIN_IN_PROGRESS.code());
       throw new BusinessException(MemberErrorCode.LOGIN_IN_PROGRESS);
     }
 

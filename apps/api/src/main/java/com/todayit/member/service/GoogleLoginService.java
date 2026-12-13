@@ -12,11 +12,16 @@ import com.todayit.member.service.model.GoogleLoginResult;
 import com.todayit.member.service.model.LoginResult;
 import com.todayit.member.service.model.MemberLoginResult;
 import java.util.List;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
 
 /** Google 인증 결과를 Today-it 회원 로그인 또는 회원가입 흐름으로 연결합니다. */
 @Service
 public class GoogleLoginService {
+
+  private static final Logger LOG = LoggerFactory.getLogger(GoogleLoginService.class);
+
   private final GoogleOAuthClient googleOAuthClient;
   private final MemberRepository memberRepository;
   private final GoogleSignupTokenService googleSignupTokenService;
@@ -69,6 +74,7 @@ public class GoogleLoginService {
         || identity.providerUserId() == null
         || identity.providerUserId().isBlank()
         || identity.providerUserId().length() > 255) {
+      LOG.debug("Google 인증 거부: reason=invalidIdentity");
       throw new BusinessException(MemberErrorCode.GOOGLE_AUTHENTICATION_FAILED);
     }
 
@@ -89,6 +95,7 @@ public class GoogleLoginService {
 
     // 탈퇴 등으로 비활성화된 기존 회원은 로그인 차단
     if (!member.isActive()) {
+      LOG.debug("Google 인증 거부: reason=inactiveMember");
       throw new BusinessException(MemberErrorCode.GOOGLE_AUTHENTICATION_FAILED);
     }
 
@@ -98,9 +105,11 @@ public class GoogleLoginService {
     if (roles.isEmpty()) {
       // 회원 조회 이후 탈퇴가 완료되어 권한이 제거된 경우입니다.
       if (!memberRepository.existsByIdAndActiveTrue(member.getId())) {
+        LOG.debug("Google 인증 거부: reason=inactiveMember");
         throw new BusinessException(MemberErrorCode.GOOGLE_AUTHENTICATION_FAILED);
       }
 
+      LOG.error("Google 회원의 권한 조회 결과가 비어 있습니다. memberId={}", member.getId());
       throw new IllegalStateException("회원 권한 정보가 없습니다.");
     }
 
@@ -137,12 +146,14 @@ public class GoogleLoginService {
 
     // Google 인증 서버 장애인 경우 서버 오류로 변환
     if (reason == GoogleOAuthException.Reason.PROVIDER_UNAVAILABLE) {
+      LOG.warn("Google OAuth 연동 실패: reason={}", reason);
       return new BusinessException(MemberErrorCode.GOOGLE_AUTH_SERVER_ERROR);
     }
 
     // 인가 코드 또는 ID Token이 유효하지 않은 경우 인증 실패 처리
     if (reason == GoogleOAuthException.Reason.INVALID_AUTHORIZATION_CODE
         || reason == GoogleOAuthException.Reason.INVALID_ID_TOKEN) {
+      LOG.debug("Google OAuth 인증 거부: reason={}", reason);
       return new BusinessException(MemberErrorCode.GOOGLE_AUTHENTICATION_FAILED);
     }
 

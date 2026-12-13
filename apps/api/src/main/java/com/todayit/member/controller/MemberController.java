@@ -24,6 +24,8 @@ import com.todayit.member.service.model.MemberProfileResult;
 import com.todayit.place.dto.response.PlaceResponse;
 import com.todayit.place.service.PlaceScrapQueryService;
 import com.todayit.place.service.model.PlaceScrapSort;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.Authentication;
@@ -42,6 +44,8 @@ import org.springframework.web.multipart.MultipartFile;
 @RestController
 @RequestMapping("/api/v1/members")
 public class MemberController implements MemberApiDocs {
+
+  private static final Logger LOG = LoggerFactory.getLogger(MemberController.class);
 
   private static final int DEFAULT_PAGE = 0;
   private static final int DEFAULT_SIZE = 20;
@@ -91,6 +95,7 @@ public class MemberController implements MemberApiDocs {
 
     boolean available = signupService.isNicknameAvailable(nickname);
 
+    LOG.debug("닉네임 중복 확인 완료: available={}", available);
     return ResponseEntity.ok(CommonResponse.success(new NicknameAvailabilityResponse(available)));
   }
 
@@ -132,6 +137,7 @@ public class MemberController implements MemberApiDocs {
 
     MemberProfileResult result = memberProfileFacade.uploadProfileImage(memberId, file);
 
+    LOG.info("프로필 이미지 등록 완료: memberId={}", memberId);
     return ResponseEntity.ok(CommonResponse.success(MemberProfileImageResponse.from(result)));
   }
 
@@ -149,6 +155,7 @@ public class MemberController implements MemberApiDocs {
     MemberProfileDetailsResult result =
         memberProfileService.updateProfile(authentication.getName(), request.toCommand());
 
+    LOG.info("회원 프로필 수정 요청 처리 완료: memberId={}", result.memberId());
     return ResponseEntity.ok(CommonResponse.success(MemberProfileResponse.from(result)));
   }
 
@@ -165,6 +172,7 @@ public class MemberController implements MemberApiDocs {
 
     MemberProfileDetailsResult result = memberProfileService.findProfile(authentication.getName());
 
+    LOG.debug("회원 프로필 조회 완료: memberId={}", result.memberId());
     return ResponseEntity.ok(CommonResponse.success(MemberProfileDetailResponse.from(result)));
   }
 
@@ -181,6 +189,7 @@ public class MemberController implements MemberApiDocs {
 
     MemberProfileResult result = memberProfileFacade.deleteProfileImage(authentication.getName());
 
+    LOG.info("프로필 이미지 삭제 요청 처리 완료: memberId={}", result.memberId());
     return ResponseEntity.ok(CommonResponse.success(MemberProfileImageResponse.from(result)));
   }
 
@@ -252,8 +261,10 @@ public class MemberController implements MemberApiDocs {
     // 요청값 형식을 검증한 뒤 Service 전용 Command로 변환합니다.
     request.validate();
 
-    memberWithdrawalService.withdraw(authentication.getName(), request.toCommand());
+    String memberId = authentication.getName();
+    memberWithdrawalService.withdraw(memberId, request.toCommand());
 
+    LOG.info("회원 탈퇴 처리 완료: memberId={}", memberId);
     return ResponseEntity.noContent().build();
   }
 }
