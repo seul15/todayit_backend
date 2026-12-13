@@ -206,7 +206,7 @@ public class SignupFacade {
   }
 
   /**
-   * Google 임시 가입 토큰을 검증한 뒤 실제 회원을 생성합니다.
+   * Google 임시 가입 토큰을 검증한 뒤 실제 회원을 생성한다.
    *
    * @param command GOOGLE 회원가입 정보
    * @return 생성된 Google 회원
@@ -236,7 +236,7 @@ public class SignupFacade {
   }
 
   /**
-   * Kakao 임시 가입 토큰을 검증한 뒤 회원을 생성합니다.
+   * Kakao 임시 가입 토큰을 검증한 뒤 회원을 생성한다.
    *
    * @param command KAKAO 회원가입 정보
    * @return 생성된 Kakao 회원

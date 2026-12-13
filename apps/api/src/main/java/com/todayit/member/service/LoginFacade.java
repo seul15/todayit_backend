@@ -19,7 +19,7 @@ import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionSynchronization;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
 
-/** 회원 인증과 Access Token 발급을 연결합니다. */
+/** 회원 인증과 Access Token 발급을 연결한다. */
 @Service
 public class LoginFacade {
   private static final Logger LOG = LoggerFactory.getLogger(LoginFacade.class);
@@ -29,7 +29,7 @@ public class LoginFacade {
   private final RefreshTokenService refreshTokenService;
 
   /**
-   * 회원 인증과 토큰 발급에 필요한 서비스를 주입받습니다.
+   * 회원 인증과 토큰 발급에 필요한 서비스를 주입받는다.
    *
    * @param memberLoginService 회원 로그인 인증 서비스
    * @param jwtTokenProvider Access Token 발급기

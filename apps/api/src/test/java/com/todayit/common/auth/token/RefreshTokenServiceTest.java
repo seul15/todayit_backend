@@ -64,7 +64,7 @@ class RefreshTokenServiceTest {
   @DisplayName("Refresh Token과 독립적인 로그인 세션 ID를 생성한다")
   void createsRefreshTokenWithIndependentSessionId() {
 
-    // Given
+    // given
     String memberId = "member-1";
 
     // Redis Lua 스크립트에서 생성 성공을 반환
@@ -76,10 +76,10 @@ class RefreshTokenServiceTest {
             anyString()))
         .thenReturn(1L);
 
-    // When
+    // when
     RefreshTokenResult result = refreshTokenService.create(memberId);
 
-    // Then
+    // then
     assertFalse(result.token().isBlank());
     assertFalse(result.sessionId().isBlank());
 
@@ -108,7 +108,7 @@ class RefreshTokenServiceTest {
   @DisplayName("Redis에서 로그인 세션 생성이 거부되면 예외를 발생시킨다")
   void rejectsFailedSessionCreation() {
 
-    // Given
+    // given
     when(redisTemplate.execute(
             ArgumentMatchers.<RedisScript<Long>>any(),
             anyList(),
@@ -117,7 +117,7 @@ class RefreshTokenServiceTest {
             anyString()))
         .thenReturn(0L);
 
-    // When & Then
+    // when & then
     assertThrows(
         DataAccessResourceFailureException.class, () -> refreshTokenService.create("member-1"));
     verify(redisTemplate)
@@ -174,7 +174,7 @@ class RefreshTokenServiceTest {
   @DisplayName("Refresh Token에 연결된 회원 식별자를 조회한다")
   void findsMemberIdByRefreshToken() {
 
-    // Given
+    // given
     String token = "refresh-token";
     String sessionId = "session-1";
     String memberId = "member-1";
@@ -187,10 +187,10 @@ class RefreshTokenServiceTest {
     // 세션 ID로 회원 ID 조회
     when(valueOperations.get("auth:refresh:" + sessionId)).thenReturn(memberId);
 
-    // When
+    // when
     Optional<String> result = refreshTokenService.findMemberId(token);
 
-    // Then
+    // then
     assertEquals(Optional.of(memberId), result);
   }
 
@@ -198,15 +198,15 @@ class RefreshTokenServiceTest {
   @DisplayName("존재하지 않는 Refresh Token은 회원을 조회할 수 없다")
   void rejectsUnknownRefreshToken() {
 
-    // Given
+    // given
     when(redisTemplate.opsForValue()).thenReturn(valueOperations);
 
     // Redis에 토큰 조회 정보가 없으면 null 반환
 
-    // When
+    // when
     Optional<String> result = refreshTokenService.findMemberId("unknown-token");
 
-    // Then
+    // then
     assertTrue(result.isEmpty());
   }
 
@@ -214,7 +214,7 @@ class RefreshTokenServiceTest {
   @DisplayName("Refresh Token 회전 시 기존 세션 ID를 유지한다")
   void rotatesRefreshTokenWithSameSessionId() {
 
-    // Given
+    // given
     String oldToken = "old-refresh-token";
     String memberId = "member-1";
     String sessionId = "session-1";
@@ -234,10 +234,10 @@ class RefreshTokenServiceTest {
             anyString()))
         .thenReturn(1L);
 
-    // When
+    // when
     RefreshTokenResult result = refreshTokenService.rotate(oldToken, memberId).orElseThrow();
 
-    // Then
+    // then
     assertNotEquals(oldToken, result.token());
     assertEquals(sessionId, result.sessionId());
 
@@ -261,15 +261,15 @@ class RefreshTokenServiceTest {
   @DisplayName("이미 무효화된 Refresh Token은 회전할 수 없다")
   void rejectsAlreadyRotatedToken() {
 
-    // Given
+    // given
     when(redisTemplate.opsForValue()).thenReturn(valueOperations);
 
     // 회전이 끝난 기존 토큰은 Redis에서 조회되지 않음
 
-    // When
+    // when
     Optional<RefreshTokenResult> result = refreshTokenService.rotate("old-token", "member-1");
 
-    // Then
+    // then
     assertTrue(result.isEmpty());
   }
 
@@ -277,7 +277,7 @@ class RefreshTokenServiceTest {
   @DisplayName("동시 갱신으로 Redis에서 회전이 거부되면 실패한다")
   void rejectsConcurrentRotation() {
 
-    // Given
+    // given
     String oldToken = "old-refresh-token";
     String sessionId = "session-1";
 
@@ -295,10 +295,10 @@ class RefreshTokenServiceTest {
             anyString()))
         .thenReturn(0L);
 
-    // When
+    // when
     Optional<RefreshTokenResult> result = refreshTokenService.rotate(oldToken, "member-1");
 
-    // Then
+    // then
     assertTrue(result.isEmpty());
   }
 
@@ -306,7 +306,7 @@ class RefreshTokenServiceTest {
   @DisplayName("로그인 세션이 유효하면 true를 반환한다")
   void checksActiveLoginSession() {
 
-    // Given
+    // given
     String memberId = "member-1";
     String sessionId = "session-1";
 
@@ -314,10 +314,10 @@ class RefreshTokenServiceTest {
 
     when(valueOperations.get("auth:refresh:" + sessionId)).thenReturn(memberId);
 
-    // When
+    // when
     boolean active = refreshTokenService.isSessionActive(sessionId, memberId);
 
-    // Then
+    // then
     assertTrue(active);
   }
 
@@ -325,7 +325,7 @@ class RefreshTokenServiceTest {
   @DisplayName("다른 회원의 로그인 세션은 유효하지 않다")
   void rejectsAnotherMembersLoginSession() {
 
-    // Given
+    // given
     String memberId = "member-1";
     String sessionId = "session-1";
 
@@ -333,10 +333,10 @@ class RefreshTokenServiceTest {
 
     when(valueOperations.get("auth:refresh:" + sessionId)).thenReturn("member-2");
 
-    // When
+    // when
     boolean active = refreshTokenService.isSessionActive(sessionId, memberId);
 
-    // Then
+    // then
     assertFalse(active);
   }
 
@@ -384,7 +384,7 @@ class RefreshTokenServiceTest {
   @Test
   @DisplayName("회원의 모든 로그인 세션 삭제를 요청한다")
   void deletesAllLoginSessions() {
-    // Given
+    // given
     String memberId = "member-1";
 
     when(redisTemplate.execute(
@@ -395,10 +395,10 @@ class RefreshTokenServiceTest {
             eq("auth:refresh:token:")))
         .thenReturn(0L);
 
-    // When
+    // when
     refreshTokenService.deleteAll(memberId);
 
-    // Then
+    // then
     verify(redisTemplate)
         .execute(
             ArgumentMatchers.<RedisScript<Long>>any(),
@@ -411,12 +411,12 @@ class RefreshTokenServiceTest {
   @Test
   @DisplayName("전체 로그인 세션 삭제 결과가 없으면 실패 처리한다")
   void rejectsMissingSessionDeletionResult() {
-    // Given
+    // given
     String memberId = "member-1";
 
     // Redis 실행 결과가 null인 상황을 Mock 기본값으로 재현합니다.
 
-    // When & Then
+    // when & then
     IllegalStateException exception =
         assertThrows(IllegalStateException.class, () -> refreshTokenService.deleteAll(memberId));
 

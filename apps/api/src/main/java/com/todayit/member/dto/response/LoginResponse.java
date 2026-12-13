@@ -1,11 +1,12 @@
 package com.todayit.member.dto.response;
 
 import com.todayit.member.service.model.LoginResult;
+import com.todayit.member.service.model.MemberLoginResult;
 import io.swagger.v3.oas.annotations.media.Schema;
 import java.util.List;
 
 /**
- * 로그인 성공 응답입니다.
+ * 로그인 성공 응답이다.
  *
  * @param accessToken API 인증에 사용할 Access Token
  * @param refreshToken Access Token 재발급에 사용할 Refresh Token
@@ -38,7 +39,7 @@ public record LoginResponse(
         MemberResponse member) {
 
   /**
-   * 로그인 처리 결과를 API 응답으로 변환합니다.
+   * 로그인 처리 결과를 API 응답으로 변환한다.
    *
    * @param result 로그인 처리 결과
    * @return 로그인 성공 응답
@@ -52,7 +53,7 @@ public record LoginResponse(
   }
 
   /**
-   * 로그인한 회원 정보입니다.
+   * 로그인한 회원 정보인다.
    *
    * @param memberId 회원 식별자
    * @param nickname 회원 닉네임
@@ -88,7 +89,19 @@ public record LoginResponse(
               requiredMode = Schema.RequiredMode.REQUIRED)
           List<String> roles) {
 
-    private static MemberResponse from(com.todayit.member.service.model.MemberLoginResult member) {
+    /**
+     * 회원 권한 목록을 방어적으로 복사한다.
+     *
+     * @param memberId 회원 식별자
+     * @param nickname 회원 닉네임
+     * @param coupleConnected 커플 연결 여부
+     * @param roles 회원 권한 목록
+     */
+    public MemberResponse {
+      roles = List.copyOf(roles);
+    }
+
+    private static MemberResponse from(MemberLoginResult member) {
       return new MemberResponse(
           member.memberId(), member.nickname(), member.coupleConnected(), member.roles());
     }

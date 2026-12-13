@@ -95,7 +95,7 @@ class EmailVerificationRedisIntegrationTest {
   @Test
   @DisplayName("새 재설정 토큰을 발급하면 이전 토큰이 무효화되고 최신 토큰만 한 번 사용할 수 있다")
   void replacesPreviousResetTokenAndConsumesOnlyOnce() {
-    // Given
+    // given
     String email = UUID.randomUUID() + "@test.com";
     String memberId = UUID.randomUUID().toString();
 
@@ -105,7 +105,7 @@ class EmailVerificationRedisIntegrationTest {
         service
             .confirmCode(email, EmailVerificationPurpose.PASSWORD_RESET, firstCode, memberId)
             .verificationToken();
-    // When
+    // when
     String secondCode = service.issueCode(email, EmailVerificationPurpose.PASSWORD_RESET, memberId);
 
     String secondToken =
@@ -113,7 +113,7 @@ class EmailVerificationRedisIntegrationTest {
             .confirmCode(email, EmailVerificationPurpose.PASSWORD_RESET, secondCode, memberId)
             .verificationToken();
 
-    // Then
+    // then
     assertThrows(
         InvalidEmailVerificationTokenException.class,
         () -> service.findPasswordResetMemberId(firstToken));
@@ -132,7 +132,7 @@ class EmailVerificationRedisIntegrationTest {
   @Test
   @DisplayName("회원가입 인증 토큰은 비밀번호 재설정에 사용할 수 없다")
   void rejectsSignupTokenForPasswordReset() {
-    // Given
+    // given
     String email = UUID.randomUUID() + "@test.com";
 
     String code = service.issueCode(email, EmailVerificationPurpose.SIGNUP);
@@ -140,7 +140,7 @@ class EmailVerificationRedisIntegrationTest {
     String signupToken =
         service.confirmCode(email, EmailVerificationPurpose.SIGNUP, code).verificationToken();
 
-    // When & Then
+    // when & then
     assertThrows(
         InvalidEmailVerificationTokenException.class,
         () -> service.findPasswordResetMemberId(signupToken));
@@ -170,7 +170,7 @@ class EmailVerificationRedisIntegrationTest {
   @Test
   @DisplayName("resetToken과 최신 토큰 정보는 30분 TTL로 저장된다")
   void setsThirtyMinuteExpirationForResetToken() {
-    // Given
+    // given
     String email = UUID.randomUUID() + "@test.com";
     String memberId = UUID.randomUUID().toString();
 
@@ -258,7 +258,7 @@ class EmailVerificationRedisIntegrationTest {
   @Test
   @DisplayName("비밀번호 재설정 토큰은 회원가입 인증에 사용할 수 없다")
   void rejectsPasswordResetTokenForSignup() {
-    // Given
+    // given
     String email = UUID.randomUUID() + "@test.com";
     String memberId = UUID.randomUUID().toString();
 
@@ -295,7 +295,7 @@ class EmailVerificationRedisIntegrationTest {
   @Test
   @DisplayName("이메일 재발송 실패 시 기존 인증번호와 발송 횟수를 유지한다")
   void preservesPreviousCodeWhenResendFails() {
-    // Given
+    // given
     String email = UUID.randomUUID() + "@test.com";
     EmailVerificationPurpose purpose = EmailVerificationPurpose.SIGNUP;
 
@@ -315,7 +315,7 @@ class EmailVerificationRedisIntegrationTest {
         .when(resendEmailClient)
         .sendVerificationCode(eq(email), anyString());
 
-    // When
+    // when
     assertThrows(BusinessException.class, () -> service.issueCode(email, purpose));
 
     // Then: 기존 인증번호와 발송 횟수 유지
@@ -331,7 +331,7 @@ class EmailVerificationRedisIntegrationTest {
   @Test
   @DisplayName("정상 재발송 시 이전 인증번호를 무효화하고 새 번호만 유지한다")
   void replacesCodeAfterSuccessfulResend() {
-    // Given
+    // given
     String email = UUID.randomUUID() + "@test.com";
     EmailVerificationPurpose purpose = EmailVerificationPurpose.SIGNUP;
 
@@ -344,10 +344,10 @@ class EmailVerificationRedisIntegrationTest {
     // 1분 재발송 대기시간 경과 재현
     redisTemplate.delete(resendKey);
 
-    // When
+    // when
     String secondCode = service.issueCode(email, purpose);
 
-    // Then
+    // then
     assertNotEquals(firstCode, secondCode);
     assertEquals(
         signupProofService.current(MemberProvider.LOCAL, email) + ":" + secondCode,
@@ -365,7 +365,7 @@ class EmailVerificationRedisIntegrationTest {
   @Test
   @DisplayName("3회 오입력하면 기존 인증번호가 무효화되고 새 번호로 인증할 수 있다")
   void reissuesAfterThreeInvalidAttempts() {
-    // Given
+    // given
     String email = UUID.randomUUID() + "@test.com";
     EmailVerificationPurpose purpose = EmailVerificationPurpose.SIGNUP;
 
@@ -386,7 +386,7 @@ class EmailVerificationRedisIntegrationTest {
     // 세 번째 오류는 자동 재발급
     EmailVerificationConfirmResult result = service.confirmCode(email, purpose, invalidCode);
 
-    // Then
+    // then
     assertFalse(result.verified());
 
     String storedCode = redisTemplate.opsForValue().get(codeKey);
@@ -403,7 +403,7 @@ class EmailVerificationRedisIntegrationTest {
   @Test
   @DisplayName("발급 진행 중에는 재발송 제한이 없어도 중복 발급하지 않는다")
   void rejectsIssuanceWhileAnotherRequestIsPending() {
-    // Given
+    // given
     String email = UUID.randomUUID() + "@test.com";
     EmailVerificationPurpose purpose = EmailVerificationPurpose.SIGNUP;
 
@@ -419,7 +419,7 @@ class EmailVerificationRedisIntegrationTest {
     redisTemplate.delete(resendKey);
     redisTemplate.opsForValue().set(pendingKey, "another-request", Duration.ofMinutes(2));
 
-    // When
+    // when
     assertThrows(
         EmailVerificationResendTooSoonException.class, () -> service.issueCode(email, purpose));
 
@@ -433,7 +433,7 @@ class EmailVerificationRedisIntegrationTest {
   @Test
   @DisplayName("기존 번호 인증 성공 후 늦게 완료된 재발송은 인증번호를 활성화하지 않는다")
   void doesNotActivateCodeAfterVerificationCompletes() throws Exception {
-    // Given
+    // given
     String email = UUID.randomUUID() + "@test.com";
     EmailVerificationPurpose purpose = EmailVerificationPurpose.SIGNUP;
 
@@ -462,7 +462,7 @@ class EmailVerificationRedisIntegrationTest {
         .when(resendEmailClient)
         .sendVerificationCode(eq(email), anyString());
 
-    // When
+    // when
     try (ExecutorService executor = Executors.newSingleThreadExecutor()) {
 
       Future<String> resendResult =
@@ -485,7 +485,7 @@ class EmailVerificationRedisIntegrationTest {
         allowSendToFinish.countDown();
       }
 
-      // Then
+      // then
       // 기존 번호 인증으로 pending이 제거되어 재발송 활성화 실패
       assertEquals("EMAIL_VERIFICATION_ACTIVATION_FAILED", resendResult.get(5, TimeUnit.SECONDS));
 
@@ -497,7 +497,7 @@ class EmailVerificationRedisIntegrationTest {
   @Test
   @DisplayName("동일 이메일이어도 다른 회원에게 발급된 재설정 인증번호는 사용할 수 없다")
   void rejectsPasswordResetCodeIssuedForDifferentMember() {
-    // Given
+    // given
     String email = UUID.randomUUID() + "@test.com";
     String previousMemberId = UUID.randomUUID().toString();
     String newMemberId = UUID.randomUUID().toString();
@@ -505,7 +505,7 @@ class EmailVerificationRedisIntegrationTest {
 
     String code = service.issueCode(email, purpose, previousMemberId);
 
-    // When & Then
+    // when & then
     assertThrows(
         EmailVerificationCodeExpiredException.class,
         () -> service.confirmCode(email, purpose, code, newMemberId));
@@ -517,7 +517,7 @@ class EmailVerificationRedisIntegrationTest {
   @Test
   @DisplayName("다른 회원의 재설정 토큰을 소비할 수 없다")
   void rejectsResetTokenConsumptionForDifferentMember() {
-    // Given
+    // given
     String email = UUID.randomUUID() + "@test.com";
     String previousMemberId = UUID.randomUUID().toString();
     String newMemberId = UUID.randomUUID().toString();
@@ -526,7 +526,7 @@ class EmailVerificationRedisIntegrationTest {
     String code = service.issueCode(email, purpose, previousMemberId);
     String token = service.confirmCode(email, purpose, code, previousMemberId).verificationToken();
 
-    // When & Then
+    // when & then
     assertThrows(
         InvalidEmailVerificationTokenException.class,
         () -> service.consumePasswordResetToken(newMemberId, token));
@@ -538,7 +538,7 @@ class EmailVerificationRedisIntegrationTest {
   @Test
   @DisplayName("비밀번호 재설정 인증번호 자동 재발급 시 기존 회원 식별자를 유지한다")
   void preservesMemberIdWhenResetCodeIsReissued() {
-    // Given
+    // given
     String email = UUID.randomUUID() + "@test.com";
     String memberId = UUID.randomUUID().toString();
     EmailVerificationPurpose purpose = EmailVerificationPurpose.PASSWORD_RESET;
@@ -547,7 +547,7 @@ class EmailVerificationRedisIntegrationTest {
     String firstCode = service.issueCode(email, purpose, memberId);
     String invalidCode = firstCode.equals("000000") ? "000001" : "000000";
 
-    // When
+    // when
     assertThrows(
         InvalidEmailVerificationCodeException.class,
         () -> service.confirmCode(email, purpose, invalidCode, memberId));
@@ -556,7 +556,7 @@ class EmailVerificationRedisIntegrationTest {
         () -> service.confirmCode(email, purpose, invalidCode, memberId));
     assertFalse(service.confirmCode(email, purpose, invalidCode, memberId).verified());
 
-    // Then
+    // then
     String storedCode = redisTemplate.opsForValue().get(codeKey);
     assertNotNull(storedCode);
     assertTrue(storedCode.startsWith(memberId + ":"));
@@ -570,7 +570,7 @@ class EmailVerificationRedisIntegrationTest {
   @Test
   @DisplayName("탈퇴 회원의 재설정 인증정보를 제거하고 이메일 발송 제한은 유지한다")
   void clearsPasswordResetInformationOnWithdrawal() {
-    // Given
+    // given
     String email = UUID.randomUUID() + "@test.com";
     String memberId = UUID.randomUUID().toString();
     EmailVerificationPurpose purpose = EmailVerificationPurpose.PASSWORD_RESET;
@@ -582,10 +582,10 @@ class EmailVerificationRedisIntegrationTest {
 
     String secondCode = service.issueCode(email, purpose, memberId);
 
-    // When
+    // when
     service.clearPasswordReset(email, memberId);
 
-    // Then
+    // then
     assertThrows(
         InvalidEmailVerificationTokenException.class,
         () -> service.findPasswordResetMemberId(resetToken));
@@ -605,19 +605,19 @@ class EmailVerificationRedisIntegrationTest {
   @Test
   @DisplayName("가입 인증 세대를 삭제하면 기존 가입 토큰과 미사용 인증번호가 모두 무효화된다")
   void revokesSignupProofs() {
-    // Given
+    // given
     String email = UUID.randomUUID() + "@test.com";
     EmailVerificationPurpose purpose = EmailVerificationPurpose.SIGNUP;
     String first = service.issueCode(email, purpose);
     String token = service.confirmCode(email, purpose, first).verificationToken();
     String oldCode = service.issueCode(email, purpose);
 
-    // When
+    // when
     signupProofService.revoke(MemberProvider.LOCAL, email);
     // 코드를 일부러 Redis에 남겨 세대 검증 자체가 동작하는지도 확인합니다.
     signupProofService.acquire(MemberProvider.LOCAL, email);
 
-    // Then
+    // then
     assertThrows(
         InvalidEmailVerificationTokenException.class,
         () -> service.validateVerificationToken(email, purpose, token));
@@ -637,7 +637,7 @@ class EmailVerificationRedisIntegrationTest {
   @Test
   @DisplayName("동일 Google 계정의 모든 기존 가입 토큰은 세대 무효화 후 거부된다")
   void revokesGoogleSignupTokens() {
-    // Given
+    // given
     GoogleSignupTokenService google =
         new GoogleSignupTokenService(redisTemplate, new ObjectMapper(), signupProofService);
 
@@ -649,10 +649,10 @@ class EmailVerificationRedisIntegrationTest {
 
     assertEquals(identity, google.getVerifiedIdentity(first));
 
-    // When
+    // when
     signupProofService.revoke(MemberProvider.GOOGLE, id);
 
-    // Then
+    // then
     BusinessException firstException =
         assertThrows(BusinessException.class, () -> google.getVerifiedIdentity(first));
 
@@ -675,7 +675,7 @@ class EmailVerificationRedisIntegrationTest {
   @Test
   @DisplayName("Kakao 가입 인증 세대를 무효화해도 다른 가입 방식에는 영향을 주지 않는다")
   void revokesKakaoSignupTokensIndependently() {
-    // Given
+    // given
     GoogleSignupTokenService google =
         new GoogleSignupTokenService(redisTemplate, new ObjectMapper(), signupProofService);
     KakaoSignupTokenService kakao =
@@ -686,9 +686,9 @@ class EmailVerificationRedisIntegrationTest {
     GoogleIdentity googleIdentity = new GoogleIdentity(id, null, false);
     String googleToken = google.issue(googleIdentity);
 
-    // When
+    // when
     signupProofService.revoke(MemberProvider.KAKAO, id);
-    // Then
+    // then
     BusinessException exception =
         assertThrows(BusinessException.class, () -> kakao.getVerifiedIdentity(oldKakao));
 
@@ -700,7 +700,7 @@ class EmailVerificationRedisIntegrationTest {
   @Test
   @DisplayName("3회 오입력 후 자동 재발급에 실패해도 기존 인증번호는 복구하지 않는다")
   void doesNotRestoreCodeWhenAutomaticReissueFails() {
-    // Given
+    // given
     String email = UUID.randomUUID() + "@test.com";
     EmailVerificationPurpose purpose = EmailVerificationPurpose.SIGNUP;
 
@@ -722,12 +722,12 @@ class EmailVerificationRedisIntegrationTest {
         .when(resendEmailClient)
         .sendVerificationCode(eq(email), anyString());
 
-    // When
+    // when
     BusinessException exception =
         assertThrows(
             BusinessException.class, () -> service.confirmCode(email, purpose, invalidCode));
 
-    // Then
+    // then
     assertEquals(MemberErrorCode.EMAIL_DELIVERY_FAILED, exception.getErrorCode());
 
     // 기존 인증번호와 입력 실패 기록은 복구하지 않습니다.
@@ -747,7 +747,7 @@ class EmailVerificationRedisIntegrationTest {
   @Test
   @DisplayName("재설정 인증번호 확인과 탈퇴 인증정보 정리가 동시에 진행되어도 토큰이 남지 않는다")
   void clearsResetTokenDuringConcurrentVerification() throws Exception {
-    // Given
+    // given
     String email = UUID.randomUUID() + "@test.com";
     String memberId = UUID.randomUUID().toString();
 
@@ -781,7 +781,7 @@ class EmailVerificationRedisIntegrationTest {
                 return null;
               });
 
-      // When
+      // when
       start.countDown();
 
       EmailVerificationConfirmResult result = confirmation.get(20, TimeUnit.SECONDS);
@@ -807,7 +807,7 @@ class EmailVerificationRedisIntegrationTest {
   @Test
   @DisplayName("기존 번호 무효화 직후 일반 재발송이 들어와도 자동 재발급 선점 상태를 유지한다")
   void reservesAutomaticReissueBeforeConcurrentResend() {
-    // Given
+    // given
     String email = UUID.randomUUID() + "@test.com";
     EmailVerificationPurpose purpose = EmailVerificationPurpose.SIGNUP;
 
@@ -859,10 +859,10 @@ class EmailVerificationRedisIntegrationTest {
             eq("120000"),
             eq(codePrefix + originalCode));
 
-    // When
+    // when
     EmailVerificationConfirmResult result = service.confirmCode(email, purpose, invalidCode);
 
-    // Then
+    // then
     assertFalse(result.verified());
 
     String storedCode = redisTemplate.opsForValue().get(codeKey);
@@ -880,7 +880,7 @@ class EmailVerificationRedisIntegrationTest {
   @Test
   @DisplayName("일반 재발송이 진행 중이면 3회 오입력으로 자동 재발급을 중복 실행하지 않는다")
   void preservesPendingResendAfterThreeInvalidAttempts() {
-    // Given
+    // given
     String email = UUID.randomUUID() + "@test.com";
     EmailVerificationPurpose purpose = EmailVerificationPurpose.SIGNUP;
 
@@ -922,10 +922,10 @@ class EmailVerificationRedisIntegrationTest {
         .when(resendEmailClient)
         .sendVerificationCode(eq(email), anyString());
 
-    // When
+    // when
     String newCode = service.issueCode(email, purpose);
 
-    // Then
+    // then
     String codePrefix = signupProofService.current(MemberProvider.LOCAL, email) + ":";
 
     assertNotEquals(originalCode, newCode);
@@ -940,7 +940,7 @@ class EmailVerificationRedisIntegrationTest {
   @Test
   @DisplayName("검증 도중 인증번호가 교체되면 새 번호의 실패 횟수를 변경하지 않는다")
   void doesNotCountFailureAgainstReplacedCode() {
-    // Given
+    // given
     String email = UUID.randomUUID() + "@test.com";
     EmailVerificationPurpose purpose = EmailVerificationPurpose.SIGNUP;
 
@@ -974,12 +974,12 @@ class EmailVerificationRedisIntegrationTest {
             eq("120000"),
             eq(codePrefix + originalCode));
 
-    // When
+    // when
     assertThrows(
         EmailVerificationCodeExpiredException.class,
         () -> service.confirmCode(email, purpose, originalCode));
 
-    // Then
+    // then
     String storedCode = redisTemplate.opsForValue().get(codeKey);
 
     assertNotNull(storedCode);
@@ -992,7 +992,7 @@ class EmailVerificationRedisIntegrationTest {
   @Test
   @DisplayName("비밀번호 재설정 자동 재발급 중 탈퇴 인증정보를 정리하면 새 번호를 활성화하지 않는다")
   void doesNotActivateReissuedCodeAfterWithdrawal() {
-    // Given
+    // given
     String email = UUID.randomUUID() + "@test.com";
     String memberId = UUID.randomUUID().toString();
 
@@ -1019,13 +1019,13 @@ class EmailVerificationRedisIntegrationTest {
         .when(resendEmailClient)
         .sendVerificationCode(eq(email), anyString());
 
-    // When
+    // when
     BusinessException exception =
         assertThrows(
             BusinessException.class,
             () -> service.confirmCode(email, purpose, invalidCode, memberId));
 
-    // Then
+    // then
     assertEquals(MemberErrorCode.EMAIL_VERIFICATION_ACTIVATION_FAILED, exception.getErrorCode());
 
     assertFalse(Boolean.TRUE.equals(redisTemplate.hasKey(prefix + "code:" + suffix)));

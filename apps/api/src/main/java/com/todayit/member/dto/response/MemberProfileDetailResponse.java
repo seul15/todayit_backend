@@ -2,12 +2,13 @@ package com.todayit.member.dto.response;
 
 import com.todayit.member.entity.PreferredRegionCode;
 import com.todayit.member.service.model.MemberProfileDetailsResult;
+import io.swagger.v3.oas.annotations.media.ArraySchema;
 import io.swagger.v3.oas.annotations.media.Schema;
 import java.time.LocalDateTime;
 import java.util.List;
 
 /**
- * 로그인한 회원 본인의 프로필 상세 조회 응답입니다.
+ * 로그인한 회원 본인의 프로필 상세 조회 응답이다.
  *
  * @param memberId 회원 식별자
  * @param email 회원 이메일, 소셜 회원은 null
@@ -51,28 +52,43 @@ public record MemberProfileDetailResponse(
             nullable = true,
             requiredMode = Schema.RequiredMode.REQUIRED)
         String profileImage,
-    @Schema(
-            description =
-                """
-                회원의 선호 지역 목록입니다.
+    @ArraySchema(
+            arraySchema =
+                @Schema(
+                    description =
+                        """
+                        회원의 선호 지역 목록입니다.
 
-                - 지정된 지역 중 최대 1개를 반환합니다.
-                - 설정하지 않았으면 빈 배열(`[]`)을 반환합니다.
-                - 각 지역은 `sidoCode`(2자리), `sigunguCode`(3자리) 문자열로 구성합니다.
-                """,
-            example = "[{\"sidoCode\":\"11\",\"sigunguCode\":\"440\"}]",
-            requiredMode = Schema.RequiredMode.REQUIRED)
+                        - 지정된 지역 중 최대 1개를 반환합니다.
+                        - 설정하지 않았으면 빈 배열(`[]`)을 반환합니다.
+                        - 각 지역은 `sidoCode`(2자리), `sigunguCode`(3자리) 문자열로 구성합니다.
+                        """,
+                    example = "[{\"sidoCode\":\"11\",\"sigunguCode\":\"440\"}]",
+                    requiredMode = Schema.RequiredMode.REQUIRED),
+            maxItems = 1,
+            schema = @Schema(implementation = PreferredRegionCode.class))
         List<PreferredRegionCode> preferredRegions,
-    @Schema(
-            description =
-                """
-                회원의 선호 테마 이름 목록입니다.
+    @ArraySchema(
+            arraySchema =
+                @Schema(
+                    description =
+                        """
+                        회원의 선호 테마 이름 목록입니다.
 
-                - 코스 콘셉트와 동일한 이름을 사용하며 최대 2개를 선택한 순서대로 반환합니다.
-                - 설정하지 않았으면 빈 배열(`[]`)을 반환합니다.
-                """,
-            example = "[\"조용함\",\"로맨틱\"]",
-            requiredMode = Schema.RequiredMode.REQUIRED)
+                        - 코스 콘셉트와 동일한 이름을 사용하며 최대 2개를 선택한 순서대로 반환합니다.
+                        - 설정하지 않았으면 빈 배열(`[]`)을 반환합니다.
+                        - 허용 콘셉트: `조용함`, `로맨틱`, `아늑함`, `감성적`, `활기참`, `이색적`, `여유로움`, `고급스러움`, `레트로`, `자연친화적`
+                        """,
+                    example = "[\"조용함\",\"로맨틱\"]",
+                    requiredMode = Schema.RequiredMode.REQUIRED),
+            maxItems = 2,
+            uniqueItems = true,
+            schema =
+                @Schema(
+                    type = "string",
+                    allowableValues = {
+                      "조용함", "로맨틱", "아늑함", "감성적", "활기참", "이색적", "여유로움", "고급스러움", "레트로", "자연친화적"
+                    }))
         List<String> preferredThemes,
     @Schema(
             description =
@@ -87,14 +103,14 @@ public record MemberProfileDetailResponse(
             requiredMode = Schema.RequiredMode.REQUIRED)
         LocalDateTime updatedAt) {
 
-  /** 선호 지역과 테마 목록을 불변으로 보관합니다. */
+  /** 선호 지역과 테마 목록을 불변으로 보관한다. */
   public MemberProfileDetailResponse {
     preferredRegions = List.copyOf(preferredRegions);
     preferredThemes = List.copyOf(preferredThemes);
   }
 
   /**
-   * 서비스 조회 결과를 API 응답으로 변환합니다.
+   * 서비스 조회 결과를 API 응답으로 변환한다.
    *
    * @param result 회원 프로필 조회 결과
    * @return 회원 프로필 상세 조회 응답

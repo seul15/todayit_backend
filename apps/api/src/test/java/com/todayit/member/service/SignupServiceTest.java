@@ -400,7 +400,7 @@ class SignupServiceTest {
   @Test
   @DisplayName("DB 이메일 UNIQUE 제약 위반은 이메일 중복 오류로 변환한다")
   void convertsEmailUniqueViolationToBusinessException() {
-    // Given
+    // given
     SignupCommand command =
         new SignupCommand(
             "duplicate@test.com",
@@ -426,7 +426,7 @@ class SignupServiceTest {
         .when(memberRepository)
         .flush();
 
-    // When & Then
+    // when & then
     assertThatThrownBy(() -> signupService.createLocalMember(command))
         .isInstanceOf(BusinessException.class)
         .hasMessage("이미 사용 중인 이메일입니다.");
@@ -440,7 +440,7 @@ class SignupServiceTest {
   @Test
   @DisplayName("Google 회원가입 시 비밀번호 없이 회원과 권한 및 약관을 저장한다")
   void createsGoogleMemberWithAgreements() {
-    // Given
+    // given
     GoogleIdentity identity = new GoogleIdentity("google-user-123", null, false);
 
     SignupCommand command =
@@ -462,12 +462,12 @@ class SignupServiceTest {
 
     when(memberRoleRepository.findRoleIdByName("USER")).thenReturn(Optional.of(1));
 
-    // When
+    // when
     when(googleSignupTokenService.getVerifiedIdentity(command.signupToken())).thenReturn(identity);
     Member member = signupService.createGoogleMember(command, identity);
     verify(googleSignupTokenService).getVerifiedIdentity(command.signupToken());
 
-    // Then
+    // then
     assertThat(member.getProvider()).isEqualTo(MemberProvider.GOOGLE);
     assertThat(member.getEmail()).isNull();
     assertThat(member.getPassword()).isNull();
@@ -487,7 +487,7 @@ class SignupServiceTest {
   @Test
   @DisplayName("이미 가입된 Google 고유 ID로는 중복 가입할 수 없다")
   void rejectsDuplicateGoogleAccount() {
-    // Given
+    // given
     GoogleIdentity identity = new GoogleIdentity("google-user-123", "google@test.com", true);
 
     SignupCommand command =
@@ -508,7 +508,7 @@ class SignupServiceTest {
     when(memberRepository.findByProviderAndProviderUserId(MemberProvider.GOOGLE, "google-user-123"))
         .thenReturn(Optional.of(existingMember));
 
-    // When & Then
+    // when & then
     assertThatThrownBy(() -> signupService.createGoogleMember(command, identity))
         .isInstanceOf(BusinessException.class)
         .satisfies(
@@ -524,12 +524,12 @@ class SignupServiceTest {
   @DisplayName("서비스 직접 호출 시에도 비밀번호 필수 문자 조합을 검사한다")
   void rejectsPasswordWithoutRequiredCharacters() {
 
-    // Given
+    // given
     SignupCommand command =
         new SignupCommand(
             "test@test.com", "verification-token", "abcdefghij", "오늘이", Map.of("TOS", true));
 
-    // When & Then
+    // when & then
     assertThatThrownBy(() -> signupService.createLocalMember(command))
         .isInstanceOf(InvalidRequestException.class)
         .hasMessage("비밀번호는 영문, 숫자, 특수문자를 각각 1개 이상 포함해야 합니다.");
@@ -542,10 +542,10 @@ class SignupServiceTest {
   @DisplayName("닉네임 중복 확인 시 앞뒤 공백을 제거한다")
   void normalizesNicknameBeforeAvailabilityCheck() {
 
-    // When
+    // when
     boolean available = signupService.isNicknameAvailable("  오늘이  ");
 
-    // Then
+    // then
     assertThat(available).isTrue();
 
     // 공백 제거된 값으로 금칙어를 검사했는지 확인
@@ -559,7 +559,7 @@ class SignupServiceTest {
   @DisplayName("Google 고유 ID UNIQUE 위반은 계정 중복 오류로 변환한다")
   void convertsGoogleUserIdUniqueViolationToBusinessException() {
 
-    // Given
+    // given
     GoogleIdentity identity = new GoogleIdentity("google-user-123", "google@test.com", true);
 
     SignupCommand command =
@@ -590,7 +590,7 @@ class SignupServiceTest {
         .when(memberRepository)
         .flush();
 
-    // When & Then
+    // when & then
     assertThatThrownBy(() -> signupService.createGoogleMember(command, identity))
         .isInstanceOf(BusinessException.class)
         .satisfies(
@@ -609,7 +609,7 @@ class SignupServiceTest {
   @Test
   @DisplayName("이메일 없는 Kakao 회원을 권한 및 약관과 함께 저장한다")
   void createsKakaoMemberWithoutEmail() {
-    // Given
+    // given
     KakaoIdentity identity = new KakaoIdentity("123456789", null, false);
 
     SignupCommand command =
@@ -631,12 +631,12 @@ class SignupServiceTest {
 
     when(memberRoleRepository.findRoleIdByName("USER")).thenReturn(Optional.of(1));
 
-    // When
+    // when
     when(kakaoSignupTokenService.getVerifiedIdentity(command.signupToken())).thenReturn(identity);
     Member member = signupService.createKakaoMember(command, identity);
     verify(kakaoSignupTokenService).getVerifiedIdentity(command.signupToken());
 
-    // Then
+    // then
     assertThat(member.getProvider()).isEqualTo(MemberProvider.KAKAO);
     assertThat(member.getEmail()).isNull();
     assertThat(member.getPassword()).isNull();
@@ -656,7 +656,7 @@ class SignupServiceTest {
   @Test
   @DisplayName("이미 가입된 Kakao 사용자 ID는 중복 가입을 거부한다")
   void rejectsDuplicateKakaoAccount() {
-    // Given
+    // given
     KakaoIdentity identity = new KakaoIdentity("123456789", null, false);
 
     SignupCommand command =
@@ -676,7 +676,7 @@ class SignupServiceTest {
     when(memberRepository.findByProviderAndProviderUserId(MemberProvider.KAKAO, "123456789"))
         .thenReturn(Optional.of(existingMember));
 
-    // When & Then
+    // when & then
     assertThatThrownBy(() -> signupService.createKakaoMember(command, identity))
         .isInstanceOf(BusinessException.class)
         .satisfies(
