@@ -8,7 +8,7 @@ import java.time.LocalDateTime;
 import java.util.List;
 
 /**
- * 로그인한 회원 본인의 프로필 상세 조회 응답이다.
+ * 로그인한 회원 본인의 프로필 상세 조회 응답입니다.
  *
  * @param memberId 회원 식별자
  * @param email 회원 이메일, 소셜 회원은 null
@@ -105,7 +105,7 @@ public record MemberProfileDetailResponse(
         LocalDateTime updatedAt) {
 
   /**
-   * 선호 지역과 테마 목록을 불변으로 보관한다.
+   * 선호 지역과 테마 목록을 불변으로 보관합니다.
    *
    * @param memberId 회원 식별자
    * @param email 회원 이메일. 소셜 회원은 null
@@ -121,7 +121,7 @@ public record MemberProfileDetailResponse(
   }
 
   /**
-   * 서비스 조회 결과를 API 응답으로 변환한다.
+   * 서비스 조회 결과를 API 응답으로 변환합니다.
    *
    * @param result 회원 프로필 조회 결과
    * @return 회원 프로필 상세 조회 응답

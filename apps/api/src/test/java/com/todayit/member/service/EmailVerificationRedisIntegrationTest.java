@@ -189,7 +189,7 @@ class EmailVerificationRedisIntegrationTest {
         redisTemplate.getExpire(
             "auth:email-verification:reset-token:" + memberId, TimeUnit.SECONDS);
 
-    // then: Redis 조회 및 테스트 실행 지연을 고려하여 최대 10초의 오차를 허용한다.
+    // then: Redis 조회 및 테스트 실행 지연을 고려하여 최대 10초의 오차를 허용합니다.
     assertNotNull(tokenTtl);
     assertNotNull(latestTokenTtl);
 
@@ -247,7 +247,7 @@ class EmailVerificationRedisIntegrationTest {
 
       assertTrue(bothReady);
 
-      // then: 정확히 하나의 요청만 토큰을 소비해야 한다.
+      // then: 정확히 하나의 요청만 토큰을 소비해야 합니다.
       int successCount =
           (first.get(5, TimeUnit.SECONDS) ? 1 : 0) + (second.get(5, TimeUnit.SECONDS) ? 1 : 0);
 
@@ -274,7 +274,7 @@ class EmailVerificationRedisIntegrationTest {
             .confirmCode(email, EmailVerificationPurpose.PASSWORD_RESET, resetCode, memberId)
             .verificationToken();
 
-    // when & then: 유효한 가입 인증 세대와 가입 토큰이 존재하는 상태이다.
+    // when & then: 유효한 가입 인증 세대와 가입 토큰이 존재하는 상태입니다.
     service.validateVerificationToken(email, EmailVerificationPurpose.SIGNUP, signupToken);
 
     InvalidEmailVerificationTokenException exception =
@@ -788,7 +788,7 @@ class EmailVerificationRedisIntegrationTest {
 
       withdrawal.get(20, TimeUnit.SECONDS);
 
-      // then: 회원별 최신 재설정 토큰이 남아 있지 않아야 한다.
+      // then: 회원별 최신 재설정 토큰이 남아 있지 않아야 합니다.
       assertFalse(
           Boolean.TRUE.equals(
               redisTemplate.hasKey("auth:email-verification:reset-token:" + memberId)));

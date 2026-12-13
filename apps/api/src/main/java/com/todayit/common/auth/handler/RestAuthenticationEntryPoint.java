@@ -1,5 +1,7 @@
 package com.todayit.common.auth.handler;
 
+import com.todayit.common.exception.CommonErrorCode;
+import com.todayit.common.response.ErrorResponse;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import java.io.IOException;
@@ -13,24 +15,16 @@ import org.springframework.security.web.AuthenticationEntryPoint;
 import org.springframework.stereotype.Component;
 import tools.jackson.databind.json.JsonMapper;
 
-/**
- * 인증되지 않은 사용자가 인증이 필요한 API에 접근시 HTTP 401 응답 반환하는 클래스 Controller에 도달 전에 Spring Security에서 인증 여부 확인
- * -> 인증 정보가 없거나 인증 실패 시 -> AuthenticationException 발생 -> 이 클래스 호출 인증 실패를 공통 JSON 오류 응답 형식으로 변환해줌
- */
+/** 인증되지 않은 사용자의 인증 필요 오류를 공통 JSON 응답으로 반환합니다. */
 @Component
 public class RestAuthenticationEntryPoint implements AuthenticationEntryPoint {
 
   private static final Logger LOG = LoggerFactory.getLogger(RestAuthenticationEntryPoint.class);
 
-  // 인증이 필요한 요청에 반환할 오류 코드이다.
-  private static final String ERROR_CODE = "AUTHENTICATION_REQUIRED";
-  private static final String ERROR_MESSAGE = "인증이 필요합니다.";
-
-  // 클라이언트에게 전달되는 인증 실패 메세지
   private final JsonMapper jsonMapper;
 
   /**
-   * JsonMapper 주입
+   * 공통 오류 응답을 JSON으로 변환할 객체를 주입받습니다.
    *
    * @param jsonMapper JSON 변환 객체
    */
@@ -44,16 +38,13 @@ public class RestAuthenticationEntryPoint implements AuthenticationEntryPoint {
       HttpServletResponse response,
       AuthenticationException authenticationException)
       throws IOException {
-    LOG.debug("인증 필요: status=401, code={}", ERROR_CODE);
-    response.setStatus(HttpServletResponse.SC_UNAUTHORIZED); // 인증되지 않은 요청 -> HTTP 상태 코드를 401로
+    CommonErrorCode errorCode = CommonErrorCode.AUTHENTICATION_REQUIRED;
+    LOG.debug("인증 필요: status=401, code={}", errorCode.code());
+    response.setStatus(HttpServletResponse.SC_UNAUTHORIZED);
     response.setContentType(MediaType.APPLICATION_JSON_VALUE);
     response.setCharacterEncoding(StandardCharsets.UTF_8.name());
 
-    Map<String, Object> errorResponse =
-        Map.of(
-            "success", false,
-            "code", ERROR_CODE,
-            "message", ERROR_MESSAGE);
+    ErrorResponse errorResponse = ErrorResponse.of(errorCode, errorCode.message(), Map.of());
 
     jsonMapper.writeValue(response.getOutputStream(), errorResponse);
   }

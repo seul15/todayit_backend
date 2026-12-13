@@ -83,7 +83,7 @@ public class MemberController implements MemberApiDocs {
   }
 
   /**
-   * 닉네임 사용 가능 여부를 확인한다.
+   * 닉네임 사용 가능 여부를 확인합니다.
    *
    * @param nickname 확인할 닉네임
    * @return 닉네임 사용 가능 여부
@@ -95,7 +95,7 @@ public class MemberController implements MemberApiDocs {
 
     boolean available = signupService.isNicknameAvailable(nickname);
 
-    LOG.debug("닉네임 중복 확인 완료: available={}", available);
+    LOG.info("닉네임 중복 확인 완료: available={}", available);
     return ResponseEntity.ok(CommonResponse.success(new NicknameAvailabilityResponse(available)));
   }
 
@@ -123,7 +123,7 @@ public class MemberController implements MemberApiDocs {
   }
 
   /**
-   * 인증된 회원의 프로필 이미지를 등록하거나 교체한다.
+   * 인증된 회원의 프로필 이미지를 등록하거나 교체합니다.
    *
    * @param file 업로드할 프로필 이미지 파일
    * @param authentication 인증된 회원 정보
@@ -142,7 +142,7 @@ public class MemberController implements MemberApiDocs {
   }
 
   /**
-   * 로그인한 회원의 닉네임과 선호 정보를 수정한다.
+   * 로그인한 회원의 닉네임과 선호 정보를 수정합니다.
    *
    * @param request 회원 프로필 수정 요청
    * @param authentication 인증된 회원 정보
@@ -155,12 +155,12 @@ public class MemberController implements MemberApiDocs {
     MemberProfileDetailsResult result =
         memberProfileService.updateProfile(authentication.getName(), request.toCommand());
 
-    LOG.info("회원 프로필 수정 요청 처리 완료: memberId={}", result.memberId());
+    LOG.info("회원 프로필 수정 완료: memberId={}", result.memberId());
     return ResponseEntity.ok(CommonResponse.success(MemberProfileResponse.from(result)));
   }
 
   /**
-   * 로그인한 회원 본인의 프로필 정보를 조회한다.
+   * 로그인한 회원 본인의 프로필 정보를 조회합니다.
    *
    * @param authentication 인증된 회원 정보
    * @return 회원 프로필 조회 응답
@@ -172,12 +172,12 @@ public class MemberController implements MemberApiDocs {
 
     MemberProfileDetailsResult result = memberProfileService.findProfile(authentication.getName());
 
-    LOG.debug("회원 프로필 조회 완료: memberId={}", result.memberId());
+    LOG.info("회원 프로필 조회 완료: memberId={}", result.memberId());
     return ResponseEntity.ok(CommonResponse.success(MemberProfileDetailResponse.from(result)));
   }
 
   /**
-   * 로그인한 회원의 프로필 이미지를 삭제한다.
+   * 로그인한 회원의 프로필 이미지를 삭제합니다.
    *
    * @param authentication 인증된 회원 정보
    * @return 초기화된 프로필 이미지 정보
@@ -189,7 +189,7 @@ public class MemberController implements MemberApiDocs {
 
     MemberProfileResult result = memberProfileFacade.deleteProfileImage(authentication.getName());
 
-    LOG.info("프로필 이미지 삭제 요청 처리 완료: memberId={}", result.memberId());
+    LOG.info("프로필 이미지 삭제 완료: memberId={}", result.memberId());
     return ResponseEntity.ok(CommonResponse.success(MemberProfileImageResponse.from(result)));
   }
 
@@ -240,13 +240,13 @@ public class MemberController implements MemberApiDocs {
   }
 
   /**
-   * 로그인한 회원의 재인증 정보를 확인한 뒤 탈퇴 처리한다.
+   * 로그인한 회원의 재인증 정보를 확인한 뒤 탈퇴 처리합니다.
    *
-   * <p>LOCAL 회원은 현재 비밀번호를, GOOGLE·KAKAO 회원은 새로 발급받은 OAuth 인가 코드와 Redirect URI를 전달한다.
+   * <p>LOCAL 회원은 현재 비밀번호를, GOOGLE·KAKAO 회원은 새로 발급받은 OAuth 인가 코드와 Redirect URI를 전달합니다.
    *
-   * <p>프론트에서는 탈퇴용 OAuth 콜백에서 일반 로그인 API를 호출하지 않고, 받은 인가 코드를 이 API에 직접 전달해야 한다.
+   * <p>프론트에서는 탈퇴용 OAuth 콜백에서 일반 로그인 API를 호출하지 않고, 받은 인가 코드를 이 API에 직접 전달해야 합니다.
    *
-   * <p>본인 확인 및 소셜 연결 해제에 성공하면 기존 탈퇴 Facade를 호출한다. 성공 시 응답 본문 없이 HTTP 204를 반환한다.
+   * <p>본인 확인 및 소셜 연결 해제에 성공하면 기존 탈퇴 Facade를 호출합니다. 성공 시 응답 본문 없이 HTTP 204를 반환합니다.
    *
    * @param request 가입 방식에 따른 탈퇴 인증 정보
    * @param authentication 인증된 Today-it 회원 정보
@@ -258,7 +258,7 @@ public class MemberController implements MemberApiDocs {
   public ResponseEntity<Void> withdraw(
       @RequestBody MemberWithdrawalRequest request, Authentication authentication) {
 
-    // 요청값 형식을 검증한 뒤 Service 전용 Command로 변환한다.
+    // 요청값 형식을 검증한 뒤 Service 전용 Command로 변환합니다.
     request.validate();
 
     String memberId = authentication.getName();

@@ -8,7 +8,7 @@ import java.time.LocalDateTime;
 import java.util.List;
 
 /**
- * 회원 프로필 수정 응답이다.
+ * 회원 프로필 수정 응답입니다.
  *
  * @param memberId 회원 식별자
  * @param nickname 닉네임
@@ -93,7 +93,7 @@ public record MemberProfileResponse(
         LocalDateTime updatedAt) {
 
   /**
-   * 선호 지역과 테마 목록을 불변으로 보관한다.
+   * 선호 지역과 테마 목록을 불변으로 보관합니다.
    *
    * @param memberId 회원 식별자
    * @param nickname 회원 닉네임
@@ -108,7 +108,7 @@ public record MemberProfileResponse(
   }
 
   /**
-   * 서비스 결과를 API 응답으로 변환한다.
+   * 서비스 결과를 API 응답으로 변환합니다.
    *
    * @param result 회원 프로필 수정 결과
    * @return 회원 프로필 수정 응답

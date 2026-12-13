@@ -10,7 +10,7 @@ import java.util.LinkedHashMap;
 import java.util.Map;
 
 /**
- * LOCAL, GOOGLE 및 KAKAO 회원가입 요청이다.
+ * LOCAL, GOOGLE 및 KAKAO 회원가입 요청입니다.
  *
  * @param provider 회원가입 방식. 생략하면 LOCAL
  * @param email LOCAL 회원 이메일
@@ -119,9 +119,9 @@ public record SignupRequest(
         Map<String, Boolean> agreements) {
 
   /**
-   * 가입 방식 기본값을 설정하고 닉네임을 정규화하며 약관 동의 정보를 방어적으로 복사한다.
+   * 가입 방식 기본값을 설정하고 닉네임을 정규화하며 약관 동의 정보를 방어적으로 복사합니다.
    *
-   * <p>약관의 null 동의값은 기존 회원가입 검증에서 처리할 수 있도록 그대로 보존한다.
+   * <p>약관의 null 동의값은 기존 회원가입 검증에서 처리할 수 있도록 그대로 보존합니다.
    *
    * @param provider 회원가입 방식
    * @param email LOCAL 회원 이메일
@@ -146,7 +146,7 @@ public record SignupRequest(
   }
 
   /**
-   * 기존 LOCAL 회원가입 코드와의 호환성을 유지한다.
+   * 기존 LOCAL 회원가입 코드와의 호환성을 유지합니다.
    *
    * @param email 회원 이메일
    * @param emailVerificationToken 이메일 인증 완료 토큰
@@ -164,7 +164,7 @@ public record SignupRequest(
   }
 
   /**
-   * 회원가입 요청을 서비스 전달 모델로 변환한다.
+   * 회원가입 요청을 서비스 전달 모델로 변환합니다.
    *
    * @return 회원가입 서비스에 전달할 정보
    */
@@ -174,7 +174,7 @@ public record SignupRequest(
   }
 
   /**
-   * 회원가입 방식에 따라 필수 입력값을 검증한다.
+   * 회원가입 방식에 따라 필수 입력값을 검증합니다.
    *
    * @throws InvalidRequestException 입력값이 유효하지 않은 경우
    */
@@ -203,7 +203,7 @@ public record SignupRequest(
     }
   }
 
-  /** LOCAL 회원가입에 필요한 입력값을 확인한다. */
+  /** LOCAL 회원가입에 필요한 입력값을 확인합니다. */
   private void validateLocal() {
     if (email == null || email.isBlank()) {
       throw new InvalidRequestException("이메일은 필수입니다.");
@@ -227,7 +227,7 @@ public record SignupRequest(
     }
   }
 
-  /** GOOGLE 회원가입에 필요한 입력값을 확인한다. */
+  /** GOOGLE 회원가입에 필요한 입력값을 확인합니다. */
   private void validateGoogle() {
 
     // Google 인증 성공 시 발급받은 임시 가입 토큰 확인
@@ -242,7 +242,7 @@ public record SignupRequest(
     }
   }
 
-  /** KAKAO 회원가입에 필요한 입력값을 검증한다. */
+  /** KAKAO 회원가입에 필요한 입력값을 검증합니다. */
   private void validateKakao() {
     // Kakao 인증 완료 후 발급받은 임시 가입 토큰 필수
     if (signupToken == null || signupToken.isBlank()) {
@@ -256,7 +256,7 @@ public record SignupRequest(
     }
   }
 
-  /** 모든 가입 방식에서 사용하는 닉네임 입력값을 확인한다. */
+  /** 모든 가입 방식에서 사용하는 닉네임 입력값을 확인합니다. */
   private void validateNickname() {
     if (nickname == null || nickname.isBlank()) {
       throw new InvalidRequestException("닉네임은 필수입니다.");

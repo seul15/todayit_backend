@@ -71,6 +71,7 @@ public class GlobalExceptionHandler extends ResponseEntityExceptionHandler {
     return switch (status) {
       case BAD_REQUEST -> HttpStatus.BAD_REQUEST;
       case UNAUTHORIZED -> HttpStatus.UNAUTHORIZED;
+      case FORBIDDEN -> HttpStatus.FORBIDDEN;
       case NOT_FOUND -> HttpStatus.NOT_FOUND;
       case INTERNAL_SERVER_ERROR -> HttpStatus.INTERNAL_SERVER_ERROR;
       case CONFLICT -> HttpStatus.CONFLICT;

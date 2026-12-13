@@ -61,7 +61,7 @@ import org.springframework.web.bind.annotation.RequestPart;
 import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.multipart.MultipartFile;
 
-/** 인증과 회원가입 관련 API를 처리한다. */
+/** 인증과 회원가입 관련 API를 처리합니다. */
 @RestController
 @RequestMapping("/api/v1/auth")
 public class AuthController implements AuthApiDocs {
@@ -79,7 +79,7 @@ public class AuthController implements AuthApiDocs {
   private final PasswordResetService passwordResetService;
 
   /**
-   * 인증과 회원가입 처리에 필요한 서비스를 받는다.
+   * 인증과 회원가입 처리에 필요한 서비스를 받습니다.
    *
    * @param loginRequestService 동시 로그인 요청 제한 및 로그인 처리 Service
    * @param logoutService 로그아웃 처리 Service
@@ -114,9 +114,9 @@ public class AuthController implements AuthApiDocs {
   }
 
   /**
-   * 이메일과 비밀번호로 로그인한다.
+   * 이메일과 비밀번호로 로그인합니다.
    *
-   * <p>동일 이메일의 로그인 요청이 진행 중이면 중복 요청을 제한한다.
+   * <p>동일 이메일의 로그인 요청이 진행 중이면 중복 요청을 제한합니다.
    *
    * @param request 로그인 요청
    * @return 로그인 성공 정보와 토큰
@@ -138,9 +138,9 @@ public class AuthController implements AuthApiDocs {
   }
 
   /**
-   * Google 인가 코드를 검증하고 회원 상태에 맞는 인증 결과를 반환한다.
+   * Google 인가 코드를 검증하고 회원 상태에 맞는 인증 결과를 반환합니다.
    *
-   * <p>기존 회원은 Today-it 로그인 토큰을 발급하고, 신규 사용자는 기본 프로필 등록에 필요한 임시 가입 토큰을 발급한다.
+   * <p>기존 회원은 Today-it 로그인 토큰을 발급하고, 신규 사용자는 기본 프로필 등록에 필요한 임시 가입 토큰을 발급합니다.
    *
    * @param request Google 인가 코드와 Redirect URI
    * @return 기존 회원 로그인 정보 또는 신규 회원 임시 가입 토큰
@@ -163,9 +163,9 @@ public class AuthController implements AuthApiDocs {
   }
 
   /**
-   * Kakao 인가 코드를 검증하고 회원 상태에 맞는 인증 결과를 반환한다.
+   * Kakao 인가 코드를 검증하고 회원 상태에 맞는 인증 결과를 반환합니다.
    *
-   * <p>기존 회원은 Today-it 로그인 토큰을 발급하고, 신규 회원은 기본 프로필 등록에 필요한 임시 가입 토큰을 발급한다.
+   * <p>기존 회원은 Today-it 로그인 토큰을 발급하고, 신규 회원은 기본 프로필 등록에 필요한 임시 가입 토큰을 발급합니다.
    *
    * @param request Kakao 인가 코드와 Redirect URI
    * @return 기존 회원 로그인 정보 또는 신규 회원 임시 가입 토큰
@@ -187,7 +187,7 @@ public class AuthController implements AuthApiDocs {
   }
 
   /**
-   * 현재 기기의 로그인 세션을 종료한다.
+   * 현재 기기의 로그인 세션을 종료합니다.
    *
    * @param authentication 로그인한 회원 인증 정보
    * @param request 로그아웃 요청
@@ -212,7 +212,7 @@ public class AuthController implements AuthApiDocs {
   }
 
   /**
-   * 로컬 회원가입에 사용할 이메일의 중복 여부를 확인한다.
+   * 로컬 회원가입에 사용할 이메일의 중복 여부를 확인합니다.
    *
    * @param email 확인할 이메일
    * @return 이메일과 사용 가능 여부
@@ -235,13 +235,13 @@ public class AuthController implements AuthApiDocs {
 
     boolean available = signupService.isEmailAvailable(normalizedEmail);
 
-    LOG.debug("이메일 중복 확인 완료: available={}", available);
+    LOG.info("이메일 중복 확인 완료: available={}", available);
     return ResponseEntity.ok(
         CommonResponse.success(new EmailAvailabilityResponse(normalizedEmail, available)));
   }
 
   /**
-   * 이미지 없는 JSON 회원가입을 처리한다.
+   * 이미지 없는 JSON 회원가입을 처리합니다.
    *
    * @param request 회원가입 요청
    * @return HTTP 201과 생성된 회원 정보 및 로그인 토큰 발급 결과
@@ -255,9 +255,9 @@ public class AuthController implements AuthApiDocs {
   }
 
   /**
-   * 프로필 이미지가 포함된 회원가입을 처리한다.
+   * 프로필 이미지가 포함된 회원가입을 처리합니다.
    *
-   * <p>request 파트는 application/json이며 파일 파트는 선택 사항이다. 두 요청 형식은 AuthApiDocs의 동일한 회원가입 명세로 제공한다.
+   * <p>request 파트는 application/json이며 파일 파트는 선택 사항입니다. 두 요청 형식은 AuthApiDocs의 동일한 회원가입 명세로 제공합니다.
    *
    * @param request 회원가입 요청
    * @param files 선택한 프로필 이미지 파일 목록. 최대 1개이며 미첨부 시 null
@@ -274,7 +274,7 @@ public class AuthController implements AuthApiDocs {
   }
 
   /**
-   * JSON과 Multipart 회원가입의 공통 요청 검증 및 응답 변환을 수행한다.
+   * JSON과 Multipart 회원가입의 공통 요청 검증 및 응답 변환을 수행합니다.
    *
    * @param request 회원가입 요청
    * @param files 선택한 프로필 이미지 파일 목록
@@ -299,9 +299,9 @@ public class AuthController implements AuthApiDocs {
   }
 
   /**
-   * 회원가입 또는 비밀번호 재설정을 위한 이메일 인증번호를 발급한다.
+   * 회원가입 또는 비밀번호 재설정을 위한 이메일 인증번호를 발급합니다.
    *
-   * <p>비밀번호 재설정은 활성 LOCAL 회원을 대상으로 하며, 재설정 대상 회원이 없는 경우에도 동일한 성공 응답을 반환한다.
+   * <p>비밀번호 재설정은 활성 LOCAL 회원을 대상으로 하며, 재설정 대상 회원이 없는 경우에도 동일한 성공 응답을 반환합니다.
    *
    * @param request 이메일 인증번호 발급 요청
    * @return 인증번호 유효 시간과 재발송 대기 시간
@@ -336,9 +336,9 @@ public class AuthController implements AuthApiDocs {
   }
 
   /**
-   * 이메일 인증번호를 확인하고 인증 목적에 따른 완료 토큰을 발급한다.
+   * 이메일 인증번호를 확인하고 인증 목적에 따른 완료 토큰을 발급합니다.
    *
-   * <p>회원가입은 verificationToken을, 비밀번호 재설정은 resetToken을 반환한다.
+   * <p>회원가입은 verificationToken을, 비밀번호 재설정은 resetToken을 반환합니다.
    *
    * @param request 이메일 인증번호 확인 요청
    * @return 인증 완료 토큰과 유효 시간
@@ -354,7 +354,7 @@ public class AuthController implements AuthApiDocs {
 
     request.validate();
 
-    // 비밀번호 재설정은 현재 회원과 인증번호의 발급 대상을 함께 검증한다.
+    // 비밀번호 재설정은 현재 회원과 인증번호의 발급 대상을 함께 검증합니다.
     EmailVerificationConfirmResult result =
         request.purpose() == EmailVerificationPurpose.PASSWORD_RESET
             ? passwordResetService.confirmVerificationCode(
@@ -380,9 +380,9 @@ public class AuthController implements AuthApiDocs {
   }
 
   /**
-   * 로그인하지 않은 LOCAL 회원의 비밀번호 재설정을 처리한다.
+   * 로그인하지 않은 LOCAL 회원의 비밀번호 재설정을 처리합니다.
    *
-   * <p>PASSWORD_RESET 이메일 인증 완료 토큰으로 권한을 검증하며, 성공 시 응답 본문 없이 HTTP 204를 반환한다.
+   * <p>PASSWORD_RESET 이메일 인증 완료 토큰으로 권한을 검증하며, 성공 시 응답 본문 없이 HTTP 204를 반환합니다.
    *
    * @param request 재설정 토큰과 새 비밀번호
    * @return 응답 본문 없음
@@ -402,7 +402,7 @@ public class AuthController implements AuthApiDocs {
   }
 
   /**
-   * Refresh Token으로 Access Token을 갱신한다.
+   * Refresh Token으로 Access Token을 갱신합니다.
    *
    * @param request 토큰 갱신 요청
    * @return 갱신된 Access Token과 Refresh Token
@@ -416,7 +416,7 @@ public class AuthController implements AuthApiDocs {
 
     TokenRefreshResult result = tokenRefreshService.refresh(request.refreshToken());
 
-    LOG.debug("로그인 토큰 갱신 완료");
+    LOG.info("로그인 토큰 갱신 완료");
     return ResponseEntity.ok(CommonResponse.success(TokenRefreshResponse.from(result)));
   }
 }

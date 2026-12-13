@@ -3,7 +3,7 @@ package com.todayit.member.dto.response;
 import io.swagger.v3.oas.annotations.media.Schema;
 
 /**
- * 닉네임 중복 확인 응답이다.
+ * 닉네임 중복 확인 응답입니다.
  *
  * @param available 사용 가능 여부
  */

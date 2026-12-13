@@ -5,7 +5,7 @@ import com.todayit.member.entity.EmailVerificationPurpose;
 import io.swagger.v3.oas.annotations.media.Schema;
 
 /**
- * 이메일 인증번호 확인 요청이다.
+ * 이메일 인증번호 확인 요청입니다.
  *
  * @param email 인증할 이메일
  * @param verificationCode 사용자가 입력한 인증번호
@@ -52,7 +52,7 @@ public record EmailVerificationConfirmRequest(
         EmailVerificationPurpose purpose) {
 
   /**
-   * 이메일 인증번호 확인에 필요한 입력값을 검증한다.
+   * 이메일 인증번호 확인에 필요한 입력값을 검증합니다.
    *
    * @throws InvalidRequestException 필수 입력값이 없거나 이메일 길이 또는 인증번호 형식이 잘못된 경우
    */

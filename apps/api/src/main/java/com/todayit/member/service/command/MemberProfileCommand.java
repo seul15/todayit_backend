@@ -6,7 +6,7 @@ import java.util.HashSet;
 import java.util.List;
 
 /**
- * 회원 프로필 변경에 필요한 정보이다.
+ * 회원 프로필 변경에 필요한 정보입니다.
  *
  * @param nickname 변경할 닉네임
  * @param preferredRegions 변경할 선호 지역
@@ -16,7 +16,7 @@ public record MemberProfileCommand(
     String nickname, List<PreferredRegionCode> preferredRegions, List<String> preferredThemes) {
 
   /**
-   * 프로필 수정 요청의 입력값을 검증하고 목록을 방어적으로 복사한다.
+   * 프로필 수정 요청의 입력값을 검증하고 목록을 방어적으로 복사합니다.
    *
    * @param nickname 변경할 닉네임. null이면 유지
    * @param preferredRegions 변경할 선호 지역. null이면 유지, 빈 목록이면 해제

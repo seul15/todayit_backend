@@ -5,7 +5,7 @@ import com.todayit.member.service.model.KakaoLoginResult;
 import io.swagger.v3.oas.annotations.media.Schema;
 
 /**
- * Kakao 로그인 및 신규 회원 인증 결과이다.
+ * Kakao 로그인 및 신규 회원 인증 결과입니다.
  *
  * @param isNewMember 신규 회원 여부
  * @param signupToken 신규 회원의 임시 가입 토큰
@@ -81,7 +81,7 @@ public record KakaoLoginResponse(
         LoginResponse.MemberResponse member) {
 
   /**
-   * Kakao 로그인 서비스 결과를 API 응답 데이터로 변환한다.
+   * Kakao 로그인 서비스 결과를 API 응답 데이터로 변환합니다.
    *
    * @param result Kakao 로그인 처리 결과
    * @return 기존 회원 또는 신규 회원에 맞는 Kakao 로그인 응답

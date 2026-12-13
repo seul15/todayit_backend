@@ -4,7 +4,7 @@ import com.todayit.member.entity.EmailVerificationPurpose;
 import io.swagger.v3.oas.annotations.media.Schema;
 
 /**
- * 이메일 인증번호 발급 응답이다.
+ * 이메일 인증번호 발급 응답입니다.
  *
  * @param email 인증할 이메일
  * @param purpose 이메일 인증 목적

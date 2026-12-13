@@ -17,7 +17,7 @@ import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.stereotype.Component;
 import org.springframework.web.filter.OncePerRequestFilter;
 
-/** Access Token을 확인하고 로그인한 회원 정보를 Spring Security에 등록한다. */
+/** Access Token을 확인하고 로그인한 회원 정보를 Spring Security에 등록합니다. */
 @Component
 public class JwtAuthenticationFilter extends OncePerRequestFilter {
 
@@ -29,7 +29,7 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
   private final RefreshTokenService refreshTokenService;
 
   /**
-   * JWT 검증기와 로그인 세션 관리 서비스를 받는다.
+   * JWT 검증기와 로그인 세션 관리 서비스를 받습니다.
    *
    * @param jwtTokenProvider Access Token 검증기
    * @param refreshTokenService 로그인 세션 관리 Service

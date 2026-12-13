@@ -37,7 +37,7 @@ import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionSynchronization;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
 
-/** LOCAL·GOOGLE·KAKAO 회원가입과 공통 회원 정보 저장을 처리한다. */
+/** LOCAL·GOOGLE·KAKAO 회원가입과 공통 회원 정보 저장을 처리합니다. */
 @Service
 public class SignupService {
 
@@ -56,7 +56,7 @@ public class SignupService {
   private static final Logger LOG = LoggerFactory.getLogger(SignupService.class);
 
   /**
-   * 회원가입에 필요한 저장소와 서비스를 받는다.
+   * 회원가입에 필요한 저장소와 서비스를 받습니다.
    *
    * @param memberRepository 회원 Repository
    * @param passwordEncoder 비밀번호 암호화
@@ -94,7 +94,7 @@ public class SignupService {
   }
 
   /**
-   * LOCAL 회원가입에 사용할 이메일의 중복 여부를 확인한다.
+   * LOCAL 회원가입에 사용할 이메일의 중복 여부를 확인합니다.
    *
    * @param email 회원 이메일
    * @return 사용 가능하면 true
@@ -107,7 +107,7 @@ public class SignupService {
   }
 
   /**
-   * 닉네임 형식과 금칙어, 중복 여부를 확인한다.
+   * 닉네임 형식과 금칙어, 중복 여부를 확인합니다.
    *
    * @param nickname 검사할 닉네임
    * @return 사용 가능한 닉네임이면 true
@@ -143,9 +143,9 @@ public class SignupService {
   }
 
   /**
-   * 이메일 인증을 확인하고 LOCAL 회원을 생성한다.
+   * 이메일 인증을 확인하고 LOCAL 회원을 생성합니다.
    *
-   * <p>회원 저장 후 가입 인증정보를 다시 검증하며, 인증정보가 무효화된 경우 회원가입 DB 변경을 롤백한다.
+   * <p>회원 저장 후 가입 인증정보를 다시 검증하며, 인증정보가 무효화된 경우 회원가입 DB 변경을 롤백합니다.
    *
    * @param command LOCAL 회원가입 정보
    * @return 생성된 회원
@@ -189,7 +189,7 @@ public class SignupService {
     // 회원, USER 권한, 약관 동의를 하나의 DB 트랜잭션으로 저장
     Member savedMember = saveMemberWithAgreements(member, command.agreements(), agreementsByCode);
 
-    // 회원 저장 중 가입 인증정보가 무효화되었는지 다시 확인한다.
+    // 회원 저장 중 가입 인증정보가 무효화되었는지 다시 확인합니다.
     emailVerificationService.validateVerificationToken(
         normalizedEmail, EmailVerificationPurpose.SIGNUP, command.emailVerificationToken());
 
@@ -200,12 +200,12 @@ public class SignupService {
   }
 
   /**
-   * 검증된 Google 계정 정보로 GOOGLE 회원을 생성한다.
+   * 검증된 Google 계정 정보로 GOOGLE 회원을 생성합니다.
    *
-   * <p>상위 Facade에서 Redis 가입 토큰을 검증하고 Google 인증 정보를 조회한 뒤 전달한다. 회원, 권한, 약관 동의 정보는 하나의 DB 트랜잭션으로
-   * 저장한다.
+   * <p>상위 Facade에서 Redis 가입 토큰을 검증하고 Google 인증 정보를 조회한 뒤 전달합니다. 회원, 권한, 약관 동의 정보는 하나의 DB 트랜잭션으로
+   * 저장합니다.
    *
-   * <p>회원 저장 후 가입 인증정보를 다시 검증하며, 인증정보가 무효화된 경우 회원가입 DB 변경을 롤백한다.
+   * <p>회원 저장 후 가입 인증정보를 다시 검증하며, 인증정보가 무효화된 경우 회원가입 DB 변경을 롤백합니다.
    *
    * @param command GOOGLE 회원가입 정보
    * @param identity Google에서 인증된 계정 정보
@@ -245,7 +245,7 @@ public class SignupService {
 
     Member savedMember = saveMemberWithAgreements(member, command.agreements(), agreementsByCode);
 
-    // 회원 저장 중 가입 인증정보가 무효화되었는지 다시 확인한다.
+    // 회원 저장 중 가입 인증정보가 무효화되었는지 다시 확인합니다.
     GoogleIdentity verifiedIdentity =
         googleSignupTokenService.getVerifiedIdentity(command.signupToken());
 
@@ -257,11 +257,12 @@ public class SignupService {
   }
 
   /**
-   * 검증된 Kakao 계정 정보로 KAKAO 회원을 생성한다.
+   * 검증된 Kakao 계정 정보로 KAKAO 회원을 생성합니다.
    *
-   * <p>상위 Facade에서 Redis 임시 가입 토큰을 검증한 뒤 호출한다. 이메일은 저장하지 않으며 회원과 기본 권한 및 약관 동의를 하나의 DB 트랜잭션으로 저장한다.
+   * <p>상위 Facade에서 Redis 임시 가입 토큰을 검증한 뒤 호출합니다. 이메일은 저장하지 않으며 회원과 기본 권한 및 약관 동의를 하나의 DB 트랜잭션으로
+   * 저장합니다.
    *
-   * <p>회원 저장 후 가입 인증정보를 다시 검증하며, 인증정보가 무효화된 경우 회원가입 DB 변경을 롤백한다.
+   * <p>회원 저장 후 가입 인증정보를 다시 검증하며, 인증정보가 무효화된 경우 회원가입 DB 변경을 롤백합니다.
    *
    * @param command KAKAO 회원가입 정보
    * @param identity Kakao에서 인증된 계정 정보
@@ -300,7 +301,7 @@ public class SignupService {
 
     Member savedMember = saveMemberWithAgreements(member, command.agreements(), agreementsByCode);
 
-    // 회원 저장 중 가입 인증정보가 무효화되었는지 다시 확인한다.
+    // 회원 저장 중 가입 인증정보가 무효화되었는지 다시 확인합니다.
     KakaoIdentity verifiedIdentity =
         kakaoSignupTokenService.getVerifiedIdentity(command.signupToken());
 
@@ -312,7 +313,7 @@ public class SignupService {
   }
 
   /**
-   * 가입 요청에 포함된 약관 동의를 현재 적용 중인 약관과 비교한다.
+   * 가입 요청에 포함된 약관 동의를 현재 적용 중인 약관과 비교합니다.
    *
    * @param requestedAgreements 약관 코드별 동의 여부
    * @return 약관 코드를 Key로 하는 현재 약관 정보
@@ -376,9 +377,9 @@ public class SignupService {
   }
 
   /**
-   * 회원과 기본 권한 및 약관 동의 정보를 저장한다.
+   * 회원과 기본 권한 및 약관 동의 정보를 저장합니다.
    *
-   * <p>이 메서드는 LOCAL·GOOGLE·KAKAO 모두 사용하며 별도 public 트랜잭션 메서드 안에서 실행한다.
+   * <p>이 메서드는 LOCAL·GOOGLE·KAKAO 모두 사용하며 별도 public 트랜잭션 메서드 안에서 실행합니다.
    *
    * @param member 저장할 회원
    * @param requestedAgreements 약관 코드별 동의 여부
@@ -459,7 +460,7 @@ public class SignupService {
   }
 
   /**
-   * DB 커밋 후 LOCAL 이메일 인증 토큰을 무효화한다.
+   * DB 커밋 후 LOCAL 이메일 인증 토큰을 무효화합니다.
    *
    * @param verificationToken 이메일 인증 완료 토큰
    */
@@ -473,7 +474,7 @@ public class SignupService {
         new EmailVerificationTokenCleanupService(emailVerificationService, verificationToken));
   }
 
-  /** LOCAL 회원가입 커밋 후 이메일 인증 토큰을 정리한다. */
+  /** LOCAL 회원가입 커밋 후 이메일 인증 토큰을 정리합니다. */
   private static final class EmailVerificationTokenCleanupService
       implements TransactionSynchronization {
 

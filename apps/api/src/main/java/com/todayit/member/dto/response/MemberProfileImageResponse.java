@@ -5,7 +5,7 @@ import io.swagger.v3.oas.annotations.media.Schema;
 import java.time.LocalDateTime;
 
 /**
- * 회원 프로필 이미지 등록 및 변경, 삭제 응답이다.
+ * 회원 프로필 이미지 등록 및 변경, 삭제 응답입니다.
  *
  * @param memberId 회원 식별자
  * @param profileImage 변경된 프로필 이미지 URL
@@ -45,7 +45,7 @@ public record MemberProfileImageResponse(
         LocalDateTime updatedAt) {
 
   /**
-   * 서비스 결과를 API 응답으로 변환한다.
+   * 서비스 결과를 API 응답으로 변환합니다.
    *
    * @param result 프로필 이미지 변경 결과
    * @return 프로필 이미지 API 응답

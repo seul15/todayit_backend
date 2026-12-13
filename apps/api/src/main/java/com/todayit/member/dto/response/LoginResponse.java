@@ -7,7 +7,7 @@ import io.swagger.v3.oas.annotations.media.Schema;
 import java.util.List;
 
 /**
- * 로그인 성공 응답이다.
+ * 로그인 성공 응답입니다.
  *
  * @param accessToken API 인증에 사용할 Access Token
  * @param refreshToken Access Token 재발급에 사용할 Refresh Token
@@ -40,7 +40,7 @@ public record LoginResponse(
         MemberResponse member) {
 
   /**
-   * 로그인 처리 결과를 API 응답으로 변환한다.
+   * 로그인 처리 결과를 API 응답으로 변환합니다.
    *
    * @param result 로그인 처리 결과
    * @return 로그인 성공 응답
@@ -54,7 +54,7 @@ public record LoginResponse(
   }
 
   /**
-   * 로그인한 회원 정보이다.
+   * 로그인한 회원 정보입니다.
    *
    * @param memberId 회원 식별자
    * @param nickname 회원 닉네임
@@ -97,7 +97,7 @@ public record LoginResponse(
           List<String> roles) {
 
     /**
-     * 회원 권한 목록을 방어적으로 복사한다.
+     * 회원 권한 목록을 방어적으로 복사합니다.
      *
      * @param memberId 회원 식별자
      * @param nickname 회원 닉네임
