@@ -19,6 +19,7 @@ import io.jsonwebtoken.JwtException;
 import java.util.List;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.core.NestedExceptionUtils;
 import org.springframework.dao.DataAccessException;
 import org.springframework.dao.DataAccessResourceFailureException;
 import org.springframework.dao.TransientDataAccessException;
@@ -158,9 +159,13 @@ public class SignupFacade {
       }
 
       LOG.error(
-          "회원가입 후 프로필 이미지 등록 실패: memberId={}, error={}",
+          "회원가입 후 프로필 이미지 등록 실패: memberId={}, error={}, code={}, cause={}",
           memberId,
-          exception.getClass().getSimpleName());
+          exception.getClass().getSimpleName(),
+          exception instanceof BusinessException businessException
+              ? businessException.getErrorCode().code()
+              : null,
+          NestedExceptionUtils.getMostSpecificCause(exception).getClass().getSimpleName());
       return null;
     }
   }
@@ -187,9 +192,10 @@ public class SignupFacade {
         | RedisSystemException
         | JwtException exception) {
       LOG.error(
-          "회원가입 후 로그인 토큰 발급 실패: memberId={}, error={}",
+          "회원가입 후 로그인 토큰 발급 실패: memberId={}, error={}, cause={}",
           member.getId(),
-          exception.getClass().getSimpleName());
+          exception.getClass().getSimpleName(),
+          NestedExceptionUtils.getMostSpecificCause(exception).getClass().getSimpleName());
       return null;
     }
   }
@@ -247,9 +253,10 @@ public class SignupFacade {
       // 클라이언트에 회원가입 실패를 반환하지 않음
       // 남은 토큰이 재사용되더라도 DB UNIQUE 제약으로 중복 가입 방어
       LOG.error(
-          "Google 회원가입 완료 후 임시 토큰 삭제 실패: memberId={}, error={}",
+          "Google 회원가입 완료 후 임시 토큰 삭제 실패: memberId={}, error={}, cause={}",
           member.getId(),
-          exception.getClass().getSimpleName());
+          exception.getClass().getSimpleName(),
+          NestedExceptionUtils.getMostSpecificCause(exception).getClass().getSimpleName());
     }
 
     return member;
@@ -278,9 +285,10 @@ public class SignupFacade {
       // 회원가입은 이미 완료되었으므로 Redis 정리 실패로
       // 사용자에게 회원가입 실패 응답을 반환하지 않음
       LOG.error(
-          "Kakao 회원가입 완료 후 임시 토큰 삭제 실패: memberId={}, error={}",
+          "Kakao 회원가입 완료 후 임시 토큰 삭제 실패: memberId={}, error={}, cause={}",
           member.getId(),
-          exception.getClass().getSimpleName());
+          exception.getClass().getSimpleName(),
+          NestedExceptionUtils.getMostSpecificCause(exception).getClass().getSimpleName());
     }
 
     return member;

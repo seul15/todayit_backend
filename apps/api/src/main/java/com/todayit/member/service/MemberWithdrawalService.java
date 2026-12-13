@@ -15,6 +15,7 @@ import com.todayit.member.repository.MemberRepository;
 import com.todayit.member.service.command.MemberWithdrawalCommand;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.core.NestedExceptionUtils;
 import org.springframework.stereotype.Service;
 
 /** 회원 탈퇴 시 가입 방식에 따른 본인 확인과 소셜 연결 해제를 조정한다. */
@@ -96,10 +97,14 @@ public class MemberWithdrawalService {
       } catch (RuntimeException exception) {
         // 외부 소셜 연결 해제는 DB 트랜잭션 롤백으로 복구할 수 없다.
         LOG.error(
-            "소셜 연결 해제 후 자체 회원 탈퇴 실패: memberId={}, provider={}, error={}",
+            "소셜 연결 해제 후 자체 회원 탈퇴 실패: memberId={}, provider={}, error={}, code={}, cause={}",
             memberId,
             provider,
-            exception.getClass().getSimpleName());
+            exception.getClass().getSimpleName(),
+            exception instanceof BusinessException businessException
+                ? businessException.getErrorCode().code()
+                : null,
+            NestedExceptionUtils.getMostSpecificCause(exception).getClass().getSimpleName());
 
         throw exception;
       }

@@ -13,6 +13,7 @@ import com.todayit.member.service.model.MemberLoginResult;
 import io.jsonwebtoken.JwtException;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.core.NestedExceptionUtils;
 import org.springframework.dao.DataAccessException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -147,7 +148,10 @@ public class LoginFacade {
       refreshTokenService.delete(refreshToken.token(), memberId);
     } catch (RuntimeException exception) {
       LOG.error(
-          "로그인 세션 보상 삭제 실패: memberId={}, error={}", memberId, exception.getClass().getSimpleName());
+          "로그인 세션 보상 삭제 실패: memberId={}, error={}, cause={}",
+          memberId,
+          exception.getClass().getSimpleName(),
+          NestedExceptionUtils.getMostSpecificCause(exception).getClass().getSimpleName());
     }
   }
 

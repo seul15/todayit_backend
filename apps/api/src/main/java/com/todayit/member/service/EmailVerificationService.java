@@ -19,6 +19,7 @@ import java.util.UUID;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.core.NestedExceptionUtils;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.data.redis.core.script.RedisScript;
 import org.springframework.stereotype.Service;
@@ -825,7 +826,10 @@ public class EmailVerificationService {
     try {
       resendEmailClient.sendVerificationCode(email, verificationCode);
     } catch (RuntimeException exception) {
-      LOG.error("인증 이메일 발송 실패: error={}", exception.getClass().getSimpleName());
+      LOG.error(
+          "인증 이메일 발송 실패: error={}, cause={}",
+          exception.getClass().getSimpleName(),
+          NestedExceptionUtils.getMostSpecificCause(exception).getClass().getSimpleName());
       // 해당 발송 요청이 소유한 재발송 제한만 해제
       redisTemplate.execute(
           RELEASE_RESEND_SCRIPT,

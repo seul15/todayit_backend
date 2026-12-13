@@ -28,6 +28,7 @@ import java.util.stream.Collectors;
 import org.hibernate.exception.ConstraintViolationException;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.core.NestedExceptionUtils;
 import org.springframework.dao.DataAccessException;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.security.crypto.password.PasswordEncoder;
@@ -490,7 +491,10 @@ public class SignupService {
       try {
         emailVerificationService.invalidateVerificationToken(verificationToken);
       } catch (DataAccessException exception) {
-        LOG.error("회원가입 완료 후 이메일 인증 토큰 삭제 실패: error={}", exception.getClass().getSimpleName());
+        LOG.error(
+            "회원가입 완료 후 이메일 인증 토큰 삭제 실패: error={}, cause={}",
+            exception.getClass().getSimpleName(),
+            NestedExceptionUtils.getMostSpecificCause(exception).getClass().getSimpleName());
       }
     }
   }

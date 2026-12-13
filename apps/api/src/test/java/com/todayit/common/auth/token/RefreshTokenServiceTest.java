@@ -32,6 +32,8 @@ import org.mockito.ArgumentMatchers;
 import org.mockito.Captor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.boot.test.system.CapturedOutput;
+import org.springframework.boot.test.system.OutputCaptureExtension;
 import org.springframework.dao.DataAccessResourceFailureException;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.data.redis.core.ValueOperations;
@@ -273,9 +275,12 @@ class RefreshTokenServiceTest {
     assertTrue(result.isEmpty());
   }
 
-  @Test
-  @DisplayName("동시 갱신으로 Redis에서 회전이 거부되면 실패한다")
-  void rejectsConcurrentRotation() {
+  @ParameterizedTest
+  @NullSource
+  @ValueSource(longs = {0L})
+  @ExtendWith(OutputCaptureExtension.class)
+  @DisplayName("Redis 갱신 거부와 결과 미확인을 구분하여 기록하고 기존 실패 응답을 유지한다")
+  void rejectsUnsuccessfulRotation(Long rotated, CapturedOutput output) {
 
     // given
     String oldToken = "old-refresh-token";
@@ -285,7 +290,7 @@ class RefreshTokenServiceTest {
 
     when(valueOperations.get("auth:refresh:token:" + hash(oldToken))).thenReturn(sessionId);
 
-    // 다른 요청이 먼저 회전한 경우 Lua 스크립트는 0 반환
+    // 0은 갱신 거부, null은 실행 결과 미확인이다.
     when(redisTemplate.execute(
             ArgumentMatchers.<RedisScript<Long>>any(),
             anyList(),
@@ -293,13 +298,17 @@ class RefreshTokenServiceTest {
             anyString(),
             anyString(),
             anyString()))
-        .thenReturn(0L);
+        .thenReturn(rotated);
 
     // when
     Optional<RefreshTokenResult> result = refreshTokenService.rotate(oldToken, "member-1");
 
     // then
     assertTrue(result.isEmpty());
+    String logs = output.getAll();
+    assertEquals(rotated == null, logs.contains("Redis 토큰 갱신 결과 확인 실패: memberId=member-1"));
+    assertFalse(logs.contains(oldToken));
+    assertFalse(logs.contains(sessionId));
   }
 
   @Test

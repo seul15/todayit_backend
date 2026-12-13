@@ -38,6 +38,8 @@ import org.junit.jupiter.params.provider.EnumSource;
 import org.mockito.InOrder;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.boot.test.system.CapturedOutput;
+import org.springframework.boot.test.system.OutputCaptureExtension;
 import org.springframework.dao.DataAccessResourceFailureException;
 import org.springframework.dao.InvalidDataAccessResourceUsageException;
 import org.springframework.data.redis.RedisSystemException;
@@ -338,17 +340,24 @@ class SignupFacadeTest {
     verifyNoInteractions(memberProfileFacade, loginFacade);
   }
 
-  @Test
-  @DisplayName("가입 후 파일 저장소 장애가 발생해도 로그인 토큰을 발급한다")
-  void preservesSignupWhenImageUploadFails() {
+  @ParameterizedTest
+  @EnumSource(
+      value = FileErrorCode.class,
+      names = {"INVALID_NAME", "CONTENT_MISMATCH", "READ_FAILED", "STORAGE_FAILED"})
+  @ExtendWith(OutputCaptureExtension.class)
+  @DisplayName("가입 후 이미지 등록 실패 원인을 기록하고 로그인 토큰을 발급한다")
+  void preservesSignupWhenImageUploadFails(FileErrorCode errorCode, CapturedOutput output) {
     // given
     SignupCommand command = signupCommand(MemberProvider.LOCAL);
     Member member = stubMemberCreation(command);
     MultipartFile file = profileImage();
     LoginResult login = stubLogin(member);
 
-    when(memberProfileFacade.uploadProfileImage(member.getId(), file))
-        .thenThrow(new FileStorageException());
+    FileException failure =
+        errorCode == FileErrorCode.STORAGE_FAILED
+            ? new FileStorageException()
+            : new FileException(errorCode);
+    when(memberProfileFacade.uploadProfileImage(member.getId(), file)).thenThrow(failure);
 
     // when
     SignupResult result = signupFacade.signup(command, List.of(file));
@@ -358,6 +367,7 @@ class SignupFacadeTest {
     assertThat(result.profileImage()).isNull();
     assertThat(result.profileImageStatus()).isEqualTo(ProfileImageStatus.FAILED);
     assertThat(result.loginResult()).isEqualTo(login);
+    assertThat(output.getAll()).contains("code=" + errorCode.code());
   }
 
   @Test
@@ -480,14 +490,18 @@ class SignupFacadeTest {
 
   @ParameterizedTest
   @EnumSource(MemberProvider.class)
-  @DisplayName("자동 로그인 중 Redis 명령 실행에 실패해도 생성한 회원을 유지한다")
-  void preservesSignupWhenRedisCommandFails(MemberProvider provider) {
+  @ExtendWith(OutputCaptureExtension.class)
+  @DisplayName("자동 로그인 중 Redis 명령 실행에 실패해도 생성한 회원을 유지하고 원인 유형만 기록한다")
+  void preservesSignupWhenRedisCommandFails(MemberProvider provider, CapturedOutput output) {
     // given
     SignupCommand command = signupCommand(provider);
     Member member = stubMemberCreation(command);
 
     when(loginFacade.issueTokensForMember(member))
-        .thenThrow(new RedisSystemException("Redis 명령 실행 실패", new IllegalStateException()));
+        .thenThrow(
+            new RedisSystemException(
+                "test-sensitive-redis-command",
+                new IllegalStateException("test-sensitive-redis-cause")));
 
     // when
     SignupResult result = signupFacade.signup(command, List.of());
@@ -496,6 +510,9 @@ class SignupFacadeTest {
     assertThat(result.member()).isSameAs(member);
     assertThat(result.profileImageStatus()).isEqualTo(ProfileImageStatus.NOT_REQUESTED);
     assertThat(result.loginResult()).isNull();
+    assertThat(output.getAll())
+        .contains("error=RedisSystemException", "cause=IllegalStateException")
+        .doesNotContain("test-sensitive-redis-command", "test-sensitive-redis-cause");
   }
 
   private SignupCommand signupCommand(MemberProvider provider) {

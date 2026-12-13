@@ -10,6 +10,7 @@ import java.util.Optional;
 import java.util.UUID;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.core.NestedExceptionUtils;
 import org.springframework.dao.DataAccessException;
 import org.springframework.dao.DataAccessResourceFailureException;
 import org.springframework.data.redis.core.StringRedisTemplate;
@@ -317,6 +318,11 @@ public class RefreshTokenService {
             sessionId,
             newTokenHash);
 
+    if (rotated == null) {
+      LOG.error("Redis 토큰 갱신 결과 확인 실패: memberId={}", memberId);
+      return Optional.empty();
+    }
+
     // 기존 토큰이 이미 사용됐거나 세션이 종료된 경우 갱신 거부
     if (!Long.valueOf(1L).equals(rotated)) {
       return Optional.empty();
@@ -371,9 +377,10 @@ public class RefreshTokenService {
         failure.addSuppressed(exception);
       }
       LOG.error(
-          "생성 미확인 로그인 세션 정리 실패: memberId={}, error={}",
+          "생성 미확인 로그인 세션 정리 실패: memberId={}, error={}, cause={}",
           memberId,
-          exception.getClass().getSimpleName());
+          exception.getClass().getSimpleName(),
+          NestedExceptionUtils.getMostSpecificCause(exception).getClass().getSimpleName());
     }
   }
 

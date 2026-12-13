@@ -18,6 +18,7 @@ import java.util.concurrent.locks.ReentrantLock;
 import java.util.stream.IntStream;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.core.NestedExceptionUtils;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -168,9 +169,13 @@ public class MemberProfileFacade {
 
     } catch (RuntimeException exception) {
       LOG.error(
-          "탈퇴 회원 프로필 파일 삭제 실패. memberId={}, error={}",
+          "탈퇴 회원 프로필 파일 삭제 실패: memberId={}, error={}, code={}, cause={}",
           memberId,
-          exception.getClass().getSimpleName());
+          exception.getClass().getSimpleName(),
+          exception instanceof BusinessException businessException
+              ? businessException.getErrorCode().code()
+              : null,
+          NestedExceptionUtils.getMostSpecificCause(exception).getClass().getSimpleName());
 
     } finally {
       lock.unlock();
