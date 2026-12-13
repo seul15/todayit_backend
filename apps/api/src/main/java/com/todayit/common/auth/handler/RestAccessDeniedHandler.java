@@ -1,7 +1,5 @@
 package com.todayit.common.auth.handler;
 
-import com.todayit.common.exception.CommonErrorCode;
-import com.todayit.common.response.ErrorResponse;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import java.io.IOException;
@@ -21,6 +19,9 @@ public class RestAccessDeniedHandler implements AccessDeniedHandler {
 
   private static final Logger LOG = LoggerFactory.getLogger(RestAccessDeniedHandler.class);
 
+  private static final String ERROR_CODE = "ACCESS_DENIED";
+  private static final String ERROR_MESSAGE = "접근 권한이 없습니다.";
+
   private final JsonMapper jsonMapper;
 
   /**
@@ -38,13 +39,16 @@ public class RestAccessDeniedHandler implements AccessDeniedHandler {
       HttpServletResponse response,
       AccessDeniedException accessDeniedException)
       throws IOException {
-    CommonErrorCode errorCode = CommonErrorCode.ACCESS_DENIED;
-    LOG.warn("접근 권한 거부: status=403, code={}", errorCode.code());
+    LOG.warn("접근 권한 거부: status=403, code={}", ERROR_CODE);
     response.setStatus(HttpServletResponse.SC_FORBIDDEN);
     response.setContentType(MediaType.APPLICATION_JSON_VALUE);
     response.setCharacterEncoding(StandardCharsets.UTF_8.name());
 
-    ErrorResponse errorResponse = ErrorResponse.of(errorCode, errorCode.message(), Map.of());
+    Map<String, Object> errorResponse =
+        Map.of(
+            "success", false,
+            "code", ERROR_CODE,
+            "message", ERROR_MESSAGE);
 
     jsonMapper.writeValue(response.getOutputStream(), errorResponse);
   }

@@ -1,7 +1,5 @@
 package com.todayit.common.auth.handler;
 
-import com.todayit.common.exception.CommonErrorCode;
-import com.todayit.common.response.ErrorResponse;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import java.io.IOException;
@@ -21,6 +19,9 @@ public class RestAuthenticationEntryPoint implements AuthenticationEntryPoint {
 
   private static final Logger LOG = LoggerFactory.getLogger(RestAuthenticationEntryPoint.class);
 
+  private static final String ERROR_CODE = "AUTHENTICATION_REQUIRED";
+  private static final String ERROR_MESSAGE = "인증이 필요합니다.";
+
   private final JsonMapper jsonMapper;
 
   /**
@@ -38,13 +39,16 @@ public class RestAuthenticationEntryPoint implements AuthenticationEntryPoint {
       HttpServletResponse response,
       AuthenticationException authenticationException)
       throws IOException {
-    CommonErrorCode errorCode = CommonErrorCode.AUTHENTICATION_REQUIRED;
-    LOG.debug("인증 필요: status=401, code={}", errorCode.code());
+    LOG.debug("인증 필요: status=401, code={}", ERROR_CODE);
     response.setStatus(HttpServletResponse.SC_UNAUTHORIZED);
     response.setContentType(MediaType.APPLICATION_JSON_VALUE);
     response.setCharacterEncoding(StandardCharsets.UTF_8.name());
 
-    ErrorResponse errorResponse = ErrorResponse.of(errorCode, errorCode.message(), Map.of());
+    Map<String, Object> errorResponse =
+        Map.of(
+            "success", false,
+            "code", ERROR_CODE,
+            "message", ERROR_MESSAGE);
 
     jsonMapper.writeValue(response.getOutputStream(), errorResponse);
   }
