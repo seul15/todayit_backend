@@ -22,7 +22,7 @@ public class RestAccessDeniedHandler implements AccessDeniedHandler {
 
   private static final Logger LOG = LoggerFactory.getLogger(RestAccessDeniedHandler.class);
 
-  // 임시 오류 코드입니다.
+  // 접근 권한이 없는 요청에 반환할 오류 코드이다.
   private static final String ERROR_CODE = "ACCESS_DENIED";
   private static final String ERROR_MESSAGE = "접근 권한이 없습니다.";
 

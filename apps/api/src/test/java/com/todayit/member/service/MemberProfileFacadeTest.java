@@ -295,7 +295,7 @@ class MemberProfileFacadeTest {
   @Test
   @DisplayName("회원 탈퇴 시 개인정보와 모든 세션을 정리한다")
   void withdrawsMember() {
-    // Given: 기존 회원 식별자 MEMBER_ID를 사용합니다.
+    // given: 기존 회원 식별자 MEMBER_ID를 사용한다.
 
     // when
     facade.withdraw(MEMBER_ID);

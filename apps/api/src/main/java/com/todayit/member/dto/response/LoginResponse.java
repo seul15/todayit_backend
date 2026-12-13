@@ -2,6 +2,7 @@ package com.todayit.member.dto.response;
 
 import com.todayit.member.service.model.LoginResult;
 import com.todayit.member.service.model.MemberLoginResult;
+import io.swagger.v3.oas.annotations.media.ArraySchema;
 import io.swagger.v3.oas.annotations.media.Schema;
 import java.util.List;
 
@@ -83,10 +84,16 @@ public record LoginResponse(
               example = "false",
               requiredMode = Schema.RequiredMode.REQUIRED)
           boolean coupleConnected,
-      @Schema(
-              description = "회원에게 부여된 서비스 권한 목록입니다.",
-              example = "[\"USER\"]",
-              requiredMode = Schema.RequiredMode.REQUIRED)
+      @ArraySchema(
+              arraySchema =
+                  @Schema(
+                      description = "회원에게 부여된 서비스 권한 목록입니다.",
+                      example = "[\"USER\"]",
+                      requiredMode = Schema.RequiredMode.REQUIRED),
+              schema =
+                  @Schema(
+                      type = "string",
+                      allowableValues = {"USER", "ADMIN", "DEV"}))
           List<String> roles) {
 
     /**

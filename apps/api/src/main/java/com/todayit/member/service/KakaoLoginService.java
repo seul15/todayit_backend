@@ -16,7 +16,7 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
 
-/** Kakao 인증 결과를 Today-it 로그인 또는 회원가입 흐름으로 연결합니다. */
+/** Kakao 인증 결과를 Today-it 로그인 또는 회원가입 흐름으로 연결한다. */
 @Service
 public class KakaoLoginService {
 
@@ -28,7 +28,7 @@ public class KakaoLoginService {
   private final LoginFacade loginFacade;
 
   /**
-   * Kakao 로그인 처리에 필요한 객체를 주입받습니다.
+   * Kakao 로그인 처리에 필요한 객체를 주입받는다.
    *
    * @param kakaoOAuthClient Kakao OAuth 연동 클라이언트
    * @param memberRepository 회원 조회 Repository
@@ -47,10 +47,10 @@ public class KakaoLoginService {
   }
 
   /**
-   * Kakao 인증 결과를 확인하고 기존 회원 로그인 또는 신규 회원가입을 처리합니다.
+   * Kakao 인증 결과를 확인하고 기존 회원 로그인 또는 신규 회원가입을 처리한다.
    *
-   * <p>기존 회원은 Today-it 로그인 토큰을 발급받으며, 신규 회원은 Redis에 인증 정보를 저장하고 임시 회원가입 토큰을 발급받습니다. 이메일이 없더라도 Kakao
-   * 고유 ID로 회원을 식별합니다.
+   * <p>기존 회원은 Today-it 로그인 토큰을 발급받으며, 신규 회원은 Redis에 인증 정보를 저장하고 임시 회원가입 토큰을 발급받는다. 이메일이 없더라도 Kakao
+   * 고유 ID로 회원을 식별한다.
    *
    * @param authorizationCode Kakao 인가 코드
    * @param redirectUri Kakao 인증 요청에 사용한 Redirect URI
@@ -107,7 +107,7 @@ public class KakaoLoginService {
     List<String> roles = memberRepository.findRoleNamesByMemberId(member.getId());
 
     if (roles.isEmpty()) {
-      // 회원 조회 이후 탈퇴가 완료되어 권한이 제거된 경우입니다.
+      // 회원 조회 이후 탈퇴가 완료되어 권한이 제거된 경우이다.
       if (!memberRepository.existsByIdAndActiveTrue(member.getId())) {
         LOG.debug("Kakao 인증 거부: reason=inactiveMember");
         throw new BusinessException(MemberErrorCode.KAKAO_AUTHENTICATION_FAILED);
@@ -127,7 +127,7 @@ public class KakaoLoginService {
     try {
       loginResult = loginFacade.issueTokens(authenticatedMember);
     } catch (BusinessException exception) {
-      // 토큰 발급 직전에 탈퇴한 회원도 기존 Kakao 인증 실패 응답으로 처리합니다.
+      // 토큰 발급 직전에 탈퇴한 회원도 기존 Kakao 인증 실패 응답으로 처리한다.
       if (exception.getErrorCode() == MemberErrorCode.MEMBER_NOT_FOUND) {
         throw new BusinessException(MemberErrorCode.KAKAO_AUTHENTICATION_FAILED);
       }
@@ -139,7 +139,7 @@ public class KakaoLoginService {
   }
 
   /**
-   * Kakao OAuth 연동 오류를 Today-it 업무 오류로 변환합니다.
+   * Kakao OAuth 연동 오류를 Today-it 업무 오류로 변환한다.
    *
    * @param exception Kakao OAuth 연동 오류
    * @return Today-it 비즈니스 예외

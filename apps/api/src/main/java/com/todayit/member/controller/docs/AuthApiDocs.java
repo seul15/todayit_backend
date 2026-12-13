@@ -36,11 +36,11 @@ import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.Authentication;
 
-/** 로그인, 회원가입, 이메일 인증 및 토큰 관리 API 명세입니다. */
+/** 로그인, 회원가입, 이메일 인증 및 토큰 관리 API 명세이다. */
 @Tag(name = "인증", description = "로컬·Google·Kakao 로그인, 회원가입, 이메일 인증 및 토큰 관리 API")
 public interface AuthApiDocs {
   /**
-   * 이메일과 비밀번호로 로그인합니다.
+   * 이메일과 비밀번호로 로그인한다.
    *
    * @param request 로그인 요청
    * @return 회원 정보와 인증 토큰
@@ -152,7 +152,7 @@ public interface AuthApiDocs {
   ResponseEntity<CommonResponse<LoginResponse>> login(LoginRequest request);
 
   /**
-   * Google 인가 코드로 로그인하거나 신규 회원가입을 준비합니다.
+   * Google 인가 코드로 로그인하거나 신규 회원가입을 준비한다.
    *
    * @param request Google 인가 코드와 Redirect URI
    * @return 기존 회원의 로그인 토큰 또는 신규 회원 임시 가입 토큰
@@ -274,7 +274,7 @@ public interface AuthApiDocs {
   ResponseEntity<CommonResponse<GoogleLoginResponse>> googleLogin(GoogleLoginRequest request);
 
   /**
-   * Kakao 인가 코드로 로그인하거나 신규 회원가입을 준비합니다.
+   * Kakao 인가 코드로 로그인하거나 신규 회원가입을 준비한다.
    *
    * @param request Kakao 인가 코드와 Redirect URI
    * @return 기존 회원의 로그인 토큰 또는 신규 회원 임시 가입 토큰
@@ -395,7 +395,7 @@ public interface AuthApiDocs {
   ResponseEntity<CommonResponse<KakaoLoginResponse>> kakaoLogin(KakaoLoginRequest request);
 
   /**
-   * 현재 기기의 로그인 세션을 종료합니다.
+   * 현재 기기의 로그인 세션을 종료한다.
    *
    * @param authentication 인증된 회원
    * @param request 로그아웃할 Refresh Token
@@ -449,7 +449,7 @@ public interface AuthApiDocs {
       @Parameter(hidden = true) Authentication authentication, LogoutRequest request);
 
   /**
-   * 이메일의 사용 가능 여부를 확인합니다.
+   * 이메일의 사용 가능 여부를 확인한다.
    *
    * @param email 확인할 이메일
    * @return 이메일과 사용 가능 여부
@@ -1048,7 +1048,7 @@ public interface AuthApiDocs {
   ResponseEntity<CommonResponse<SignupResponse>> signup(SignupRequest request);
 
   /**
-   * 이메일 인증번호를 발급하고 발송합니다.
+   * 이메일 인증번호를 발급하고 발송한다.
    *
    * @param request 인증번호 발급 요청
    * @return 인증번호 유효 시간과 재발송 대기 시간
@@ -1207,7 +1207,7 @@ public interface AuthApiDocs {
       EmailVerificationRequest request);
 
   /**
-   * 이메일 인증번호를 검증하고 완료 토큰을 발급합니다.
+   * 이메일 인증번호를 검증하고 완료 토큰을 발급한다.
    *
    * @param request 인증번호 확인 요청
    * @return 인증 완료 토큰과 유효 시간
@@ -1387,7 +1387,7 @@ public interface AuthApiDocs {
       EmailVerificationConfirmRequest request);
 
   /**
-   * 이메일 인증 완료 토큰으로 비밀번호를 재설정합니다.
+   * 이메일 인증 완료 토큰으로 비밀번호를 재설정한다.
    *
    * @param request 비밀번호 재설정 요청
    * @return 응답 본문 없음
@@ -1494,12 +1494,12 @@ public interface AuthApiDocs {
   ResponseEntity<Void> resetPassword(PasswordResetRequest request);
 
   /**
-   * Refresh Token을 검증하고 새로운 인증 토큰을 발급합니다.
+   * Refresh Token을 검증하고 새로운 인증 토큰을 발급한다.
    *
-   * <p>유효한 Refresh Token으로 요청하면 새로운 Access Token과 Refresh Token을 발급합니다. 기존 Refresh Token은 즉시 무효화되며,
-   * 로그인 세션 ID는 유지됩니다.
+   * <p>유효한 Refresh Token으로 요청하면 새로운 Access Token과 Refresh Token을 발급한다. 기존 Refresh Token은 즉시 무효화되며,
+   * 로그인 세션 ID는 유지된다.
    *
-   * <p>클라이언트는 갱신 응답으로 받은 새 Refresh Token을 저장하고 이후 토큰 갱신 요청에 사용해야 합니다.
+   * <p>클라이언트는 갱신 응답으로 받은 새 Refresh Token을 저장하고 이후 토큰 갱신 요청에 사용해야 한다.
    *
    * @param request 기존 Refresh Token이 포함된 토큰 갱신 요청
    * @return 새 Access Token, 새 Refresh Token 및 Access Token 유효 시간

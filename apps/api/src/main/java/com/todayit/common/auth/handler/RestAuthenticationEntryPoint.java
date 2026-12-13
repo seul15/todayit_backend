@@ -22,7 +22,7 @@ public class RestAuthenticationEntryPoint implements AuthenticationEntryPoint {
 
   private static final Logger LOG = LoggerFactory.getLogger(RestAuthenticationEntryPoint.class);
 
-  // 임시 오류 코드 입니다.
+  // 인증이 필요한 요청에 반환할 오류 코드이다.
   private static final String ERROR_CODE = "AUTHENTICATION_REQUIRED";
   private static final String ERROR_MESSAGE = "인증이 필요합니다.";
 

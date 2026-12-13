@@ -1,5 +1,6 @@
 package com.todayit.member.dto.request;
 
+import com.todayit.common.exception.InvalidRequestException;
 import com.todayit.member.entity.PreferredRegionCode;
 import com.todayit.member.service.command.MemberProfileCommand;
 import io.swagger.v3.oas.annotations.media.ArraySchema;
@@ -98,6 +99,7 @@ public record MemberProfileRequest(
    * 요청을 서비스 Command로 변환한다.
    *
    * @return 회원 프로필 수정 Command
+   * @throws InvalidRequestException 수정할 항목이 없거나 선호 정보가 유효하지 않은 경우
    */
   public MemberProfileCommand toCommand() {
     return new MemberProfileCommand(nickname, preferredRegions, preferredThemes);

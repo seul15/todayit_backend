@@ -5,7 +5,7 @@ import com.todayit.member.entity.EmailVerificationPurpose;
 import io.swagger.v3.oas.annotations.media.Schema;
 
 /**
- * 이메일 인증번호 발급 요청입니다.
+ * 이메일 인증번호 발급 요청이다.
  *
  * @param email 인증할 이메일
  * @param purpose 이메일 인증 목적
@@ -36,7 +36,7 @@ public record EmailVerificationRequest(
         EmailVerificationPurpose purpose) {
 
   /**
-   * 이메일 인증번호 발급에 필요한 입력값을 확인합니다.
+   * 이메일 인증번호 발급에 필요한 입력값을 확인한다.
    *
    * @throws InvalidRequestException 이메일 또는 인증 목적이 없거나 이메일이 100자를 초과한 경우
    */

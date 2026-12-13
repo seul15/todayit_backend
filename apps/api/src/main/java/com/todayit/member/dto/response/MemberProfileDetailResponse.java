@@ -95,7 +95,8 @@ public record MemberProfileDetailResponse(
                 """
                 회원정보 최종 수정 일시입니다.
 
-                - ISO 8601 형식(`yyyy-MM-dd'T'HH:mm:ss`)으로 반환합니다.
+                - 시간대 오프셋이 없는 ISO 8601 날짜·시간 문자열입니다.
+                - 소수 초가 포함될 수 있습니다.
                 - 수정 이력이 없으면 `null`을 반환할 수 있습니다.
                 """,
             example = "2026-11-11T07:00:00",
@@ -103,7 +104,17 @@ public record MemberProfileDetailResponse(
             requiredMode = Schema.RequiredMode.REQUIRED)
         LocalDateTime updatedAt) {
 
-  /** 선호 지역과 테마 목록을 불변으로 보관한다. */
+  /**
+   * 선호 지역과 테마 목록을 불변으로 보관한다.
+   *
+   * @param memberId 회원 식별자
+   * @param email 회원 이메일. 소셜 회원은 null
+   * @param nickname 회원 닉네임
+   * @param profileImage 등록된 프로필 이미지 URL. 미등록 시 null
+   * @param preferredRegions 선호 지역 목록
+   * @param preferredThemes 선호 테마 이름 목록
+   * @param updatedAt 회원정보 최종 수정 시각
+   */
   public MemberProfileDetailResponse {
     preferredRegions = List.copyOf(preferredRegions);
     preferredThemes = List.copyOf(preferredThemes);

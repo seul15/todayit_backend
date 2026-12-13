@@ -419,6 +419,8 @@ class MemberProfileServiceTest {
     ReflectionTestUtils.setField(member, "profileImage", PROFILE_IMAGE_URL);
 
     when(memberRepository.findByIdForUpdate(member.getId())).thenReturn(Optional.of(member));
+    when(memberRepository.resetProfileImage(eq(member.getId()), any(LocalDateTime.class)))
+        .thenReturn(1);
 
     // when
     MemberProfileResult result = service.resetProfileImage(member.getId());
@@ -427,6 +429,52 @@ class MemberProfileServiceTest {
     assertThat(result.profileImage()).isNull();
     verify(memberRepository).resetProfileImage(eq(member.getId()), any(LocalDateTime.class));
     assertThat(result.updatedAt()).isNotNull();
+  }
+
+  @Test
+  @DisplayName("프로필 이미지 초기화 시 활성 회원 UPDATE가 실패하면 회원 상태 오류를 반환한다")
+  void rejectsResetWhenMemberIsNoLongerActive() {
+    // given
+    Member member = Member.createLocal("test@example.com", "encoded-password", "테스트회원");
+    ReflectionTestUtils.setField(member, "profileImage", PROFILE_IMAGE_URL);
+    when(memberRepository.findByIdForUpdate(member.getId())).thenReturn(Optional.of(member));
+    when(memberRepository.resetProfileImage(eq(member.getId()), any(LocalDateTime.class)))
+        .thenReturn(0);
+
+    // when & then
+    assertThatThrownBy(() -> service.resetProfileImage(member.getId()))
+        .isInstanceOfSatisfying(
+            BusinessException.class,
+            exception ->
+                assertThat(exception.getErrorCode()).isEqualTo(MemberErrorCode.MEMBER_NOT_FOUND));
+  }
+
+  @Test
+  @DisplayName("회원 존재 검증은 엔티티를 적재하지 않는다")
+  void validatesActiveMemberWithoutLoadingEntity() {
+    // given
+    String memberId = "member-1";
+    when(memberRepository.existsByIdAndActiveTrue(memberId)).thenReturn(true);
+
+    // when & then
+    assertThatCode(() -> service.validateActiveMember(memberId)).doesNotThrowAnyException();
+    verify(memberRepository, never()).findById(memberId);
+  }
+
+  @Test
+  @DisplayName("존재하지 않거나 비활성 회원의 이미지 작업을 거부한다")
+  void rejectsMissingOrInactiveMemberBeforeImageOperation() {
+    // given
+    String memberId = "member-1";
+    when(memberRepository.existsByIdAndActiveTrue(memberId)).thenReturn(false);
+
+    // when & then
+    assertThatThrownBy(() -> service.validateActiveMember(memberId))
+        .isInstanceOfSatisfying(
+            BusinessException.class,
+            exception ->
+                assertThat(exception.getErrorCode()).isEqualTo(MemberErrorCode.MEMBER_NOT_FOUND));
+    verify(memberRepository, never()).findById(memberId);
   }
 
   @Test

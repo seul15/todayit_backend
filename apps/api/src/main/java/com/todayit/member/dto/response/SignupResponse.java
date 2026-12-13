@@ -61,7 +61,8 @@ public record SignupResponse(
                 """
                 회원 생성 일시입니다.
 
-                - ISO 8601 형식(`yyyy-MM-dd'T'HH:mm:ss`)으로 반환합니다.
+                - 시간대 오프셋이 없는 ISO 8601 날짜·시간 문자열입니다.
+                - 소수 초가 포함될 수 있습니다.
                 """,
             example = "2026-10-11T09:00:00",
             requiredMode = Schema.RequiredMode.REQUIRED)

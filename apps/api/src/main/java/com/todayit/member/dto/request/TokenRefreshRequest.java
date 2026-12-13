@@ -4,7 +4,7 @@ import com.todayit.common.exception.InvalidRequestException;
 import io.swagger.v3.oas.annotations.media.Schema;
 
 /**
- * 토큰 갱신 요청입니다.
+ * 토큰 갱신 요청이다.
  *
  * @param refreshToken 로그인 세션의 Refresh Token
  */
@@ -23,7 +23,7 @@ public record TokenRefreshRequest(
         String refreshToken) {
 
   /**
-   * 토큰 갱신 요청값을 확인합니다.
+   * 토큰 갱신 요청값을 확인한다.
    *
    * @throws InvalidRequestException Refresh Token이 없거나 공백일 때
    */

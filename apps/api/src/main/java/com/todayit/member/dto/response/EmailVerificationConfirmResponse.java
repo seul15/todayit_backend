@@ -5,7 +5,7 @@ import com.todayit.member.entity.EmailVerificationPurpose;
 import io.swagger.v3.oas.annotations.media.Schema;
 
 /**
- * 이메일 인증번호 확인 성공 응답입니다.
+ * 이메일 인증번호 확인 성공 응답이다.
  *
  * @param verificationToken 회원가입 인증 완료 토큰
  * @param resetToken 비밀번호 재설정 인증 완료 토큰
@@ -45,7 +45,7 @@ public record EmailVerificationConfirmResponse(
         long expiresIn) {
 
   /**
-   * 인증 목적에 맞는 응답을 생성합니다.
+   * 인증 목적에 맞는 응답을 생성한다.
    *
    * @param token 인증 완료 토큰
    * @param purpose 이메일 인증 목적

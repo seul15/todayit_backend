@@ -5,7 +5,7 @@ import io.swagger.v3.oas.annotations.media.Schema;
 import java.time.LocalDateTime;
 
 /**
- * 회원 프로필 이미지 등록 및 변경, 삭제 응답입니다.
+ * 회원 프로필 이미지 등록 및 변경, 삭제 응답이다.
  *
  * @param memberId 회원 식별자
  * @param profileImage 변경된 프로필 이미지 URL
@@ -35,7 +35,8 @@ public record MemberProfileImageResponse(
                 """
                 회원정보 최종 수정 일시입니다.
 
-                - ISO 8601 형식(`yyyy-MM-dd'T'HH:mm:ss`)으로 반환합니다.
+                - 시간대 오프셋이 없는 ISO 8601 날짜·시간 문자열입니다.
+                - 소수 초가 포함될 수 있습니다.
                 - 수정 이력이 없으면 `null`을 반환할 수 있습니다.
                 """,
             example = "2026-11-11T07:00:00",
@@ -44,7 +45,7 @@ public record MemberProfileImageResponse(
         LocalDateTime updatedAt) {
 
   /**
-   * 서비스 결과를 API 응답으로 변환합니다.
+   * 서비스 결과를 API 응답으로 변환한다.
    *
    * @param result 프로필 이미지 변경 결과
    * @return 프로필 이미지 API 응답

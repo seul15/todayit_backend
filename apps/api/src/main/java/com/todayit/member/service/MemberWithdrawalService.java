@@ -148,7 +148,7 @@ public class MemberWithdrawalService {
     }
 
     try {
-      // 새로 발급받은 Access Token으로 해당 카카오 연결을 끊습니다.
+      // 새로 발급받은 Access Token으로 해당 카카오 연결을 끊는다.
       String unlinkedUserId = kakaoOAuthClient.unlink(accessToken);
 
       if (!member.getProviderUserId().equals(unlinkedUserId)) {

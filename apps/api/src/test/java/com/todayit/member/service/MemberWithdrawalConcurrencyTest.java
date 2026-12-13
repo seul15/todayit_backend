@@ -323,16 +323,16 @@ class MemberWithdrawalConcurrencyTest {
   @Test
   @DisplayName("Redis 전체 세션 삭제 실패 시 회원 탈퇴 DB 변경을 롤백한다")
   void rollsBackWithdrawalWhenSessionDeletionFails() {
-    // Given: 개인 코스가 존재하고 Redis 세션 삭제 중 오류 발생
+    // given: 개인 코스가 존재하고 Redis 세션 삭제 중 오류 발생
     int privateCourseId = insertCourse(memberId, "ACTIVE", "PRIVATE");
     doThrow(new IllegalStateException("테스트 Redis 오류"))
         .when(refreshTokenService)
         .deleteAll(memberId);
 
-    // When: 회원 탈퇴 요청
+    // when: 회원 탈퇴 요청
     assertThrows(IllegalStateException.class, () -> memberProfileFacade.withdraw(memberId));
 
-    // Then: 실제 PostgreSQL에서 활성 상태가 유지되어야 합니다.
+    // then: 실제 PostgreSQL에서 활성 상태가 유지되어야 한다.
     Boolean active =
         jdbc.queryForObject(
             "SELECT is_active FROM member WHERE member_id = ?", Boolean.class, memberId);
@@ -537,7 +537,7 @@ class MemberWithdrawalConcurrencyTest {
         memberId,
         placeId);
 
-    // When: 테스트 자체에는 트랜잭션을 걸지 않아 실제 탈퇴 커밋을 확인합니다.
+    // when: 테스트 자체에는 트랜잭션을 걸지 않아 실제 탈퇴 커밋을 확인한다.
     memberProfileFacade.withdraw(memberId);
 
     // then
@@ -1183,6 +1183,27 @@ class MemberWithdrawalConcurrencyTest {
   }
 
   @Test
+  @DisplayName("탈퇴한 회원의 프로필 이미지 초기화는 DB에서도 거부한다")
+  void refusesProfileImageResetForWithdrawnMember() {
+    // given
+    memberProfileFacade.withdraw(memberId);
+    LocalDateTime previousUpdatedAt =
+        memberRepository.findById(memberId).orElseThrow().getUpdatedAt();
+    TransactionTemplate transactionTemplate = new TransactionTemplate(transactionManager);
+
+    // when
+    Integer updated =
+        transactionTemplate.execute(
+            transaction -> memberRepository.resetProfileImage(memberId, LocalDateTime.now()));
+
+    // then
+    assertThat(updated).isZero();
+    Member member = memberRepository.findById(memberId).orElseThrow();
+    assertThat(member.getRegisteredProfileImage()).isNull();
+    assertThat(member.getUpdatedAt()).isEqualTo(previousUpdatedAt);
+  }
+
+  @Test
   @DisplayName("회원가입 OpenAPI 명세에 JSON·Multipart 요청과 성공 응답 스키마를 제공한다")
   void exposesSignupOpenApiContract() throws Exception {
     // when & then
@@ -1328,7 +1349,7 @@ class MemberWithdrawalConcurrencyTest {
 
         passwordReset.get(20, TimeUnit.SECONDS);
 
-        // Then: 재설정 이전의 비밀번호로는 탈퇴할 수 없습니다.
+        // then: 재설정 이전의 비밀번호로는 탈퇴할 수 없다.
         ExecutionException failure =
             assertThrows(ExecutionException.class, () -> withdrawal.get(20, TimeUnit.SECONDS));
 
@@ -1375,7 +1396,7 @@ class MemberWithdrawalConcurrencyTest {
       try {
         assertThat(afterTokenRead.await(10, TimeUnit.SECONDS)).isTrue();
 
-        // When: 비밀번호 재설정이 계속되기 전에 탈퇴합니다.
+        // when: 비밀번호 재설정이 계속되기 전에 탈퇴한다.
         memberProfileFacade.withdrawLocal(memberId, "CurrentPassword123!");
 
         continueReset.countDown();
@@ -1430,7 +1451,7 @@ class MemberWithdrawalConcurrencyTest {
 
         Future<?> withdrawal = executor.submit(() -> memberProfileFacade.withdraw(memberId));
 
-        // When: 회원 탈퇴가 토큰 갱신 완료까지 대기합니다.
+        // when: 회원 탈퇴가 토큰 갱신 완료까지 대기한다.
         awaitBlockedRequest();
 
         continueRotate.countDown();
@@ -1583,7 +1604,7 @@ class MemberWithdrawalConcurrencyTest {
     // when
     memberProfileFacade.withdrawLocal(memberId, "CurrentPassword123!");
 
-    // Then: 탈퇴 전 가입 인증정보는 사용할 수 없습니다.
+    // then: 탈퇴 전 가입 인증정보는 사용할 수 없다.
     assertThrows(
         InvalidEmailVerificationTokenException.class,
         () -> emailVerificationService.validateVerificationToken(email, purpose, oldToken));
@@ -1726,7 +1747,7 @@ class MemberWithdrawalConcurrencyTest {
         Future<LoginResult> duplicate =
             executor.submit(() -> loginRequestService.login(duplicateCommand));
 
-        // Then: 첫 번째 트랜잭션이 종료되지 않았더라도 즉시 거부되어야 합니다.
+        // then: 첫 번째 트랜잭션이 종료되지 않았더라도 즉시 거부되어야 한다.
         ExecutionException failure =
             assertThrows(ExecutionException.class, () -> duplicate.get(5, TimeUnit.SECONDS));
 

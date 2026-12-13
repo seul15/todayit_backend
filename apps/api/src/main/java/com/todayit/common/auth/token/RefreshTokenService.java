@@ -18,13 +18,13 @@ import org.springframework.data.redis.core.script.RedisScript;
 import org.springframework.stereotype.Service;
 
 /**
- * Refresh Token과 로그인 세션의 생성, 회전, 조회 및 삭제를 관리합니다.
+ * Refresh Token과 로그인 세션의 생성, 회전, 조회 및 삭제를 관리한다.
  *
- * <p>로그인 세션 ID와 Refresh Token을 분리하여 관리합니다. Refresh Token 갱신 시 기존 토큰은 무효화하지만 세션 ID는 유지하므로 사용자의 로그인
- * 세션이 불필요하게 종료되지 않습니다.
+ * <p>로그인 세션 ID와 Refresh Token을 분리하여 관리한다. Refresh Token 갱신 시 기존 토큰은 무효화하지만 세션 ID는 유지하므로 사용자의 로그인
+ * 세션이 불필요하게 종료되지 않는다.
  *
- * <p>Refresh Token 원문은 Redis에 저장하지 않고 SHA-256 해시값을 사용합니다. 현재 정책에 따라 로그인 세션과 Refresh Token에는 별도의
- * TTL을 설정하지 않습니다.
+ * <p>Refresh Token 원문은 Redis에 저장하지 않고 SHA-256 해시값을 사용한다. 현재 정책에 따라 로그인 세션과 Refresh Token에는 별도의 TTL을
+ * 설정하지 않는다.
  */
 @Service
 public class RefreshTokenService {
@@ -46,7 +46,7 @@ public class RefreshTokenService {
   private static final String MEMBER_KEY_PREFIX = "auth:refresh:member:";
 
   /**
-   * 로그인 세션과 최초 Refresh Token 정보를 원자적으로 저장하는 Lua 스크립트입니다.
+   * 로그인 세션과 최초 Refresh Token 정보를 원자적으로 저장하는 Lua 스크립트이다.
    *
    * <p>KEYS[1]: 로그인 세션 Key KEYS[2]: Refresh Token 조회 Key KEYS[3]: 현재 Refresh Token Key KEYS[4]: 회원별
    * 세션 목록 Key
@@ -82,9 +82,9 @@ public class RefreshTokenService {
           Long.class);
 
   /**
-   * 기존 Refresh Token을 검증하고 새 토큰으로 교체하는 Lua 스크립트입니다.
+   * 기존 Refresh Token을 검증하고 새 토큰으로 교체하는 Lua 스크립트이다.
    *
-   * <p>토큰 검증과 교체를 하나의 Redis 작업으로 처리하여 동일한 Refresh Token으로 동시에 여러 갱신 요청이 발생하는 경우 하나의 요청만 성공하도록 합니다.
+   * <p>토큰 검증과 교체를 하나의 Redis 작업으로 처리하여 동일한 Refresh Token으로 동시에 여러 갱신 요청이 발생하는 경우 하나의 요청만 성공하도록 한다.
    *
    * <p>KEYS[1]: 로그인 세션 Key KEYS[2]: 현재 Refresh Token Key KEYS[3]: 기존 Refresh Token 조회 Key KEYS[4]:
    * 새로운 Refresh Token 조회 Key
@@ -121,9 +121,9 @@ public class RefreshTokenService {
           Long.class);
 
   /**
-   * 현재 Refresh Token에 연결된 로그인 세션을 종료하는 Lua 스크립트입니다.
+   * 현재 Refresh Token에 연결된 로그인 세션을 종료하는 Lua 스크립트이다.
    *
-   * <p>회원과 토큰의 소유 관계를 검증한 뒤 세션 정보, 토큰 정보, 회원별 세션 목록을 함께 정리합니다.
+   * <p>회원과 토큰의 소유 관계를 검증한 뒤 세션 정보, 토큰 정보, 회원별 세션 목록을 함께 정리한다.
    *
    * <p>KEYS[1]: 로그인 세션 Key KEYS[2]: 현재 Refresh Token Key KEYS[3]: Refresh Token 조회 Key KEYS[4]: 회원별
    * 세션 목록 Key
@@ -153,9 +153,9 @@ public class RefreshTokenService {
           Long.class);
 
   /**
-   * 회원의 모든 로그인 세션을 삭제하는 Lua 스크립트입니다.
+   * 회원의 모든 로그인 세션을 삭제하는 Lua 스크립트이다.
    *
-   * <p>회원 탈퇴처럼 모든 기기의 로그인을 종료해야 하는 상황에서 사용합니다. 비밀번호 재설정은 기존 세션 유지 정책에 따라 이 스크립트를 호출하지 않습니다.
+   * <p>회원 탈퇴처럼 모든 기기의 로그인을 종료해야 하는 상황에서 사용한다. 비밀번호 재설정은 기존 세션 유지 정책에 따라 이 스크립트를 호출하지 않는다.
    *
    * <p>KEYS[1]: 회원별 세션 목록 Key
    *
@@ -194,7 +194,7 @@ public class RefreshTokenService {
   private final SecureRandom secureRandom = new SecureRandom();
 
   /**
-   * Refresh Token과 로그인 세션 관리에 필요한 Redis 접근 객체를 주입받습니다.
+   * Refresh Token과 로그인 세션 관리에 필요한 Redis 접근 객체를 주입받는다.
    *
    * @param redisTemplate 문자열 기반 Redis 접근 객체
    */
@@ -263,9 +263,9 @@ public class RefreshTokenService {
   }
 
   /**
-   * Refresh Token에 연결된 회원 식별자를 조회합니다.
+   * Refresh Token에 연결된 회원 식별자를 조회한다.
    *
-   * <p>Refresh Token 해시로 세션 ID를 찾은 뒤 해당 세션에 연결된 회원 식별자를 조회합니다.
+   * <p>Refresh Token 해시로 세션 ID를 찾은 뒤 해당 세션에 연결된 회원 식별자를 조회한다.
    *
    * @param token 조회할 Refresh Token
    * @return 회원 식별자, 토큰이 존재하지 않으면 empty
@@ -278,11 +278,11 @@ public class RefreshTokenService {
   }
 
   /**
-   * 기존 Refresh Token을 무효화하고 새로운 Refresh Token을 발급합니다.
+   * 기존 Refresh Token을 무효화하고 새로운 Refresh Token을 발급한다.
    *
-   * <p>토큰 갱신 시 새로운 Refresh Token을 생성하지만 로그인 세션 ID는 유지하여 기존 로그인 상태를 보존합니다.
+   * <p>토큰 갱신 시 새로운 Refresh Token을 생성하지만 로그인 세션 ID는 유지하여 기존 로그인 상태를 보존한다.
    *
-   * <p>기존 토큰 검증과 신규 토큰 등록은 Lua 스크립트에서 원자적으로 처리합니다. 동일한 기존 토큰으로 중복 요청이 발생하면 하나의 회전만 성공할 수 있습니다.
+   * <p>기존 토큰 검증과 신규 토큰 등록은 Lua 스크립트에서 원자적으로 처리한다. 동일한 기존 토큰으로 중복 요청이 발생하면 하나의 회전만 성공할 수 있다.
    *
    * @param token 기존 Refresh Token
    * @param memberId Refresh Token을 소유한 회원 식별자
@@ -333,11 +333,11 @@ public class RefreshTokenService {
   }
 
   /**
-   * Refresh Token에 연결된 현재 기기의 로그인 세션을 종료합니다.
+   * Refresh Token에 연결된 현재 기기의 로그인 세션을 종료한다.
    *
-   * <p>전달받은 토큰이 현재 회원에게 발급된 유효한 토큰인지 확인한 뒤 해당 세션과 관련 Redis 데이터를 삭제합니다.
+   * <p>전달받은 토큰이 현재 회원에게 발급된 유효한 토큰인지 확인한 뒤 해당 세션과 관련 Redis 데이터를 삭제한다.
    *
-   * <p>다른 기기에서 사용 중인 로그인 세션은 유지합니다.
+   * <p>다른 기기에서 사용 중인 로그인 세션은 유지한다.
    *
    * @param token 삭제할 Refresh Token
    * @param memberId 로그아웃할 회원 식별자
@@ -416,20 +416,20 @@ public class RefreshTokenService {
   }
 
   /**
-   * 회원에게 발급된 모든 로그인 세션을 종료합니다.
+   * 회원에게 발급된 모든 로그인 세션을 종료한다.
    *
-   * <p>회원별 세션 목록을 조회한 뒤 해당 회원의 모든 Refresh Token과 로그인 세션 정보를 삭제합니다.
+   * <p>회원별 세션 목록을 조회한 뒤 해당 회원의 모든 Refresh Token과 로그인 세션 정보를 삭제한다.
    *
-   * <p>회원 탈퇴 시 호출하며, 비밀번호 재설정에서는 기존 세션을 유지합니다.
+   * <p>회원 탈퇴 시 호출하며, 비밀번호 재설정에서는 기존 세션을 유지한다.
    *
-   * <p>삭제할 세션이 없는 경우에도 정상 처리합니다.
+   * <p>삭제할 세션이 없는 경우에도 정상 처리한다.
    *
    * @param memberId 모든 로그인 세션을 종료할 회원 식별자
    * @throws IllegalStateException Redis 세션 삭제 결과를 확인할 수 없는 경우
    */
   public void deleteAll(String memberId) {
     // 세션이 없는 회원은 0을 반환할 수 있지만,
-    // Redis 실행 결과 자체를 확인할 수 없는 경우에는 탈퇴 성공으로 처리하지 않습니다.
+    // Redis 실행 결과 자체를 확인할 수 없는 경우에는 탈퇴 성공으로 처리하지 않는다.
     Long deletedSessions =
         redisTemplate.execute(
             DELETE_ALL_SCRIPT,
@@ -447,11 +447,11 @@ public class RefreshTokenService {
   }
 
   /**
-   * Access Token에 포함된 로그인 세션이 현재 유효한지 확인합니다.
+   * Access Token에 포함된 로그인 세션이 현재 유효한지 확인한다.
    *
-   * <p>JWT의 세션 ID로 Redis에서 세션 소유자를 조회하고 Access Token에 포함된 회원 식별자와 일치하는지 확인합니다.
+   * <p>JWT의 세션 ID로 Redis에서 세션 소유자를 조회하고 Access Token에 포함된 회원 식별자와 일치하는지 확인한다.
    *
-   * <p>로그아웃이나 전체 세션 삭제로 Redis 정보가 제거된 경우 Access Token의 만료 시간이 남아 있더라도 인증을 허용하지 않습니다.
+   * <p>로그아웃이나 전체 세션 삭제로 Redis 정보가 제거된 경우 Access Token의 만료 시간이 남아 있더라도 인증을 허용하지 않는다.
    *
    * @param sessionId Access Token에 포함된 로그인 세션 ID
    * @param memberId Access Token에 포함된 회원 식별자
@@ -466,7 +466,7 @@ public class RefreshTokenService {
   }
 
   /**
-   * Refresh Token으로 로그인 세션 ID를 조회합니다.
+   * Refresh Token으로 로그인 세션 ID를 조회한다.
    *
    * @param token 조회할 Refresh Token
    * @return 연결된 세션 ID, 토큰이 존재하지 않으면 empty
@@ -479,9 +479,9 @@ public class RefreshTokenService {
   }
 
   /**
-   * 암호학적으로 안전한 난수로 Refresh Token을 생성합니다.
+   * 암호학적으로 안전한 난수로 Refresh Token을 생성한다.
    *
-   * <p>32바이트 난수를 URL-safe Base64 문자열로 변환하며 문자열 끝의 padding 문자는 제거합니다.
+   * <p>32바이트 난수를 URL-safe Base64 문자열로 변환하며 문자열 끝의 padding 문자는 제거한다.
    *
    * @return 새롭게 생성한 Refresh Token 문자열
    */
@@ -495,9 +495,9 @@ public class RefreshTokenService {
   }
 
   /**
-   * Refresh Token의 SHA-256 해시값을 생성합니다.
+   * Refresh Token의 SHA-256 해시값을 생성한다.
    *
-   * <p>토큰 원문을 Redis에 저장하지 않기 위해 사용합니다. 생성된 해시는 URL-safe Base64 문자열로 변환합니다.
+   * <p>토큰 원문을 Redis에 저장하지 않기 위해 사용한다. 생성된 해시는 URL-safe Base64 문자열로 변환한다.
    *
    * @param token 해시를 생성할 Refresh Token
    * @return SHA-256 해시의 URL-safe Base64 문자열

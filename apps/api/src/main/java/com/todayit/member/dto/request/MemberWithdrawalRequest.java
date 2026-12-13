@@ -6,11 +6,11 @@ import io.swagger.v3.oas.annotations.media.Schema;
 import java.nio.charset.StandardCharsets;
 
 /**
- * 회원 탈퇴 전 본인 확인에 필요한 정보를 전달합니다.
+ * 회원 탈퇴 전 본인 확인에 필요한 정보를 전달한다.
  *
- * <p>LOCAL 회원은 password만 전달하고, GOOGLE·KAKAO 회원은 authorizationCode와 redirectUri만 전달합니다.
+ * <p>LOCAL 회원은 password만 전달하고, GOOGLE·KAKAO 회원은 authorizationCode와 redirectUri만 전달한다.
  *
- * <p>가입 방식은 요청에서 받지 않고, 인증된 회원의 DB 정보를 기준으로 판단합니다.
+ * <p>가입 방식은 요청에서 받지 않고, 인증된 회원의 DB 정보를 기준으로 판단한다.
  *
  * @param password LOCAL 회원의 현재 비밀번호
  * @param authorizationCode GOOGLE·KAKAO에서 새로 발급받은 인가 코드
@@ -59,7 +59,7 @@ public record MemberWithdrawalRequest(
         String redirectUri) {
 
   /**
-   * 회원 탈퇴 요청 정보를 Service Command로 변환합니다.
+   * 회원 탈퇴 요청 정보를 Service Command로 변환한다.
    *
    * @return 회원 탈퇴 인증 정보 Command
    */
@@ -68,9 +68,9 @@ public record MemberWithdrawalRequest(
   }
 
   /**
-   * 탈퇴 인증 정보의 필수값과 조합을 검증합니다.
+   * 탈퇴 인증 정보의 필수값과 조합을 검증한다.
    *
-   * <p>비밀번호 방식과 소셜 인증 방식을 함께 사용할 수 없습니다. 회원의 실제 가입 방식과 일치하는지는 Service에서 검증합니다.
+   * <p>비밀번호 방식과 소셜 인증 방식을 함께 사용할 수 없다. 회원의 실제 가입 방식과 일치하는지는 Service에서 검증한다.
    *
    * @throws InvalidRequestException 인증 정보, 필드 조합 또는 비밀번호의 바이트 길이가 올바르지 않은 경우
    */

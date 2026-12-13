@@ -6,7 +6,7 @@ import io.swagger.v3.oas.annotations.media.Schema;
 import java.nio.charset.StandardCharsets;
 
 /**
- * 로컬 로그인 요청입니다.
+ * 로컬 로그인 요청이다.
  *
  * @param email 로그인 이메일
  * @param password 로그인 비밀번호
@@ -37,7 +37,7 @@ public record LoginRequest(
         String password) {
 
   /**
-   * 요청으로 받은 로그인 정보를 서비스에 전달할 형태로 변환합니다.
+   * 요청으로 받은 로그인 정보를 서비스에 전달할 형태로 변환한다.
    *
    * @return 로그인 서비스에 전달할 정보
    */
@@ -46,7 +46,7 @@ public record LoginRequest(
   }
 
   /**
-   * 로그인에 필요한 필수 입력값과 비밀번호 바이트 길이를 확인합니다.
+   * 로그인에 필요한 필수 입력값과 비밀번호 바이트 길이를 확인한다.
    *
    * @throws InvalidRequestException 이메일 또는 비밀번호가 없거나 공백이거나, 비밀번호가 UTF-8 기준 72바이트를 초과하는 경우
    */

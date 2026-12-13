@@ -35,7 +35,7 @@ import org.springframework.web.multipart.MultipartFile;
 public interface MemberApiDocs {
 
   /**
-   * 닉네임의 사용 가능 여부를 확인합니다.
+   * 닉네임의 사용 가능 여부를 확인한다.
    *
    * @param nickname 확인할 닉네임
    * @return 닉네임 사용 가능 여부
@@ -202,7 +202,7 @@ public interface MemberApiDocs {
       @Parameter(hidden = true) Authentication authentication);
 
   /**
-   * 인증된 회원의 프로필 이미지를 등록하거나 교체합니다.
+   * 인증된 회원의 프로필 이미지를 등록하거나 교체한다.
    *
    * @param file 업로드할 이미지 파일
    * @param authentication 인증된 회원 정보
@@ -346,7 +346,7 @@ public interface MemberApiDocs {
       @Parameter(hidden = true) Authentication authentication);
 
   /**
-   * 로그인한 회원의 프로필 정보를 수정합니다.
+   * 로그인한 회원의 프로필 정보를 수정한다.
    *
    * @param request 회원 프로필 수정 요청
    * @param authentication 인증된 회원 정보
@@ -587,7 +587,7 @@ public interface MemberApiDocs {
       MemberProfileRequest request, @Parameter(hidden = true) Authentication authentication);
 
   /**
-   * 로그인한 회원 본인의 프로필 정보를 조회합니다.
+   * 로그인한 회원 본인의 프로필 정보를 조회한다.
    *
    * @param authentication 인증된 회원 정보
    * @return 회원 프로필 조회 응답
@@ -656,7 +656,7 @@ public interface MemberApiDocs {
       @Parameter(hidden = true) Authentication authentication);
 
   /**
-   * 로그인한 회원의 프로필 이미지를 삭제합니다.
+   * 로그인한 회원의 프로필 이미지를 삭제한다.
    *
    * @param authentication 인증된 회원 정보
    * @return 기본 이미지로 복원된 회원 프로필 정보
@@ -708,16 +708,21 @@ public interface MemberApiDocs {
                             "{\"success\":false,\"code\":\"AUTHENTICATION_REQUIRED\",\"message\":\"인증이 필요합니다.\"}"))),
     @ApiResponse(
         responseCode = "404",
-        description = "회원을 찾을 수 없음",
+        description = "회원 또는 삭제할 프로필 파일을 찾을 수 없음",
         content =
             @Content(
                 mediaType = MediaType.APPLICATION_JSON_VALUE,
                 schema = @Schema(implementation = ErrorResponse.class),
-                examples =
-                    @ExampleObject(
-                        value =
-                            "{\"success\":false,\"code\":\"MEMBER_NOT_FOUND\","
-                                + "\"message\":\"회원을 찾을 수 없습니다.\"}"))),
+                examples = {
+                  @ExampleObject(
+                      name = "회원을 찾을 수 없음",
+                      value =
+                          "{\"success\":false,\"code\":\"MEMBER_NOT_FOUND\",\"message\":\"회원을 찾을 수 없습니다.\"}"),
+                  @ExampleObject(
+                      name = "삭제할 프로필 파일을 찾을 수 없음",
+                      value =
+                          "{\"success\":false,\"code\":\"FILE_NOT_FOUND\",\"message\":\"대상에 연결된 파일을 찾을 수 없습니다.\"}")
+                })),
     @ApiResponse(
         responseCode = "500",
         description = "외부 파일 저장소 삭제 실패",
@@ -896,23 +901,23 @@ public interface MemberApiDocs {
       @Parameter(hidden = true) Authentication authentication);
 
   /**
-   * 가입 방식에 따른 재인증 후 회원을 탈퇴 처리합니다.
+   * 가입 방식에 따른 재인증 후 회원을 탈퇴 처리한다.
    *
-   * <p>프론트에서는 다음 순서로 처리해야 합니다.
+   * <p>프론트에서는 다음 순서로 처리해야 한다.
    *
    * <ol>
-   *   <li>LOCAL 회원은 현재 비밀번호를 입력받습니다.
-   *   <li>KAKAO 회원은 카카오 OAuth 인증을 다시 수행합니다.
-   *   <li>GOOGLE 회원은 구글 OAuth 인증을 다시 수행합니다.
-   *   <li>소셜 OAuth 콜백에서 받은 인가 코드를 일반 로그인 API가 아닌 이 API로 전달합니다.
-   *   <li>OAuth 인증에 사용한 Redirect URI를 인가 코드와 함께 전달합니다.
-   *   <li>HTTP 204 응답을 받은 경우에만 Today-it 로그인 정보를 제거하고 로그아웃 화면으로 이동합니다.
+   *   <li>LOCAL 회원은 현재 비밀번호를 입력받는다.
+   *   <li>KAKAO 회원은 카카오 OAuth 인증을 다시 수행한다.
+   *   <li>GOOGLE 회원은 구글 OAuth 인증을 다시 수행한다.
+   *   <li>소셜 OAuth 콜백에서 받은 인가 코드를 일반 로그인 API가 아닌 이 API로 전달한다.
+   *   <li>OAuth 인증에 사용한 Redirect URI를 인가 코드와 함께 전달한다.
+   *   <li>HTTP 204 응답을 받은 경우에만 Today-it 로그인 정보를 제거하고 로그아웃 화면으로 이동한다.
    * </ol>
    *
-   * <p>백엔드는 현재 회원과 재인증한 계정의 고유 ID를 비교한 뒤 소셜 연결을 해제합니다. 회원 개인정보 파기, 이용 권한 제거 및 Redis 세션 삭제는 기존 탈퇴
-   * Facade에서 처리합니다.
+   * <p>백엔드는 현재 회원과 재인증한 계정의 고유 ID를 비교한 뒤 소셜 연결을 해제한다. 회원 개인정보 파기, 이용 권한 제거 및 Redis 세션 삭제는 기존 탈퇴
+   * Facade에서 처리한다.
    *
-   * <p>기존 코스와 유효한 반응 데이터는 유지하며, 코스 상세 조회 시 탈퇴 회원의 작성자 표시명은 ToDayIt, 프로필 이미지 URL은 null로 반환합니다.
+   * <p>기존 코스와 유효한 반응 데이터는 유지하며, 코스 상세 조회 시 탈퇴 회원의 작성자 표시명은 ToDayIt, 프로필 이미지 URL은 null로 반환한다.
    *
    * @param request LOCAL 비밀번호 또는 소셜 OAuth 인가 코드와 Redirect URI
    * @param authentication 인증된 Today-it 회원 정보

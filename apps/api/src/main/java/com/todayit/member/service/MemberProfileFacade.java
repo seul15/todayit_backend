@@ -4,6 +4,7 @@ import com.todayit.common.auth.token.RefreshTokenService;
 import com.todayit.common.exception.BusinessException;
 import com.todayit.common.exception.InvalidRequestException;
 import com.todayit.common.file.entity.FileRelatedType;
+import com.todayit.common.file.exception.FileException;
 import com.todayit.common.file.service.FileManagementService;
 import com.todayit.common.file.service.model.FileResult;
 import com.todayit.member.entity.Member;
@@ -69,6 +70,8 @@ public class MemberProfileFacade {
    * @param file 업로드할 프로필 이미지
    * @return 변경된 회원 프로필 정보
    * @throws InvalidRequestException 업로드할 파일이 없는 경우
+   * @throws BusinessException 회원이 없거나 비활성 상태이거나 프로필 이미지 약관에 동의하지 않은 경우
+   * @throws FileException 파일 검증, 읽기 또는 외부 저장소 작업에 실패한 경우
    */
   public MemberProfileResult uploadProfileImage(String memberId, MultipartFile file) {
     ReentrantLock lock = getProfileImageLock(memberId);
@@ -101,8 +104,12 @@ public class MemberProfileFacade {
   /**
    * 회원의 프로필 이미지를 삭제하고 기본 이미지로 복원한다.
    *
+   * <p>프로필 URL을 먼저 초기화하고 외부 파일을 정리한다. 외부 삭제에 실패하면 초기화된 프로필은 유지될 수 있다.
+   *
    * @param memberId 회원 식별자
    * @return 초기화된 프로필 이미지 정보
+   * @throws BusinessException 회원이 없거나 비활성 상태인 경우
+   * @throws FileException 삭제할 파일이 없거나 외부 저장소 작업에 실패한 경우
    */
   public MemberProfileResult deleteProfileImage(String memberId) {
     ReentrantLock lock = getProfileImageLock(memberId);
