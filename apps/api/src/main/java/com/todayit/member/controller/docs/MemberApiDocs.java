@@ -310,10 +310,26 @@ public interface MemberApiDocs {
                             "{\"success\":false,\"code\":\"MEMBER_NOT_FOUND\",\"message\":\"회원을 찾을 수 없습니다.\"}"))),
     @ApiResponse(
         responseCode = "413",
-        description = "Multipart 파일 또는 요청 크기 제한 초과 (Spring MVC 기본 오류 응답)"),
+        description = "Multipart 파일 또는 요청 크기 제한 초과",
+        content =
+            @Content(
+                mediaType = MediaType.APPLICATION_JSON_VALUE,
+                schema = @Schema(implementation = ErrorResponse.class),
+                examples =
+                    @ExampleObject(
+                        value =
+                            "{\"success\":false,\"code\":\"PAYLOAD_TOO_LARGE\",\"message\":\"요청 크기가 허용 범위를 초과했습니다.\"}"))),
     @ApiResponse(
         responseCode = "415",
-        description = "지원하지 않는 요청 Content-Type (Spring MVC 기본 오류 응답)"),
+        description = "지원하지 않는 요청 Content-Type",
+        content =
+            @Content(
+                mediaType = MediaType.APPLICATION_JSON_VALUE,
+                schema = @Schema(implementation = ErrorResponse.class),
+                examples =
+                    @ExampleObject(
+                        value =
+                            "{\"success\":false,\"code\":\"UNSUPPORTED_MEDIA_TYPE\",\"message\":\"지원하지 않는 요청 형식입니다.\"}"))),
     @ApiResponse(
         responseCode = "500",
         description = "파일 읽기 실패 또는 외부 저장소 업로드 실패",
@@ -581,7 +597,18 @@ public interface MemberApiDocs {
                     @ExampleObject(
                         value =
                             "{\"success\":false,\"code\":\"NICKNAME_ALREADY_EXISTS\","
-                                + "\"message\":\"이미 사용 중인 닉네임입니다.\"}")))
+                                + "\"message\":\"이미 사용 중인 닉네임입니다.\"}"))),
+    @ApiResponse(
+        responseCode = "415",
+        description = "지원하지 않는 요청 Content-Type",
+        content =
+            @Content(
+                mediaType = MediaType.APPLICATION_JSON_VALUE,
+                schema = @Schema(implementation = ErrorResponse.class),
+                examples =
+                    @ExampleObject(
+                        value =
+                            "{\"success\":false,\"code\":\"UNSUPPORTED_MEDIA_TYPE\",\"message\":\"지원하지 않는 요청 형식입니다.\"}")))
   })
   ResponseEntity<CommonResponse<MemberProfileResponse>> updateProfile(
       MemberProfileRequest request, @Parameter(hidden = true) Authentication authentication);
@@ -1146,6 +1173,17 @@ public interface MemberApiDocs {
                     @ExampleObject(
                         value =
                             "{\"success\":false,\"code\":\"MEMBER_NOT_FOUND\",\"message\":\"회원을 찾을 수 없습니다.\"}"))),
+    @ApiResponse(
+        responseCode = "415",
+        description = "지원하지 않는 요청 Content-Type",
+        content =
+            @Content(
+                mediaType = MediaType.APPLICATION_JSON_VALUE,
+                schema = @Schema(implementation = ErrorResponse.class),
+                examples =
+                    @ExampleObject(
+                        value =
+                            "{\"success\":false,\"code\":\"UNSUPPORTED_MEDIA_TYPE\",\"message\":\"지원하지 않는 요청 형식입니다.\"}"))),
     @ApiResponse(
         responseCode = "500",
         description = "소셜 인증 서버 장애 또는 소셜 연결 해제 실패",

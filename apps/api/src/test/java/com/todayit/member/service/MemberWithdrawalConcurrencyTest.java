@@ -1243,6 +1243,66 @@ class MemberWithdrawalConcurrencyTest {
             jsonPath("$.components.schemas.SignupResponse.properties.profileImageStatus").exists());
   }
 
+  @Test
+  @DisplayName("회원 및 인증 API의 413·415 오류 명세는 공통 오류 스키마와 실제 오류 예시를 제공한다")
+  void exposesMemberRequestErrorOpenApiContract() throws Exception {
+    // given
+    String document =
+        mockMvc
+            .perform(get("/v3/api-docs"))
+            .andExpect(status().isOk())
+            .andReturn()
+            .getResponse()
+            .getContentAsString();
+    JsonNode paths = jsonMapper.readTree(document).path("paths");
+
+    // when & then
+    for (String path :
+        List.of(
+            "/api/v1/auth/login",
+            "/api/v1/auth/oauth/google",
+            "/api/v1/auth/oauth/kakao",
+            "/api/v1/auth/signup",
+            "/api/v1/auth/logout",
+            "/api/v1/auth/emails/verification",
+            "/api/v1/auth/emails/verification/confirm",
+            "/api/v1/auth/refresh",
+            "/api/v1/members/me",
+            "/api/v1/members/me/profile-image")) {
+      assertOpenApiRequestError(
+          paths.path(path).path("post").path("responses").path("415"), "UNSUPPORTED_MEDIA_TYPE");
+    }
+
+    for (String path : List.of("/api/v1/auth/password", "/api/v1/members/me")) {
+      assertOpenApiRequestError(
+          paths.path(path).path("patch").path("responses").path("415"), "UNSUPPORTED_MEDIA_TYPE");
+    }
+
+    for (String path : List.of("/api/v1/auth/signup", "/api/v1/members/me/profile-image")) {
+      assertOpenApiRequestError(
+          paths.path(path).path("post").path("responses").path("413"), "PAYLOAD_TOO_LARGE");
+    }
+
+    assertOpenApiRequestError(
+        paths.path("/api/v1/auth/login").path("post").path("responses").path("404"),
+        "MEMBER_NOT_FOUND");
+  }
+
+  /**
+   * 오류 응답의 OpenAPI 스키마와 실제 오류 예시를 확인합니다.
+   *
+   * @param response OpenAPI 응답 정의
+   * @param code 예상 오류 코드
+   */
+  private void assertOpenApiRequestError(JsonNode response, String code) {
+    JsonNode content = response.path("content").path(MediaType.APPLICATION_JSON_VALUE);
+    assertThat(content.path("schema").path("$ref").asText())
+        .isEqualTo("#/components/schemas/ErrorResponse");
+    assertThat(content.toString())
+        .contains("\"success\":false", "\"code\":\"" + code + "\"")
+        .doesNotContain("\"success\":true");
+  }
+
   private SignupRequest createHttpSignupRequest(MemberProvider provider) {
     if (provider == MemberProvider.GOOGLE) {
       SignupCommand command = signupWithProfileConsent();

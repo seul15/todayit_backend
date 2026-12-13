@@ -136,6 +136,17 @@ public interface AuthApiDocs {
                           "{\"success\":false,\"code\":\"LOGIN_LOCKED\",\"message\":\"로그인 시도 횟수를 초과했습니다. 비밀번호를 변경해주세요.\",\"failureCount\":5,\"maxFailureCount\":5}")
                 })),
     @ApiResponse(
+        responseCode = "404",
+        description = "토큰 발급 전 회원이 존재하지 않거나 비활성 상태",
+        content =
+            @Content(
+                mediaType = MediaType.APPLICATION_JSON_VALUE,
+                schema = @Schema(implementation = ErrorResponse.class),
+                examples =
+                    @ExampleObject(
+                        value =
+                            "{\"success\":false,\"code\":\"MEMBER_NOT_FOUND\",\"message\":\"회원을 찾을 수 없습니다.\"}"))),
+    @ApiResponse(
         responseCode = "409",
         description = "동일 이메일의 로그인 요청 처리 중",
         content =
@@ -147,7 +158,18 @@ public interface AuthApiDocs {
                         name = "동시 로그인 요청 제한",
                         value =
                             "{\"success\":false,\"code\":\"LOGIN_IN_PROGRESS\","
-                                + "\"message\":\"로그인 요청을 처리 중입니다. 잠시 후 다시 시도해 주세요.\"}")))
+                                + "\"message\":\"로그인 요청을 처리 중입니다. 잠시 후 다시 시도해 주세요.\"}"))),
+    @ApiResponse(
+        responseCode = "415",
+        description = "지원하지 않는 요청 Content-Type",
+        content =
+            @Content(
+                mediaType = MediaType.APPLICATION_JSON_VALUE,
+                schema = @Schema(implementation = ErrorResponse.class),
+                examples =
+                    @ExampleObject(
+                        value =
+                            "{\"success\":false,\"code\":\"UNSUPPORTED_MEDIA_TYPE\",\"message\":\"지원하지 않는 요청 형식입니다.\"}")))
   })
   ResponseEntity<CommonResponse<LoginResponse>> login(LoginRequest request);
 
@@ -253,6 +275,17 @@ public interface AuthApiDocs {
                                                                             }
                                                                             """)
                 })),
+    @ApiResponse(
+        responseCode = "415",
+        description = "지원하지 않는 요청 Content-Type",
+        content =
+            @Content(
+                mediaType = MediaType.APPLICATION_JSON_VALUE,
+                schema = @Schema(implementation = ErrorResponse.class),
+                examples =
+                    @ExampleObject(
+                        value =
+                            "{\"success\":false,\"code\":\"UNSUPPORTED_MEDIA_TYPE\",\"message\":\"지원하지 않는 요청 형식입니다.\"}"))),
     @ApiResponse(
         responseCode = "500",
         description = "Google 인증 서버 통신 장애",
@@ -375,6 +408,17 @@ public interface AuthApiDocs {
                                                             }
                                                             """))),
     @ApiResponse(
+        responseCode = "415",
+        description = "지원하지 않는 요청 Content-Type",
+        content =
+            @Content(
+                mediaType = MediaType.APPLICATION_JSON_VALUE,
+                schema = @Schema(implementation = ErrorResponse.class),
+                examples =
+                    @ExampleObject(
+                        value =
+                            "{\"success\":false,\"code\":\"UNSUPPORTED_MEDIA_TYPE\",\"message\":\"지원하지 않는 요청 형식입니다.\"}"))),
+    @ApiResponse(
         responseCode = "500",
         description = "Kakao 인증 서버 통신 장애",
         content =
@@ -443,7 +487,18 @@ public interface AuthApiDocs {
                 examples =
                     @ExampleObject(
                         value =
-                            "{\"success\":false,\"code\":\"AUTHENTICATION_REQUIRED\",\"message\":\"인증이 필요합니다.\"}")))
+                            "{\"success\":false,\"code\":\"AUTHENTICATION_REQUIRED\",\"message\":\"인증이 필요합니다.\"}"))),
+    @ApiResponse(
+        responseCode = "415",
+        description = "지원하지 않는 요청 Content-Type",
+        content =
+            @Content(
+                mediaType = MediaType.APPLICATION_JSON_VALUE,
+                schema = @Schema(implementation = ErrorResponse.class),
+                examples =
+                    @ExampleObject(
+                        value =
+                            "{\"success\":false,\"code\":\"UNSUPPORTED_MEDIA_TYPE\",\"message\":\"지원하지 않는 요청 형식입니다.\"}")))
   })
   ResponseEntity<Void> logout(
       @Parameter(hidden = true) Authentication authentication, LogoutRequest request);
@@ -1029,10 +1084,26 @@ public interface AuthApiDocs {
                 })),
     @ApiResponse(
         responseCode = "413",
-        description = "Multipart 파일 또는 요청 크기 제한 초과 (Spring MVC 기본 오류 응답)"),
+        description = "Multipart 파일 또는 요청 크기 제한 초과",
+        content =
+            @Content(
+                mediaType = MediaType.APPLICATION_JSON_VALUE,
+                schema = @Schema(implementation = ErrorResponse.class),
+                examples =
+                    @ExampleObject(
+                        value =
+                            "{\"success\":false,\"code\":\"PAYLOAD_TOO_LARGE\",\"message\":\"요청 크기가 허용 범위를 초과했습니다.\"}"))),
     @ApiResponse(
         responseCode = "415",
-        description = "지원하지 않는 요청 또는 request 파트의 Content-Type (Spring MVC 기본 오류 응답)"),
+        description = "지원하지 않는 요청 또는 request 파트의 Content-Type",
+        content =
+            @Content(
+                mediaType = MediaType.APPLICATION_JSON_VALUE,
+                schema = @Schema(implementation = ErrorResponse.class),
+                examples =
+                    @ExampleObject(
+                        value =
+                            "{\"success\":false,\"code\":\"UNSUPPORTED_MEDIA_TYPE\",\"message\":\"지원하지 않는 요청 형식입니다.\"}"))),
     @ApiResponse(
         responseCode = "500",
         description = "회원 생성 전 파일 읽기 실패 (공통 오류 응답)",
@@ -1181,6 +1252,17 @@ public interface AuthApiDocs {
                       value =
                           "{\"success\":false,\"code\":\"EMAIL_VERIFICATION_SEND_LIMIT_EXCEEDED\",\"message\":\"이메일 인증 요청 횟수를 초과했습니다. 30분 후 다시 시도해 주세요.\"}")
                 })),
+    @ApiResponse(
+        responseCode = "415",
+        description = "지원하지 않는 요청 Content-Type",
+        content =
+            @Content(
+                mediaType = MediaType.APPLICATION_JSON_VALUE,
+                schema = @Schema(implementation = ErrorResponse.class),
+                examples =
+                    @ExampleObject(
+                        value =
+                            "{\"success\":false,\"code\":\"UNSUPPORTED_MEDIA_TYPE\",\"message\":\"지원하지 않는 요청 형식입니다.\"}"))),
     @ApiResponse(
         responseCode = "500",
         description = "인증 이메일 발송 또는 인증번호 활성화 실패",
@@ -1358,6 +1440,17 @@ public interface AuthApiDocs {
                           "{\"success\":false,\"code\":\"EMAIL_VERIFICATION_RESEND_TOO_SOON\",\"message\":\"인증번호는 1분 후 다시 요청할 수 있습니다.\"}")
                 })),
     @ApiResponse(
+        responseCode = "415",
+        description = "지원하지 않는 요청 Content-Type",
+        content =
+            @Content(
+                mediaType = MediaType.APPLICATION_JSON_VALUE,
+                schema = @Schema(implementation = ErrorResponse.class),
+                examples =
+                    @ExampleObject(
+                        value =
+                            "{\"success\":false,\"code\":\"UNSUPPORTED_MEDIA_TYPE\",\"message\":\"지원하지 않는 요청 형식입니다.\"}"))),
+    @ApiResponse(
         responseCode = "500",
         description = "인증번호 자동 재발급 중 이메일 발송 또는 인증번호 활성화 실패",
         content =
@@ -1481,7 +1574,17 @@ public interface AuthApiDocs {
                       value =
                           "{\"success\":false,\"code\":\"INVALID_REQUEST\",\"message\":\"쉽게 추측되거나 유출된 비밀번호입니다. 다른 비밀번호를 입력해 주세요.\"}")
                 })),
-    @ApiResponse(responseCode = "500", description = "비밀번호 재설정 처리 중 서버 오류 발생")
+    @ApiResponse(
+        responseCode = "415",
+        description = "지원하지 않는 요청 Content-Type",
+        content =
+            @Content(
+                mediaType = MediaType.APPLICATION_JSON_VALUE,
+                schema = @Schema(implementation = ErrorResponse.class),
+                examples =
+                    @ExampleObject(
+                        value =
+                            "{\"success\":false,\"code\":\"UNSUPPORTED_MEDIA_TYPE\",\"message\":\"지원하지 않는 요청 형식입니다.\"}")))
   })
   ResponseEntity<Void> resetPassword(PasswordResetRequest request);
 
@@ -1556,7 +1659,18 @@ public interface AuthApiDocs {
                 examples =
                     @ExampleObject(
                         value =
-                            "{\"success\":false,\"code\":\"REFRESH_TOKEN_INVALID\",\"message\":\"Refresh Token이 유효하지 않습니다.\"}")))
+                            "{\"success\":false,\"code\":\"REFRESH_TOKEN_INVALID\",\"message\":\"Refresh Token이 유효하지 않습니다.\"}"))),
+    @ApiResponse(
+        responseCode = "415",
+        description = "지원하지 않는 요청 Content-Type",
+        content =
+            @Content(
+                mediaType = MediaType.APPLICATION_JSON_VALUE,
+                schema = @Schema(implementation = ErrorResponse.class),
+                examples =
+                    @ExampleObject(
+                        value =
+                            "{\"success\":false,\"code\":\"UNSUPPORTED_MEDIA_TYPE\",\"message\":\"지원하지 않는 요청 형식입니다.\"}")))
   })
   ResponseEntity<CommonResponse<TokenRefreshResponse>> refresh(TokenRefreshRequest request);
 }
