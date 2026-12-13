@@ -15,7 +15,7 @@ import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
-/** Refresh Token으로 Access Token을 갱신합니다. */
+/** Refresh Token으로 Access Token을 갱신한다. */
 @Service
 public class TokenRefreshService {
 
@@ -26,7 +26,7 @@ public class TokenRefreshService {
   private final MemberRepository memberRepository;
 
   /**
-   * 토큰 갱신에 필요한 서비스를 받습니다.
+   * 토큰 갱신에 필요한 서비스를 받는다.
    *
    * @param refreshTokenService Refresh Token 검증 및 회전 Service
    * @param jwtTokenProvider Access Token 발급기
@@ -42,9 +42,9 @@ public class TokenRefreshService {
   }
 
   /**
-   * 유효한 Refresh Token을 새로운 Access Token과 Refresh Token으로 갱신합니다.
+   * 유효한 Refresh Token을 새로운 Access Token과 Refresh Token으로 갱신한다.
    *
-   * <p>회원 행을 잠근 상태에서 활성 여부와 권한을 확인하고 토큰을 회전하여 회원 탈퇴와 동시에 진행되는 경우에도 인증 정보의 일관성을 유지합니다.
+   * <p>회원 행을 잠근 상태에서 활성 여부와 권한을 확인하고 토큰을 회전하여 회원 탈퇴와 동시에 진행되는 경우에도 인증 정보의 일관성을 유지한다.
    *
    * <p>기존 세션 ID로 Access Token을 먼저 생성하고, 성공한 경우에만 Refresh Token을 회전한다. 회전 실패 시 생성한 Access Token을
    * 반환하지 않는다.
@@ -69,7 +69,7 @@ public class TokenRefreshService {
 
     String memberId = session.memberId();
 
-    // 회원 탈퇴와 동일한 회원 행을 잠그고 최신 활성 상태를 확인합니다.
+    // 회원 탈퇴와 동일한 회원 행을 잠그고 최신 활성 상태를 확인한다.
     boolean active = memberRepository.findActiveStatusForUpdate(memberId).orElse(false);
 
     if (!active) {

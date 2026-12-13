@@ -54,7 +54,7 @@ public class GlobalExceptionHandler extends ResponseEntityExceptionHandler {
   }
 
   /**
-   * 업무 예외를 오류 코드에 맞는 HTTP 응답으로 변환합니다.
+   * 업무 예외를 오류 코드에 맞는 HTTP 응답으로 변환한다.
    *
    * @param exception 발생한 업무 예외
    * @return 공통 오류 응답

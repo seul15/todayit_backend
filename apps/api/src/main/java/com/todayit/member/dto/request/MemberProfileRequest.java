@@ -10,7 +10,7 @@ import java.util.Collections;
 import java.util.List;
 
 /**
- * 회원 프로필 수정 요청입니다.
+ * 회원 프로필 수정 요청이다.
  *
  * @param nickname 변경할 닉네임
  * @param preferredRegions 변경할 선호 지역
@@ -96,7 +96,7 @@ public record MemberProfileRequest(
   }
 
   /**
-   * 요청을 서비스 Command로 변환합니다.
+   * 요청을 서비스 Command로 변환한다.
    *
    * @return 회원 프로필 수정 Command
    * @throws InvalidRequestException 수정할 항목이 없거나 선호 정보가 유효하지 않은 경우

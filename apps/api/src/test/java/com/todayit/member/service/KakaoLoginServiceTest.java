@@ -51,7 +51,7 @@ class KakaoLoginServiceTest {
   @Test
   @DisplayName("이메일이 없는 기존 Kakao 회원도 로그인할 수 있다")
   void logsInExistingKakaoMemberWithoutEmail() {
-    // Given
+    // given
     KakaoIdentity identity = new KakaoIdentity("123456789", null, false);
 
     when(kakaoOAuthClient.exchangeCode("code", "redirect-uri")).thenReturn("kakao-access-token");
@@ -72,10 +72,10 @@ class KakaoLoginServiceTest {
 
     when(loginFacade.issueTokensForMember(member)).thenReturn(loginResult);
 
-    // When
+    // when
     KakaoLoginResult result = service.login("code", "redirect-uri");
 
-    // Then
+    // then
     assertThat(result.isNewMember()).isFalse();
     assertThat(result.signupToken()).isNull();
     assertThat(result.loginResult()).isEqualTo(loginResult);
@@ -89,7 +89,7 @@ class KakaoLoginServiceTest {
   @Test
   @DisplayName("이메일이 없는 신규 Kakao 사용자는 가입 토큰을 발급받는다")
   void issuesSignupTokenForNewKakaoUser() {
-    // Given
+    // given
     KakaoIdentity identity = new KakaoIdentity("123456789", null, false);
 
     when(kakaoOAuthClient.exchangeCode("code", "redirect-uri")).thenReturn("kakao-access-token");
@@ -101,10 +101,10 @@ class KakaoLoginServiceTest {
 
     when(kakaoSignupTokenService.issue(identity)).thenReturn("signup-token");
 
-    // When
+    // when
     KakaoLoginResult result = service.login("code", "redirect-uri");
 
-    // Then
+    // then
     assertThat(result.isNewMember()).isTrue();
     assertThat(result.signupToken()).isEqualTo("signup-token");
     assertThat(result.loginResult()).isNull();
@@ -117,7 +117,7 @@ class KakaoLoginServiceTest {
   @Test
   @DisplayName("비활성 Kakao 회원은 로그인할 수 없다")
   void rejectsInactiveKakaoMember() {
-    // Given
+    // given
     KakaoIdentity identity = new KakaoIdentity("123456789", null, false);
 
     when(kakaoOAuthClient.exchangeCode("code", "redirect-uri")).thenReturn("kakao-access-token");
@@ -129,11 +129,11 @@ class KakaoLoginServiceTest {
 
     when(member.isActive()).thenReturn(false);
 
-    // When
+    // when
     BusinessException exception =
         assertThrows(BusinessException.class, () -> service.login("code", "redirect-uri"));
 
-    // Then
+    // then
     assertThat(exception.getErrorCode()).isEqualTo(MemberErrorCode.KAKAO_AUTHENTICATION_FAILED);
 
     verify(loginFacade, never()).issueTokensForMember(any());
@@ -143,18 +143,18 @@ class KakaoLoginServiceTest {
   @Test
   @DisplayName("Kakao 사용자 ID가 없으면 로그인 처리를 중단한다")
   void rejectsMissingProviderUserId() {
-    // Given
+    // given
     KakaoIdentity identity = new KakaoIdentity(null, null, false);
 
     when(kakaoOAuthClient.exchangeCode("code", "redirect-uri")).thenReturn("kakao-access-token");
 
     when(kakaoOAuthClient.getUserInfo("kakao-access-token")).thenReturn(identity);
 
-    // When
+    // when
     BusinessException exception =
         assertThrows(BusinessException.class, () -> service.login("code", "redirect-uri"));
 
-    // Then
+    // then
     assertThat(exception.getErrorCode()).isEqualTo(MemberErrorCode.KAKAO_AUTHENTICATION_FAILED);
 
     verifyNoInteractions(memberRepository);
@@ -164,7 +164,7 @@ class KakaoLoginServiceTest {
   @Test
   @DisplayName("권한이 없는 Kakao 회원에게 로그인 토큰을 발급하지 않는다")
   void rejectsMemberWithoutRoles() {
-    // Given
+    // given
     KakaoIdentity identity = new KakaoIdentity("123456789", null, false);
 
     when(kakaoOAuthClient.exchangeCode("code", "redirect-uri")).thenReturn("kakao-access-token");
@@ -178,11 +178,11 @@ class KakaoLoginServiceTest {
     when(loginFacade.issueTokensForMember(member))
         .thenThrow(new IllegalStateException("회원 권한 정보가 없습니다."));
 
-    // When
+    // when
     IllegalStateException exception =
         assertThrows(IllegalStateException.class, () -> service.login("code", "redirect-uri"));
 
-    // Then
+    // then
     assertThat(exception.getMessage()).isEqualTo("회원 권한 정보가 없습니다.");
 
     verify(loginFacade).issueTokensForMember(member);
@@ -195,15 +195,15 @@ class KakaoLoginServiceTest {
       names = {"INVALID_AUTHORIZATION_CODE", "INVALID_ACCESS_TOKEN", "INVALID_USER_INFO"})
   @DisplayName("Kakao 인증 오류를 Today-it 인증 실패 오류로 변환한다")
   void convertsKakaoAuthenticationErrors(Reason reason) {
-    // Given
+    // given
     when(kakaoOAuthClient.exchangeCode("code", "redirect-uri"))
         .thenThrow(new KakaoOAuthException(reason));
 
-    // When
+    // when
     BusinessException exception =
         assertThrows(BusinessException.class, () -> service.login("code", "redirect-uri"));
 
-    // Then
+    // then
     assertThat(exception.getErrorCode()).isEqualTo(MemberErrorCode.KAKAO_AUTHENTICATION_FAILED);
 
     verifyNoInteractions(memberRepository);
@@ -215,15 +215,15 @@ class KakaoLoginServiceTest {
       names = {"PROVIDER_UNAVAILABLE", "PROVIDER_REQUEST_REJECTED"})
   @DisplayName("Kakao 외부 연동 오류를 Today-it 서버 오류로 변환한다")
   void convertsKakaoProviderErrors(Reason reason) {
-    // Given
+    // given
     when(kakaoOAuthClient.exchangeCode("code", "redirect-uri"))
         .thenThrow(new KakaoOAuthException(reason));
 
-    // When
+    // when
     BusinessException exception =
         assertThrows(BusinessException.class, () -> service.login("code", "redirect-uri"));
 
-    // Then
+    // then
     assertThat(exception.getErrorCode()).isEqualTo(MemberErrorCode.KAKAO_AUTH_SERVER_ERROR);
 
     verifyNoInteractions(memberRepository);
@@ -232,7 +232,7 @@ class KakaoLoginServiceTest {
   @Test
   @DisplayName("Kakao 로그인 토큰 발급 직전 탈퇴하면 인증 실패 오류를 반환한다")
   void rejectsLoginWhenMemberWithdrawsBeforeTokenIssuance() {
-    // Given
+    // given
     KakaoIdentity identity = new KakaoIdentity("123456789", null, false);
 
     when(kakaoOAuthClient.exchangeCode("code", "redirect-uri")).thenReturn("kakao-access-token");
@@ -247,11 +247,11 @@ class KakaoLoginServiceTest {
     when(loginFacade.issueTokensForMember(member))
         .thenThrow(new BusinessException(MemberErrorCode.MEMBER_NOT_FOUND));
 
-    // When
+    // when
     BusinessException exception =
         assertThrows(BusinessException.class, () -> service.login("code", "redirect-uri"));
 
-    // Then
+    // then
     assertThat(exception.getErrorCode()).isEqualTo(MemberErrorCode.KAKAO_AUTHENTICATION_FAILED);
 
     verify(kakaoSignupTokenService, never()).issue(any());

@@ -4,7 +4,7 @@ import com.todayit.common.exception.InvalidRequestException;
 import io.swagger.v3.oas.annotations.media.Schema;
 
 /**
- * 로그아웃 요청입니다.
+ * 로그아웃 요청이다.
  *
  * @param refreshToken 현재 로그인 세션의 Refresh Token
  */
@@ -23,7 +23,7 @@ public record LogoutRequest(
         String refreshToken) {
 
   /**
-   * 로그아웃 요청값을 확인합니다.
+   * 로그아웃 요청값을 확인한다.
    *
    * @throws InvalidRequestException Refresh Token이 없거나 공백일 때
    */

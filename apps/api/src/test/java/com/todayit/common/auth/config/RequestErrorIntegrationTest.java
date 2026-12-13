@@ -343,10 +343,11 @@ class RequestErrorIntegrationTest {
   void requiresAuthenticationForMemberProfileEndpoints(String method, String path)
       throws Exception {
 
-    // When
+    // given: 전달받은 HTTP 메서드와 경로를 인증 없이 호출한다.
+    // when
     HttpResponse<String> response = send(path, method, false);
 
-    // Then
+    // then
     assertThat(response.statusCode()).isEqualTo(401);
     assertThat(jsonMapper.readTree(response.body()).get("code").asText())
         .isEqualTo("AUTHENTICATION_REQUIRED");

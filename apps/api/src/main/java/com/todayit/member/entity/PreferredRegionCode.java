@@ -3,7 +3,7 @@ package com.todayit.member.entity;
 import io.swagger.v3.oas.annotations.media.Schema;
 
 /**
- * 회원의 선호 지역을 구성하는 행정 지역 코드입니다.
+ * 회원의 선호 지역을 구성하는 행정 지역 코드이다.
  *
  * @param sidoCode 시도 코드 2자리
  * @param sigunguCode 시군구 코드 3자리

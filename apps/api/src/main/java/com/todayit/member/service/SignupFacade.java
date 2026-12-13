@@ -47,7 +47,7 @@ public class SignupFacade {
   private final LoginFacade loginFacade;
 
   /**
-   * 회원가입 처리에 필요한 서비스를 주입받습니다.
+   * 회원가입 처리에 필요한 서비스를 주입받는다.
    *
    * @param signupService 회원 생성 및 DB 저장 서비스
    * @param googleSignupTokenService Google 임시 가입 토큰 서비스
@@ -201,7 +201,7 @@ public class SignupFacade {
   }
 
   /**
-   * 회원가입 방식에 따라 회원을 생성합니다.
+   * 회원가입 방식에 따라 회원을 생성한다.
    *
    * <p>외부 회원가입 진입점에서 기존 트랜잭션의 존재를 금지한다. 회원 저장 커밋 후 소셜 가입 토큰을 정리한다.
    *
@@ -229,7 +229,7 @@ public class SignupFacade {
   }
 
   /**
-   * Google 임시 가입 토큰을 검증한 뒤 실제 회원을 생성합니다.
+   * Google 임시 가입 토큰을 검증한 뒤 실제 회원을 생성한다.
    *
    * @param command GOOGLE 회원가입 정보
    * @return 생성된 Google 회원
@@ -263,7 +263,7 @@ public class SignupFacade {
   }
 
   /**
-   * Kakao 임시 가입 토큰을 검증한 뒤 회원을 생성합니다.
+   * Kakao 임시 가입 토큰을 검증한 뒤 회원을 생성한다.
    *
    * @param command KAKAO 회원가입 정보
    * @return 생성된 Kakao 회원

@@ -51,6 +51,7 @@ class MemberProfileRequestTest {
   @Test
   @DisplayName("생략한 목록과 빈 배열을 구분한다")
   void preservesNullAndEmptyLists() {
+    // given: 선호 지역은 생략하고 선호 테마는 빈 배열로 전달한다.
     // when
     MemberProfileRequest request = new MemberProfileRequest(null, null, List.of());
 

@@ -3,7 +3,7 @@ package com.todayit.member.exception;
 import com.todayit.common.exception.ErrorCode;
 import com.todayit.common.exception.ErrorStatus;
 
-/** 회원 기능에서 사용하는 오류 코드입니다. */
+/** 회원 기능에서 사용하는 오류 코드이다. */
 public enum MemberErrorCode implements ErrorCode {
   /** 이메일 또는 비밀번호가 올바르지 않은 경우이다. */
   LOGIN_FAILED("LOGIN_FAILED", "이메일 또는 비밀번호가 올바르지 않습니다.", ErrorStatus.UNAUTHORIZED),

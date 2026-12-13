@@ -34,10 +34,10 @@ class SignupRequestTest {
   @DisplayName("필수 문자 조합이 누락된 비밀번호는 거부한다")
   void rejectsPasswordWithoutRequiredCharacters(String password) {
 
-    // Given
+    // given
     SignupRequest request = localRequest(password, "오늘이");
 
-    // When & Then
+    // when & then
     assertThatThrownBy(request::validate)
         .isInstanceOf(InvalidRequestException.class)
         .hasMessage(PASSWORD_ERROR);
@@ -46,10 +46,13 @@ class SignupRequestTest {
   @Test
   @DisplayName("LOCAL 회원가입 시 닉네임 앞뒤 공백을 제거한다")
   void trimsLocalNickname() {
+    // given
     SignupRequest request = localRequest("Abcd12345!", "  오늘이  ");
 
+    // when
     request.validate();
 
+    // then
     assertThat(request.nickname()).isEqualTo("오늘이");
     assertThat(request.toCommand().nickname()).isEqualTo("오늘이");
   }
@@ -57,8 +60,10 @@ class SignupRequestTest {
   @Test
   @DisplayName("닉네임 중간 공백은 허용하지 않는다")
   void rejectsNicknameWithInternalSpaces() {
+    // given
     SignupRequest request = localRequest("Abcd12345!", "  오 늘이  ");
 
+    // when & then
     assertThatThrownBy(request::validate)
         .isInstanceOf(InvalidRequestException.class)
         .hasMessage("닉네임은 한글, 영문, 숫자만 사용할 수 있습니다.");
@@ -67,17 +72,20 @@ class SignupRequestTest {
   @Test
   @DisplayName("Command를 직접 생성해도 닉네임 공백을 제거한다")
   void trimsNicknameInCommand() {
+    // given: 앞뒤 공백이 포함된 닉네임을 사용한다.
+    // when
     SignupCommand command =
         new SignupCommand(
             "test@example.com", "verification-token", "Abcd12345!", "  오늘이  ", Map.of("TOS", true));
 
+    // then
     assertThat(command.nickname()).isEqualTo("오늘이");
   }
 
   @Test
   @DisplayName("KAKAO 회원가입은 이메일 없이 signupToken으로 요청할 수 있다")
   void acceptsKakaoSignupWithoutEmail() {
-    // Given
+    // given
     SignupRequest request =
         new SignupRequest(
             MemberProvider.KAKAO,
@@ -90,10 +98,10 @@ class SignupRequestTest {
                 "TOS", true,
                 "ACCOUNT_PRIVACY", true));
 
-    // When
+    // when
     request.validate();
 
-    // Then
+    // then
     assertThat(request.nickname()).isEqualTo("카카오회원");
     assertThat(request.toCommand().provider()).isEqualTo(MemberProvider.KAKAO);
   }
@@ -101,7 +109,7 @@ class SignupRequestTest {
   @Test
   @DisplayName("KAKAO 회원가입에서는 클라이언트가 전달한 이메일을 거부한다")
   void rejectsClientProvidedKakaoEmail() {
-    // Given
+    // given
     SignupRequest request =
         new SignupRequest(
             MemberProvider.KAKAO,
@@ -114,7 +122,7 @@ class SignupRequestTest {
                 "TOS", true,
                 "ACCOUNT_PRIVACY", true));
 
-    // When & Then
+    // when & then
     assertThatThrownBy(request::validate).isInstanceOf(InvalidRequestException.class);
   }
 

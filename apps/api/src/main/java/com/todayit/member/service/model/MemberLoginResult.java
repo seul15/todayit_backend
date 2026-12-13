@@ -3,7 +3,7 @@ package com.todayit.member.service.model;
 import java.util.List;
 
 /**
- * 로그인 인증이 성공한 회원의 결과입니다.
+ * 로그인 인증이 성공한 회원의 결과이다.
  *
  * @param memberId 로그인에 성공한 회원 식별자
  * @param nickname 로그인한 회원 닉네임

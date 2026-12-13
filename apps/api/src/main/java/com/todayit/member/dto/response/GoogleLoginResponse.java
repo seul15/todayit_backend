@@ -5,7 +5,7 @@ import com.todayit.member.service.model.GoogleLoginResult;
 import io.swagger.v3.oas.annotations.media.Schema;
 
 /**
- * Google 로그인 및 신규 회원 인증 결과입니다.
+ * Google 로그인 및 신규 회원 인증 결과이다.
  *
  * @param isNewMember 신규 회원 여부
  * @param signupToken 신규 회원의 임시 가입 토큰
@@ -81,7 +81,7 @@ public record GoogleLoginResponse(
         LoginResponse.MemberResponse member) {
 
   /**
-   * Google 로그인 서비스 결과를 HTTP 응답 데이터로 변환합니다.
+   * Google 로그인 서비스 결과를 HTTP 응답 데이터로 변환한다.
    *
    * @param result Google 로그인 처리 결과
    * @return 신규 여부에 맞춰 구성한 Google 로그인 응답

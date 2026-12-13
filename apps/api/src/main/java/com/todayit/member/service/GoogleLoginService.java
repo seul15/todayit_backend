@@ -14,7 +14,7 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
 
-/** Google 인증 결과를 Today-it 회원 로그인 또는 회원가입 흐름으로 연결합니다. */
+/** Google 인증 결과를 Today-it 회원 로그인 또는 회원가입 흐름으로 연결한다. */
 @Service
 public class GoogleLoginService {
 
@@ -26,7 +26,7 @@ public class GoogleLoginService {
   private final LoginFacade loginFacade;
 
   /**
-   * Google 로그인 처리에 필요한 객체를 주입받습니다.
+   * Google 로그인 처리에 필요한 객체를 주입받는다.
    *
    * @param googleOAuthClient Google 인증 클라이언트
    * @param memberRepository 회원 Repository
@@ -45,9 +45,9 @@ public class GoogleLoginService {
   }
 
   /**
-   * Google 인증 결과를 확인하고 기존 회원 로그인 또는 신규 회원가입을 처리합니다.
+   * Google 인증 결과를 확인하고 기존 회원 로그인 또는 신규 회원가입을 처리한다.
    *
-   * <p>기존 회원은 Today-it 로그인 토큰을 발급하고, 신규 회원은 Redis에 인증 정보를 저장한 뒤 임시 가입 토큰을 발급합니다.
+   * <p>기존 회원은 Today-it 로그인 토큰을 발급하고, 신규 회원은 Redis에 인증 정보를 저장한 뒤 임시 가입 토큰을 발급한다.
    *
    * @param authorizationCode Google 인가 코드
    * @param redirectUri Google 인증 요청에 사용한 Redirect URI
@@ -103,7 +103,7 @@ public class GoogleLoginService {
     try {
       loginResult = loginFacade.issueTokensForMember(member);
     } catch (BusinessException exception) {
-      // 토큰 발급 직전에 탈퇴한 회원도 기존 Google 인증 실패 응답으로 처리합니다.
+      // 토큰 발급 직전에 탈퇴한 회원도 기존 Google 인증 실패 응답으로 처리한다.
       if (exception.getErrorCode() == MemberErrorCode.MEMBER_NOT_FOUND) {
         throw new BusinessException(MemberErrorCode.GOOGLE_AUTHENTICATION_FAILED);
       }
@@ -116,7 +116,7 @@ public class GoogleLoginService {
   }
 
   /**
-   * Google 연동 오류를 Today-it API에서 사용하는 오류로 변환합니다.
+   * Google 연동 오류를 Today-it API에서 사용하는 오류로 변환한다.
    *
    * @param exception Google OAuth 연동 오류
    * @return Today-it 비즈니스 예외

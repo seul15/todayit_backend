@@ -4,7 +4,7 @@ import com.todayit.common.exception.InvalidRequestException;
 import io.swagger.v3.oas.annotations.media.Schema;
 
 /**
- * 구글 OAuth 로그인 요청입니다.
+ * 구글 OAuth 로그인 요청이다.
  *
  * @param authorizationCode Google에서 발급한 인가 코드
  * @param redirectUri 인가 코드를 발급받을 때 사용한 Redirect URI

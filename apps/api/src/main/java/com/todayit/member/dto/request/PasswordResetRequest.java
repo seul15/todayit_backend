@@ -4,7 +4,7 @@ import com.todayit.common.exception.InvalidRequestException;
 import io.swagger.v3.oas.annotations.media.Schema;
 
 /**
- * 비밀번호 재설정 요청입니다.
+ * 비밀번호 재설정 요청이다.
  *
  * @param resetToken 이메일 인증 완료 후 발급된 재설정 토큰
  * @param newPassword 새 비밀번호
@@ -41,9 +41,9 @@ public record PasswordResetRequest(
         String newPassword) {
 
   /**
-   * 비밀번호 재설정 요청의 필수 입력값을 검증합니다.
+   * 비밀번호 재설정 요청의 필수 입력값을 검증한다.
    *
-   * <p>비밀번호 길이와 문자 조합은 Service에서 기존 PasswordValidator를 사용해 검증하므로 여기서는 중복 검사하지 않습니다.
+   * <p>비밀번호 길이와 문자 조합은 Service에서 기존 PasswordValidator를 사용해 검증하므로 여기서는 중복 검사하지 않는다.
    *
    * @throws InvalidRequestException 재설정 토큰 또는 새 비밀번호가 누락된 경우
    */

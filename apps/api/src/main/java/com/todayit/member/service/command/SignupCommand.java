@@ -6,7 +6,7 @@ import java.util.LinkedHashMap;
 import java.util.Map;
 
 /**
- * 회원가입 서비스에 전달할 정보입니다.
+ * 회원가입 서비스에 전달할 정보이다.
  *
  * @param provider 회원가입 방식
  * @param email LOCAL 회원 이메일
@@ -49,7 +49,7 @@ public record SignupCommand(
   }
 
   /**
-   * 기존 LOCAL 회원가입 서비스 테스트와의 호환성을 유지합니다.
+   * 기존 LOCAL 회원가입 서비스 테스트와의 호환성을 유지한다.
    *
    * @param email 회원 이메일
    * @param emailVerificationToken 이메일 인증 완료 토큰

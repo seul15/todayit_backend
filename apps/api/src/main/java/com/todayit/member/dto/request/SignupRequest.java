@@ -10,7 +10,7 @@ import java.util.LinkedHashMap;
 import java.util.Map;
 
 /**
- * LOCAL, GOOGLE 및 KAKAO 회원가입 요청입니다.
+ * LOCAL, GOOGLE 및 KAKAO 회원가입 요청이다.
  *
  * @param provider 회원가입 방식. 생략하면 LOCAL
  * @param email LOCAL 회원 이메일
@@ -146,7 +146,7 @@ public record SignupRequest(
   }
 
   /**
-   * 기존 LOCAL 회원가입 코드와의 호환성을 유지합니다.
+   * 기존 LOCAL 회원가입 코드와의 호환성을 유지한다.
    *
    * @param email 회원 이메일
    * @param emailVerificationToken 이메일 인증 완료 토큰
@@ -164,7 +164,7 @@ public record SignupRequest(
   }
 
   /**
-   * 회원가입 요청을 서비스 전달 모델로 변환합니다.
+   * 회원가입 요청을 서비스 전달 모델로 변환한다.
    *
    * @return 회원가입 서비스에 전달할 정보
    */
@@ -174,7 +174,7 @@ public record SignupRequest(
   }
 
   /**
-   * 회원가입 방식에 따라 필수 입력값을 검증합니다.
+   * 회원가입 방식에 따라 필수 입력값을 검증한다.
    *
    * @throws InvalidRequestException 입력값이 유효하지 않은 경우
    */
@@ -203,7 +203,7 @@ public record SignupRequest(
     }
   }
 
-  /** LOCAL 회원가입에 필요한 입력값을 확인합니다. */
+  /** LOCAL 회원가입에 필요한 입력값을 확인한다. */
   private void validateLocal() {
     if (email == null || email.isBlank()) {
       throw new InvalidRequestException("이메일은 필수입니다.");
@@ -227,7 +227,7 @@ public record SignupRequest(
     }
   }
 
-  /** GOOGLE 회원가입에 필요한 입력값을 확인합니다. */
+  /** GOOGLE 회원가입에 필요한 입력값을 확인한다. */
   private void validateGoogle() {
 
     // Google 인증 성공 시 발급받은 임시 가입 토큰 확인
@@ -242,7 +242,7 @@ public record SignupRequest(
     }
   }
 
-  /** KAKAO 회원가입에 필요한 입력값을 검증합니다. */
+  /** KAKAO 회원가입에 필요한 입력값을 검증한다. */
   private void validateKakao() {
     // Kakao 인증 완료 후 발급받은 임시 가입 토큰 필수
     if (signupToken == null || signupToken.isBlank()) {
@@ -256,7 +256,7 @@ public record SignupRequest(
     }
   }
 
-  /** 모든 가입 방식에서 사용하는 닉네임 입력값을 확인합니다. */
+  /** 모든 가입 방식에서 사용하는 닉네임 입력값을 확인한다. */
   private void validateNickname() {
     if (nickname == null || nickname.isBlank()) {
       throw new InvalidRequestException("닉네임은 필수입니다.");

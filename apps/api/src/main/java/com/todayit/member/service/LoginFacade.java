@@ -20,7 +20,7 @@ import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionSynchronization;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
 
-/** 회원 인증과 Access Token 발급을 연결합니다. */
+/** 회원 인증과 Access Token 발급을 연결한다. */
 @Service
 public class LoginFacade {
   private static final Logger LOG = LoggerFactory.getLogger(LoginFacade.class);
@@ -30,7 +30,7 @@ public class LoginFacade {
   private final RefreshTokenService refreshTokenService;
 
   /**
-   * 회원 인증과 토큰 발급에 필요한 서비스를 주입받습니다.
+   * 회원 인증과 토큰 발급에 필요한 서비스를 주입받는다.
    *
    * @param memberLoginService 회원 로그인 인증 서비스
    * @param jwtTokenProvider Access Token 발급기
@@ -46,9 +46,9 @@ public class LoginFacade {
   }
 
   /**
-   * LOCAL 회원의 이메일과 비밀번호를 검증하고 로그인 토큰을 발급합니다.
+   * LOCAL 회원의 이메일과 비밀번호를 검증하고 로그인 토큰을 발급한다.
    *
-   * <p>회원 인증과 토큰 발급 전 활성 상태 확인을 동일한 DB 트랜잭션에서 처리합니다. 회원 행 잠금을 토큰 발급까지 유지하여 이미 탈퇴한 회원의 세션 발급을 방지합니다.
+   * <p>회원 인증과 토큰 발급 전 활성 상태 확인을 동일한 DB 트랜잭션에서 처리한다. 회원 행 잠금을 토큰 발급까지 유지하여 이미 탈퇴한 회원의 세션 발급을 방지한다.
    *
    * @param command 로그인할 이메일과 비밀번호
    * @return 회원 정보와 Access Token·Refresh Token
@@ -77,7 +77,7 @@ public class LoginFacade {
    */
   @Transactional
   public LoginResult issueTokens(MemberLoginResult member) {
-    // 탈퇴 처리와 동일한 회원 행을 잠그고 최신 활성 상태를 확인합니다.
+    // 탈퇴 처리와 동일한 회원 행을 잠그고 최신 활성 상태를 확인한다.
     memberLoginService.validateActiveMemberForTokenIssuance(member.memberId());
     return issueTokensAfterValidation(member);
   }
