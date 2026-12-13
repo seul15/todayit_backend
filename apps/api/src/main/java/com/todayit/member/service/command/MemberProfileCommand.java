@@ -6,7 +6,7 @@ import java.util.HashSet;
 import java.util.List;
 
 /**
- * 회원 프로필 변경에 필요한 정보인다.
+ * 회원 프로필 변경에 필요한 정보이다.
  *
  * @param nickname 변경할 닉네임
  * @param preferredRegions 변경할 선호 지역

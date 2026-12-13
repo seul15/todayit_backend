@@ -40,6 +40,7 @@ import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.dao.DataAccessResourceFailureException;
 import org.springframework.dao.InvalidDataAccessResourceUsageException;
+import org.springframework.data.redis.RedisSystemException;
 import org.springframework.mock.web.MockMultipartFile;
 import org.springframework.transaction.IllegalTransactionStateException;
 import org.springframework.transaction.TransactionSystemException;
@@ -467,6 +468,26 @@ class SignupFacadeTest {
 
     when(loginFacade.issueTokensForMember(member))
         .thenThrow(new TransactionSystemException("트랜잭션 완료 실패"));
+
+    // when
+    SignupResult result = signupFacade.signup(command, List.of());
+
+    // then
+    assertThat(result.member()).isSameAs(member);
+    assertThat(result.profileImageStatus()).isEqualTo(ProfileImageStatus.NOT_REQUESTED);
+    assertThat(result.loginResult()).isNull();
+  }
+
+  @ParameterizedTest
+  @EnumSource(MemberProvider.class)
+  @DisplayName("자동 로그인 중 Redis 명령 실행에 실패해도 생성한 회원을 유지한다")
+  void preservesSignupWhenRedisCommandFails(MemberProvider provider) {
+    // given
+    SignupCommand command = signupCommand(provider);
+    Member member = stubMemberCreation(command);
+
+    when(loginFacade.issueTokensForMember(member))
+        .thenThrow(new RedisSystemException("Redis 명령 실행 실패", new IllegalStateException()));
 
     // when
     SignupResult result = signupFacade.signup(command, List.of());

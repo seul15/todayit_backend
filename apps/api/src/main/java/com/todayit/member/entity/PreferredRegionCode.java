@@ -18,7 +18,7 @@ public record PreferredRegionCode(
                 - 2자리 숫자 문자열입니다.
                 """,
             example = "11",
-            pattern = "[0-9]{2}",
+            pattern = "^[0-9]{2}$",
             requiredMode = Schema.RequiredMode.REQUIRED)
         String sidoCode,
     @Schema(
@@ -29,6 +29,6 @@ public record PreferredRegionCode(
                 - 3자리 숫자 문자열입니다.
                 """,
             example = "440",
-            pattern = "[0-9]{3}",
+            pattern = "^[0-9]{3}$",
             requiredMode = Schema.RequiredMode.REQUIRED)
         String sigunguCode) {}

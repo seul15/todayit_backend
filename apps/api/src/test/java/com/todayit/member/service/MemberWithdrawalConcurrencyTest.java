@@ -9,6 +9,11 @@ import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.reset;
 import static org.mockito.Mockito.verify;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.multipart;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import com.todayit.common.auth.jwt.JwtTokenProvider;
 import com.todayit.common.auth.token.RefreshTokenService;
@@ -24,6 +29,7 @@ import com.todayit.course.service.model.CourseDetailResult;
 import com.todayit.member.client.external.GoogleIdentity;
 import com.todayit.member.client.external.KakaoIdentity;
 import com.todayit.member.client.external.ResendEmailClient;
+import com.todayit.member.dto.request.SignupRequest;
 import com.todayit.member.entity.EmailVerificationPurpose;
 import com.todayit.member.entity.Member;
 import com.todayit.member.entity.MemberProvider;
@@ -40,6 +46,7 @@ import com.todayit.member.service.model.SignupResult;
 import com.todayit.member.service.model.SignupResult.ProfileImageStatus;
 import com.todayit.member.service.model.TokenRefreshResult;
 import java.time.Duration;
+import java.time.LocalDateTime;
 import java.util.Base64;
 import java.util.List;
 import java.util.Locale;
@@ -56,12 +63,16 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.testcontainers.service.connection.ServiceConnection;
+import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.dao.DataAccessResourceFailureException;
+import org.springframework.data.redis.RedisSystemException;
 import org.springframework.data.redis.core.StringRedisTemplate;
+import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.mock.web.MockMultipartFile;
 import org.springframework.security.crypto.password.PasswordEncoder;
@@ -70,6 +81,8 @@ import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
+import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.ResultActions;
 import org.springframework.transaction.IllegalTransactionStateException;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
@@ -79,6 +92,8 @@ import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
 import org.testcontainers.postgresql.PostgreSQLContainer;
 import org.testcontainers.utility.DockerImageName;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.json.JsonMapper;
 
 /**
  * 실제 PostgreSQL과 Redis를 이용해 회원 탈퇴의 데이터 정리 및 인증 관련 요청의 동시성을 검증합니다.
@@ -87,7 +102,8 @@ import org.testcontainers.utility.DockerImageName;
  */
 @Testcontainers
 @ActiveProfiles("test")
-@SpringBootTest
+@SpringBootTest(properties = {"OPENAPI_ENABLED=true", "spring.jpa.open-in-view=true"})
+@AutoConfigureMockMvc
 @DisplayName("회원 탈퇴 및 인증정보 처리 통합 테스트")
 class MemberWithdrawalConcurrencyTest {
 
@@ -126,6 +142,8 @@ class MemberWithdrawalConcurrencyTest {
   @Autowired private MemberWithdrawalService memberWithdrawalService;
   @Autowired private LoginRequestService loginRequestService;
   @Autowired private PlatformTransactionManager transactionManager;
+  @Autowired private MockMvc mockMvc;
+  @Autowired private JsonMapper jsonMapper;
 
   @MockitoSpyBean private EmailVerificationService emailVerificationService;
   @MockitoBean private ResendEmailClient resendEmailClient;
@@ -957,6 +975,284 @@ class MemberWithdrawalConcurrencyTest {
         .isZero();
     assertThat(refreshTokenService.findMemberId(result.loginResult().refreshToken()))
         .contains(otherMemberId);
+  }
+
+  @ParameterizedTest
+  @EnumSource(MemberProvider.class)
+  @DisplayName("회원가입에서 발급한 토큰으로 기존 프로필 조회·갱신·로그아웃 API를 사용할 수 있다")
+  void usesSignupTokensWithExistingApis(MemberProvider provider) throws Exception {
+    // given
+    SignupRequest request = createHttpSignupRequest(provider);
+    String imageUrl = "https://example.com/profile.png";
+
+    // when
+    ResultActions signupResponse;
+    if (provider == MemberProvider.GOOGLE) {
+      doReturn(imageUrl).when(fileStorage).accessUrl(any(), any(), any());
+      signupResponse =
+          mockMvc.perform(
+              multipart("/api/v1/auth/signup")
+                  .file(signupRequestPart(request))
+                  .file(signupProfileImage()));
+    } else {
+      signupResponse =
+          mockMvc.perform(
+              post("/api/v1/auth/signup")
+                  .contentType(MediaType.APPLICATION_JSON)
+                  .content(jsonMapper.writeValueAsBytes(request)));
+    }
+
+    // then
+    JsonNode signup = responseData(signupResponse.andExpect(status().isCreated()));
+    otherMemberId = signup.get("memberId").asText();
+    String accessToken = signup.get("accessToken").asText();
+    String refreshToken = signup.get("refreshToken").asText();
+
+    assertThat(accessToken).isNotBlank();
+    assertThat(refreshTokenService.findMemberId(refreshToken)).contains(otherMemberId);
+
+    mockMvc
+        .perform(get("/api/v1/members/me").header("Authorization", "Bearer " + accessToken))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.data.memberId").value(otherMemberId))
+        .andExpect(jsonPath("$.data.nickname").value(request.nickname()));
+
+    if (provider == MemberProvider.GOOGLE) {
+      assertThat(signup.get("profileImageStatus").asText()).isEqualTo("UPLOADED");
+      assertThat(signup.get("profileImage").asText()).isEqualTo(imageUrl);
+      assertThat(memberRepository.findById(otherMemberId).orElseThrow().getRegisteredProfileImage())
+          .isEqualTo(imageUrl);
+    } else {
+      assertThat(signup.get("profileImageStatus").asText()).isEqualTo("NOT_REQUESTED");
+    }
+
+    JsonNode refreshed =
+        responseData(
+            mockMvc
+                .perform(
+                    post("/api/v1/auth/refresh")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(
+                            jsonMapper.writeValueAsBytes(Map.of("refreshToken", refreshToken))))
+                .andExpect(status().isOk()));
+    String newAccessToken = refreshed.get("accessToken").asText();
+    String newRefreshToken = refreshed.get("refreshToken").asText();
+    assertThat(newRefreshToken).isNotEqualTo(refreshToken);
+
+    mockMvc
+        .perform(
+            post("/api/v1/auth/refresh")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(jsonMapper.writeValueAsBytes(Map.of("refreshToken", refreshToken))))
+        .andExpect(status().isUnauthorized())
+        .andExpect(jsonPath("$.code").value("REFRESH_TOKEN_INVALID"));
+
+    mockMvc
+        .perform(
+            post("/api/v1/auth/logout")
+                .header("Authorization", "Bearer " + newAccessToken)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(jsonMapper.writeValueAsBytes(Map.of("refreshToken", newRefreshToken))))
+        .andExpect(status().isNoContent());
+
+    for (String token : List.of(accessToken, newAccessToken)) {
+      mockMvc
+          .perform(get("/api/v1/members/me").header("Authorization", "Bearer " + token))
+          .andExpect(status().isUnauthorized());
+    }
+    assertThat(refreshTokenService.findMemberId(newRefreshToken)).isEmpty();
+  }
+
+  @Test
+  @DisplayName("회원가입 자동 로그인 Redis 오류 이후 기존 LOCAL 로그인으로 복구할 수 있다")
+  void recoversFromSignupRedisFailureThroughLoginApi() throws Exception {
+    // given
+    SignupRequest request = createHttpSignupRequest(MemberProvider.LOCAL);
+    doThrow(new RedisSystemException("Redis 명령 실행 실패", new IllegalStateException()))
+        .when(refreshTokenService)
+        .create(any());
+
+    // when
+    JsonNode signup =
+        responseData(
+            mockMvc
+                .perform(
+                    post("/api/v1/auth/signup")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(jsonMapper.writeValueAsBytes(request)))
+                .andExpect(status().isCreated()));
+    otherMemberId = signup.get("memberId").asText();
+    reset(refreshTokenService);
+
+    // then
+    assertThat(signup.get("accessToken").isNull()).isTrue();
+    assertThat(signup.get("refreshToken").isNull()).isTrue();
+    assertThat(signup.get("expiresIn").isNull()).isTrue();
+    assertThat(memberRepository.findById(otherMemberId).orElseThrow().isActive()).isTrue();
+
+    JsonNode login =
+        responseData(
+            mockMvc
+                .perform(
+                    post("/api/v1/auth/login")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(
+                            jsonMapper.writeValueAsBytes(
+                                Map.of("email", request.email(), "password", request.password()))))
+                .andExpect(status().isOk()));
+    mockMvc
+        .perform(
+            get("/api/v1/members/me")
+                .header("Authorization", "Bearer " + login.get("accessToken").asText()))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.data.memberId").value(otherMemberId));
+  }
+
+  @Test
+  @DisplayName("회원가입 이미지 업로드 중 탈퇴가 완료되면 이미지 DB 저장을 롤백하고 외부 파일을 정리한다")
+  void rejectsSignupImageWhenWithdrawalFinishesDuringUpload() throws Exception {
+    // given
+    SignupRequest request = createHttpSignupRequest(MemberProvider.GOOGLE);
+    doReturn("https://example.com/profile.png").when(fileStorage).accessUrl(any(), any(), any());
+    ExecutorService executor = Executors.newSingleThreadExecutor();
+
+    try {
+      doAnswer(
+              invocation -> {
+                String createdMemberId =
+                    jdbc.queryForObject(
+                        "SELECT member_id FROM member WHERE nickname = ?",
+                        String.class,
+                        request.nickname());
+                otherMemberId = createdMemberId;
+
+                // 외부 업로드가 완료되기 전에 별도 트랜잭션에서 탈퇴를 커밋한다.
+                executor
+                    .submit(() -> memberProfileFacade.withdraw(createdMemberId))
+                    .get(15, TimeUnit.SECONDS);
+                return null;
+              })
+          .when(fileStorage)
+          .upload(any(), any(), any(), any());
+
+      // when
+      mockMvc
+          .perform(
+              multipart("/api/v1/auth/signup")
+                  .file(signupRequestPart(request))
+                  .file(signupProfileImage()))
+          .andExpect(status().isNotFound())
+          .andExpect(jsonPath("$.code").value("MEMBER_NOT_FOUND"));
+
+      // then
+      assertThat(otherMemberId).isNotNull();
+      Member member = memberRepository.findById(otherMemberId).orElseThrow();
+      assertThat(member.isActive()).isFalse();
+      assertThat(member.getRegisteredProfileImage()).isNull();
+      assertThat(
+              jdbc.queryForObject(
+                  "SELECT COUNT(*) FROM file WHERE related_type = 'MEMBER_PROFILE' AND related_id = ?",
+                  Long.class,
+                  otherMemberId))
+          .isZero();
+      verify(fileStorage).delete(any(), any(), any());
+      verify(refreshTokenService, never()).create(otherMemberId);
+    } finally {
+      executor.shutdownNow();
+    }
+  }
+
+  @Test
+  @DisplayName("탈퇴한 회원의 프로필 이미지 UPDATE는 DB에서도 거부한다")
+  void refusesProfileImageUpdateForWithdrawnMember() {
+    // given
+    memberProfileFacade.withdraw(memberId);
+    TransactionTemplate transactionTemplate = new TransactionTemplate(transactionManager);
+
+    // when
+    Integer updated =
+        transactionTemplate.execute(
+            transaction ->
+                memberRepository.updateProfileImage(
+                    memberId, "https://example.com/profile.png", LocalDateTime.now()));
+
+    // then
+    assertThat(updated).isZero();
+    assertThat(memberRepository.findById(memberId).orElseThrow().getRegisteredProfileImage())
+        .isNull();
+  }
+
+  @Test
+  @DisplayName("회원가입 OpenAPI 명세에 JSON·Multipart 요청과 성공 응답 스키마를 제공한다")
+  void exposesSignupOpenApiContract() throws Exception {
+    // when & then
+    mockMvc
+        .perform(get("/v3/api-docs"))
+        .andExpect(status().isOk())
+        .andExpect(
+            jsonPath(
+                    "$.paths['/api/v1/auth/signup'].post.requestBody.content['application/json'].schema")
+                .exists())
+        .andExpect(
+            jsonPath(
+                    "$.paths['/api/v1/auth/signup'].post.requestBody.content['multipart/form-data'].schema.properties.request")
+                .exists())
+        .andExpect(
+            jsonPath(
+                    "$.paths['/api/v1/auth/signup'].post.requestBody.content['multipart/form-data'].schema.properties.file.format")
+                .value("binary"))
+        .andExpect(
+            jsonPath(
+                    "$.paths['/api/v1/auth/signup'].post.requestBody.content['multipart/form-data'].encoding.request.contentType")
+                .value(MediaType.APPLICATION_JSON_VALUE))
+        .andExpect(
+            jsonPath(
+                    "$.paths['/api/v1/auth/signup'].post.responses['201'].content['application/json'].schema")
+                .exists())
+        .andExpect(jsonPath("$.components.schemas.SignupResponse.properties.accessToken").exists())
+        .andExpect(jsonPath("$.components.schemas.SignupResponse.properties.refreshToken").exists())
+        .andExpect(
+            jsonPath("$.components.schemas.SignupResponse.properties.profileImageStatus").exists());
+  }
+
+  private SignupRequest createHttpSignupRequest(MemberProvider provider) {
+    if (provider == MemberProvider.GOOGLE) {
+      SignupCommand command = signupWithProfileConsent();
+      return new SignupRequest(
+          provider,
+          null,
+          null,
+          null,
+          command.signupToken(),
+          command.nickname(),
+          command.agreements());
+    }
+
+    seedRequiredAgreements();
+    String nickname = "가입" + memberId.substring(0, 6);
+    Map<String, Boolean> agreements = Map.of("TOS", true, "ACCOUNT_PRIVACY", true);
+
+    if (provider == MemberProvider.LOCAL) {
+      String email = "signup-" + memberId + "@example.com";
+      EmailVerificationPurpose purpose = EmailVerificationPurpose.SIGNUP;
+      String code = emailVerificationService.issueCode(email, purpose);
+      String token = emailVerificationService.confirmCode(email, purpose, code).verificationToken();
+
+      return new SignupRequest(email, token, "NewPassword123!", nickname, agreements);
+    }
+
+    String token =
+        kakaoSignupTokenService.issue(new KakaoIdentity("kakao-" + memberId, null, false));
+    return new SignupRequest(provider, null, null, null, token, nickname, agreements);
+  }
+
+  private MockMultipartFile signupRequestPart(SignupRequest request) {
+    return new MockMultipartFile(
+        "request", "", MediaType.APPLICATION_JSON_VALUE, jsonMapper.writeValueAsBytes(request));
+  }
+
+  private JsonNode responseData(ResultActions response) throws Exception {
+    return jsonMapper.readTree(response.andReturn().getResponse().getContentAsString()).get("data");
   }
 
   private SignupCommand signupWithProfileConsent() {

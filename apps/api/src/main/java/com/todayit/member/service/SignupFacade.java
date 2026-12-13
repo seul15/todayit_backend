@@ -22,6 +22,7 @@ import org.slf4j.LoggerFactory;
 import org.springframework.dao.DataAccessException;
 import org.springframework.dao.DataAccessResourceFailureException;
 import org.springframework.dao.TransientDataAccessException;
+import org.springframework.data.redis.RedisSystemException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.CannotCreateTransactionException;
 import org.springframework.transaction.TransactionException;
@@ -155,8 +156,8 @@ public class SignupFacade {
   /**
    * 이미 인증된 가입 회원에게 기존 로그인 토큰 발급 기능을 사용하여 토큰을 발급한다.
    *
-   * <p>저장소 접근 장애, 일시적 데이터 접근 오류, 트랜잭션 생성·시간 초과·시스템 오류 또는 JWT 발급 장애는 자동 로그인 실패로 처리한다. 회원 상태나 권한 설정
-   * 오류, 잘못된 SQL과 트랜잭션 사용 오류는 부분 성공으로 숨기지 않는다.
+   * <p>저장소 접근 장애, 일시적 데이터 접근 오류, Redis 명령 실행 오류, 트랜잭션 생성·시간 초과·시스템 오류 또는 JWT 발급 장애는 자동 로그인 실패로
+   * 처리한다. 회원 상태나 권한 설정 오류, 잘못된 SQL과 트랜잭션 사용 오류는 부분 성공으로 숨기지 않는다.
    *
    * @param member 저장이 완료된 회원
    * @return 발급된 로그인 토큰. 자동 로그인 장애 시 null
@@ -171,6 +172,7 @@ public class SignupFacade {
         | CannotCreateTransactionException
         | TransactionTimedOutException
         | TransactionSystemException
+        | RedisSystemException
         | JwtException exception) {
       LOG.error("회원가입 후 로그인 토큰 발급에 실패했습니다. memberId={}", member.getId(), exception);
       return null;

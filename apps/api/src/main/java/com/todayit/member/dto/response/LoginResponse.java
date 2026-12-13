@@ -53,7 +53,7 @@ public record LoginResponse(
   }
 
   /**
-   * 로그인한 회원 정보인다.
+   * 로그인한 회원 정보이다.
    *
    * @param memberId 회원 식별자
    * @param nickname 회원 닉네임

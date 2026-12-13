@@ -35,7 +35,7 @@ public record EmailVerificationConfirmRequest(
             example = "012345",
             minLength = 6,
             maxLength = 6,
-            pattern = "[0-9]{6}",
+            pattern = "^[0-9]{6}$",
             requiredMode = Schema.RequiredMode.REQUIRED)
         String verificationCode,
     @Schema(

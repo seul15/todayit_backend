@@ -84,6 +84,9 @@ class MemberProfileServiceTest {
     String memberId = member.getId();
 
     when(memberRepository.findByIdForUpdate(memberId)).thenReturn(Optional.of(member));
+    when(memberRepository.updateProfileImage(
+            eq(memberId), eq(PROFILE_IMAGE_URL), any(LocalDateTime.class)))
+        .thenReturn(1);
 
     LocalDateTime before = LocalDateTime.now();
 
@@ -100,6 +103,26 @@ class MemberProfileServiceTest {
     verify(memberRepository)
         .updateProfileImage(eq(memberId), eq(PROFILE_IMAGE_URL), any(LocalDateTime.class));
     verify(memberRepository).findByIdForUpdate(memberId);
+  }
+
+  @Test
+  @DisplayName("활성 회원으로 조회했더라도 이미지 UPDATE가 실패하면 회원 상태 오류를 반환한다")
+  void rejectsProfileImageUpdateWhenMemberIsNoLongerActive() {
+    // given
+    Member member = Member.createLocal("test@example.com", "encoded-password", "테스트회원");
+    String memberId = member.getId();
+
+    when(memberRepository.findByIdForUpdate(memberId)).thenReturn(Optional.of(member));
+    when(memberRepository.updateProfileImage(
+            eq(memberId), eq(PROFILE_IMAGE_URL), any(LocalDateTime.class)))
+        .thenReturn(0);
+
+    // when & then
+    assertThatThrownBy(() -> service.changeProfileImage(memberId, PROFILE_IMAGE_URL))
+        .isInstanceOfSatisfying(
+            BusinessException.class,
+            exception ->
+                assertThat(exception.getErrorCode()).isEqualTo(MemberErrorCode.MEMBER_NOT_FOUND));
   }
 
   @Test

@@ -126,7 +126,9 @@ public class MemberProfileService {
   }
 
   /**
-   * 회원의 프로필 이미지 URL과 수정 시각을 변경합니다.
+   * 활성 회원의 프로필 이미지 URL과 수정 시각을 변경한다.
+   *
+   * <p>파일 업로드 중 탈퇴한 회원의 프로필이 변경되지 않도록 UPDATE에서도 활성 상태를 확인한다.
    *
    * @param memberId 변경할 회원 식별자
    * @param profileImage 업로드가 완료된 이미지 URL
@@ -139,7 +141,11 @@ public class MemberProfileService {
     Member member = findActiveMemberForUpdate(memberId);
     LocalDateTime now = LocalDateTime.now();
 
-    memberRepository.updateProfileImage(memberId, profileImage, now);
+    int updated = memberRepository.updateProfileImage(memberId, profileImage, now);
+
+    if (updated != 1) {
+      throw new BusinessException(MemberErrorCode.MEMBER_NOT_FOUND);
+    }
 
     return new MemberProfileResult(member.getId(), profileImage, now);
   }
