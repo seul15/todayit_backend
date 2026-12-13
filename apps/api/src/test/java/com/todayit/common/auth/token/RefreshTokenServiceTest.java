@@ -197,6 +197,42 @@ class RefreshTokenServiceTest {
   }
 
   @Test
+  @DisplayName("Refresh Token에 연결된 회원과 로그인 세션 식별자를 함께 조회한다")
+  void findsSessionByRefreshToken() {
+    // given
+    String token = "refresh-token";
+    String sessionId = "session-1";
+    String memberId = "member-1";
+
+    when(redisTemplate.opsForValue()).thenReturn(valueOperations);
+    when(valueOperations.get("auth:refresh:token:" + hash(token))).thenReturn(sessionId);
+    when(valueOperations.get("auth:refresh:" + sessionId)).thenReturn(memberId);
+
+    // when
+    Optional<RefreshTokenSession> result = refreshTokenService.findSession(token);
+
+    // then
+    assertEquals(Optional.of(new RefreshTokenSession(memberId, sessionId)), result);
+  }
+
+  @Test
+  @DisplayName("Refresh Token이 존재해도 로그인 세션이 없으면 조회할 수 없다")
+  void rejectsRefreshTokenWithoutSession() {
+    // given
+    String token = "refresh-token";
+    String sessionId = "session-1";
+
+    when(redisTemplate.opsForValue()).thenReturn(valueOperations);
+    when(valueOperations.get("auth:refresh:token:" + hash(token))).thenReturn(sessionId);
+
+    // when
+    Optional<RefreshTokenSession> result = refreshTokenService.findSession(token);
+
+    // then
+    assertTrue(result.isEmpty());
+  }
+
+  @Test
   @DisplayName("존재하지 않는 Refresh Token은 회원을 조회할 수 없다")
   void rejectsUnknownRefreshToken() {
 

@@ -1157,11 +1157,7 @@ public interface AuthApiDocs {
                 schema = @Schema(implementation = ErrorResponse.class),
                 examples = {
                   @ExampleObject(
-                      name = "요청 본문 누락 또는 JSON 형식 오류",
-                      value =
-                          "{\"success\":false,\"code\":\"INVALID_REQUEST\",\"message\":\"요청값이 올바르지 않습니다.\"}"),
-                  @ExampleObject(
-                      name = "지원하지 않는 인증 목적",
+                      name = "요청 본문 누락, JSON 형식 오류 또는 지원하지 않는 인증 목적",
                       value =
                           "{\"success\":false,\"code\":\"INVALID_REQUEST\",\"message\":\"요청값이 올바르지 않습니다.\"}"),
                   @ExampleObject(
@@ -1317,11 +1313,7 @@ public interface AuthApiDocs {
                 schema = @Schema(implementation = ErrorResponse.class),
                 examples = {
                   @ExampleObject(
-                      name = "요청 본문 누락 또는 JSON 형식 오류",
-                      value =
-                          "{\"success\":false,\"code\":\"INVALID_REQUEST\",\"message\":\"요청값이 올바르지 않습니다.\"}"),
-                  @ExampleObject(
-                      name = "지원하지 않는 인증 목적",
+                      name = "요청 본문 누락, JSON 형식 오류 또는 지원하지 않는 인증 목적",
                       value =
                           "{\"success\":false,\"code\":\"INVALID_REQUEST\",\"message\":\"요청값이 올바르지 않습니다.\"}"),
                   @ExampleObject(

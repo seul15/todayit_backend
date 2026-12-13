@@ -271,10 +271,24 @@ public class RefreshTokenService {
    * @return 회원 식별자, 토큰이 존재하지 않으면 empty
    */
   public Optional<String> findMemberId(String token) {
+    return findSession(token).map(RefreshTokenSession::memberId);
+  }
 
-    // Refresh Token으로 로그인 세션 ID 조회
+  /**
+   * Refresh Token에 연결된 회원 식별자와 로그인 세션 ID를 함께 조회한다.
+   *
+   * <p>조회 이후 토큰이 무효화될 수 있으므로 실제 토큰 회전 시 유효성을 다시 확인해야 한다.
+   *
+   * @param token 조회할 Refresh Token
+   * @return 회원 및 로그인 세션 정보, 토큰 또는 세션이 존재하지 않으면 empty
+   */
+  public Optional<RefreshTokenSession> findSession(String token) {
     return findSessionId(token)
-        .map(sessionId -> redisTemplate.opsForValue().get(SESSION_KEY_PREFIX + sessionId));
+        .flatMap(
+            sessionId ->
+                Optional.ofNullable(
+                        redisTemplate.opsForValue().get(SESSION_KEY_PREFIX + sessionId))
+                    .map(memberId -> new RefreshTokenSession(memberId, sessionId)));
   }
 
   /**

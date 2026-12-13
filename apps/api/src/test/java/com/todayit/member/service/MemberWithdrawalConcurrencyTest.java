@@ -45,6 +45,7 @@ import com.todayit.member.service.model.MemberLoginResult;
 import com.todayit.member.service.model.SignupResult;
 import com.todayit.member.service.model.SignupResult.ProfileImageStatus;
 import com.todayit.member.service.model.TokenRefreshResult;
+import io.jsonwebtoken.JwtException;
 import java.time.Duration;
 import java.time.LocalDateTime;
 import java.util.Base64;
@@ -130,7 +131,7 @@ class MemberWithdrawalConcurrencyTest {
   @Autowired private LoginFacade loginFacade;
   @Autowired private MemberProfileFacade memberProfileFacade;
   @Autowired private MemberRepository memberRepository;
-  @Autowired private JwtTokenProvider jwtTokenProvider;
+  @MockitoSpyBean private JwtTokenProvider jwtTokenProvider;
   @Autowired private PasswordEncoder passwordEncoder;
   @Autowired private SignupProofService signupProofService;
   @Autowired private GoogleSignupTokenService googleSignupTokenService;
@@ -182,7 +183,7 @@ class MemberWithdrawalConcurrencyTest {
   @AfterEach
   void tearDown() {
     // 테스트에서 설치한 Spy 동작을 해제하고 Redis 및 DB 데이터를 정리합니다.
-    reset(refreshTokenService, memberLoginService, emailVerificationService);
+    reset(refreshTokenService, memberLoginService, emailVerificationService, jwtTokenProvider);
     refreshTokenService.deleteAll(memberId);
     deleteMemberFixture(memberId);
     if (otherMemberId != null) {
@@ -1424,6 +1425,36 @@ class MemberWithdrawalConcurrencyTest {
   }
 
   @Test
+  @DisplayName("Access Token 생성에 실패해도 기존 Refresh Token으로 다시 갱신할 수 있다")
+  void preservesRefreshTokenWhenAccessTokenCreationFails() {
+    // given
+    LoginResult login = loginFacade.issueTokens(authenticatedMember());
+    String sessionId = jwtTokenProvider.getSessionId(login.accessToken());
+    JwtException failure = new JwtException("Access Token 생성 실패");
+
+    doThrow(failure)
+        .doCallRealMethod()
+        .when(jwtTokenProvider)
+        .createAccessToken(memberId, List.of("USER"), sessionId);
+
+    // when
+    JwtException exception =
+        assertThrows(JwtException.class, () -> tokenRefreshService.refresh(login.refreshToken()));
+
+    // then
+    assertThat(exception).isSameAs(failure);
+    assertThat(refreshTokenService.findMemberId(login.refreshToken())).contains(memberId);
+    assertThat(refreshTokenService.isSessionActive(sessionId, memberId)).isTrue();
+
+    TokenRefreshResult refreshed = tokenRefreshService.refresh(login.refreshToken());
+
+    assertThat(refreshed.refreshToken()).isNotEqualTo(login.refreshToken());
+    assertThat(refreshTokenService.findMemberId(login.refreshToken())).isEmpty();
+    assertThat(refreshTokenService.findMemberId(refreshed.refreshToken())).contains(memberId);
+    assertThat(jwtTokenProvider.getSessionId(refreshed.accessToken())).isEqualTo(sessionId);
+  }
+
+  @Test
   @DisplayName("토큰 갱신이 먼저 진행되면 이후 탈퇴가 갱신된 세션까지 제거한다")
   void removesRotatedTokenAfterWithdrawal() throws Exception {
 
@@ -1496,7 +1527,7 @@ class MemberWithdrawalConcurrencyTest {
               return result;
             })
         .when(refreshTokenService)
-        .findMemberId(login.refreshToken());
+        .findSession(login.refreshToken());
 
     try (ExecutorService executor = Executors.newSingleThreadExecutor()) {
 
