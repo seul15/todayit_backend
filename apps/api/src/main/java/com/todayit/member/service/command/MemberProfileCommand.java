@@ -16,11 +16,8 @@ public record MemberProfileCommand(
     String nickname, List<PreferredRegionCode> preferredRegions, List<String> preferredThemes) {
 
   /**
-   * 프로필 수정 요청의 입력값을 검증하고 목록을 방어적으로 복사합니다.
+   * 프로필 수정 요청의 입력값을 검증합니다.
    *
-   * @param nickname 변경할 닉네임. null이면 유지
-   * @param preferredRegions 변경할 선호 지역. null이면 유지, 빈 목록이면 해제
-   * @param preferredThemes 변경할 선호 테마. null이면 유지, 빈 목록이면 해제
    * @throws InvalidRequestException 유효하지 않은 수정 요청인 경우
    */
   public MemberProfileCommand {
