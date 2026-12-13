@@ -46,8 +46,8 @@ public class TokenRefreshService {
    *
    * <p>회원 행을 잠근 상태에서 활성 여부와 권한을 확인하고 토큰을 회전하여 회원 탈퇴와 동시에 진행되는 경우에도 인증 정보의 일관성을 유지한다.
    *
-   * <p>기존 세션 ID로 Access Token을 먼저 생성하고, 성공한 경우에만 Refresh Token을 회전한다. 회전 실패 시
-   * 생성한 Access Token을 반환하지 않는다.
+   * <p>기존 세션 ID로 Access Token을 먼저 생성하고, 성공한 경우에만 Refresh Token을 회전한다. 회전 실패 시 생성한 Access Token을
+   * 반환하지 않는다.
    *
    * @param refreshToken 클라이언트가 전달한 기존 Refresh Token
    * @return 새 Access Token, 새 Refresh Token 및 Access Token 유효 시간

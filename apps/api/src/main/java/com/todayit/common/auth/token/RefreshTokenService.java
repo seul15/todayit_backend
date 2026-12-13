@@ -286,8 +286,7 @@ public class RefreshTokenService {
     return findSessionId(token)
         .flatMap(
             sessionId ->
-                Optional.ofNullable(
-                        redisTemplate.opsForValue().get(SESSION_KEY_PREFIX + sessionId))
+                Optional.ofNullable(redisTemplate.opsForValue().get(SESSION_KEY_PREFIX + sessionId))
                     .map(memberId -> new RefreshTokenSession(memberId, sessionId)));
   }
 
