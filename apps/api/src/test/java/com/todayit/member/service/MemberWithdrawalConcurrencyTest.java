@@ -201,7 +201,7 @@ class MemberWithdrawalConcurrencyTest {
   @Test
   @DisplayName("로그인이 먼저 락을 얻으면 이후 탈퇴가 발급된 세션까지 삭제한다")
   void withdrawalRemovesSessionCreatedByEarlierLogin() throws Exception {
-    // given
+    // Given
     CountDownLatch beforeCreate = new CountDownLatch(1);
     CountDownLatch continueCreate = new CountDownLatch(1);
 
@@ -213,7 +213,7 @@ class MemberWithdrawalConcurrencyTest {
         .when(refreshTokenService)
         .create(memberId);
 
-    // when
+    // When
     try (ExecutorService executor = Executors.newFixedThreadPool(2)) {
       Future<LoginResult> login =
           executor.submit(() -> loginFacade.issueTokens(authenticatedMember()));
@@ -230,7 +230,7 @@ class MemberWithdrawalConcurrencyTest {
         LoginResult issued = login.get(20, TimeUnit.SECONDS);
         withdrawal.get(20, TimeUnit.SECONDS);
 
-        // then
+        // Then
         assertInactiveMember();
         assertThat(
                 refreshTokenService.isSessionActive(
@@ -246,7 +246,7 @@ class MemberWithdrawalConcurrencyTest {
   @Test
   @DisplayName("탈퇴가 먼저 락을 얻으면 대기하던 로그인의 세션 발급을 거부한다")
   void loginCannotCreateSessionAfterWithdrawal() throws Exception {
-    // given
+    // Given
     CountDownLatch beforeDelete = new CountDownLatch(1);
     CountDownLatch continueDelete = new CountDownLatch(1);
 
@@ -258,7 +258,7 @@ class MemberWithdrawalConcurrencyTest {
         .when(refreshTokenService)
         .deleteAll(memberId);
 
-    // when
+    // When
     try (ExecutorService executor = Executors.newFixedThreadPool(2)) {
       Future<?> withdrawal = executor.submit(() -> memberProfileFacade.withdraw(memberId));
 
@@ -273,7 +273,7 @@ class MemberWithdrawalConcurrencyTest {
         continueDelete.countDown();
 
         withdrawal.get(20, TimeUnit.SECONDS);
-        // then
+        // Then
         assertLoginRejected(login);
         assertInactiveMember();
         assertNoLoginSessions();
@@ -286,7 +286,7 @@ class MemberWithdrawalConcurrencyTest {
   @Test
   @DisplayName("로컬 로그인에서 읽은 회원 상태가 오래됐더라도 탈퇴 후 세션을 발급하지 않는다")
   void localLoginRechecksStatusAfterConcurrentWithdrawal() throws Exception {
-    // given
+    // Given
     CountDownLatch afterInitialRead = new CountDownLatch(1);
     CountDownLatch continueLogin = new CountDownLatch(1);
 
@@ -301,7 +301,7 @@ class MemberWithdrawalConcurrencyTest {
         .when(memberLoginService)
         .login(any(LoginCommand.class));
 
-    // when
+    // When
     try (ExecutorService executor = Executors.newSingleThreadExecutor()) {
       Future<LoginResult> login =
           executor.submit(() -> loginFacade.login(new LoginCommand("test@example.com", "test")));
@@ -311,7 +311,7 @@ class MemberWithdrawalConcurrencyTest {
         memberProfileFacade.withdraw(memberId);
         continueLogin.countDown();
 
-        // then
+        // Then
         assertLoginRejected(login);
         assertInactiveMember();
         assertNoLoginSessions();
@@ -324,16 +324,16 @@ class MemberWithdrawalConcurrencyTest {
   @Test
   @DisplayName("Redis 전체 세션 삭제 실패 시 회원 탈퇴 DB 변경을 롤백한다")
   void rollsBackWithdrawalWhenSessionDeletionFails() {
-    // given: 개인 코스가 존재하고 Redis 세션 삭제 중 오류 발생
+    // Given: 개인 코스가 존재하고 Redis 세션 삭제 중 오류 발생
     int privateCourseId = insertCourse(memberId, "ACTIVE", "PRIVATE");
     doThrow(new IllegalStateException("테스트 Redis 오류"))
         .when(refreshTokenService)
         .deleteAll(memberId);
 
-    // when: 회원 탈퇴 요청
+    // When: 회원 탈퇴 요청
     assertThrows(IllegalStateException.class, () -> memberProfileFacade.withdraw(memberId));
 
-    // then: 실제 PostgreSQL에서 활성 상태가 유지되어야 한다.
+    // Then: 실제 PostgreSQL에서 활성 상태가 유지되어야 합니다.
     Boolean active =
         jdbc.queryForObject(
             "SELECT is_active FROM member WHERE member_id = ?", Boolean.class, memberId);
@@ -399,7 +399,7 @@ class MemberWithdrawalConcurrencyTest {
   @Test
   @DisplayName("LOCAL 회원 탈퇴 시 개인정보와 권한을 제거하고 회원 행은 유지한다")
   void clearsLocalMemberPersonalInformation() {
-    // given
+    // Given
     String email = "withdraw-" + memberId + "@test.com";
 
     jdbc.update(
@@ -415,10 +415,10 @@ class MemberWithdrawalConcurrencyTest {
         email,
         memberId);
 
-    // when
+    // When
     memberProfileFacade.withdraw(memberId);
 
-    // then
+    // Then
     Member member = memberRepository.findById(memberId).orElseThrow();
 
     assertThat(member.isActive()).isFalse();
@@ -440,7 +440,7 @@ class MemberWithdrawalConcurrencyTest {
   @Test
   @DisplayName("소셜 회원 탈퇴 시 제공자의 사용자 고유 ID를 제거한다")
   void clearsSocialMemberIdentifier() {
-    // given
+    // Given
     jdbc.update(
         """
                 UPDATE member
@@ -450,10 +450,10 @@ class MemberWithdrawalConcurrencyTest {
         "google-user-" + memberId,
         memberId);
 
-    // when
+    // When
     memberProfileFacade.withdraw(memberId);
 
-    // then
+    // Then
     Member member = memberRepository.findById(memberId).orElseThrow();
 
     assertThat(member.isActive()).isFalse();
@@ -466,7 +466,7 @@ class MemberWithdrawalConcurrencyTest {
   @Test
   @DisplayName("회원 탈퇴 시 기존 코스와 유효 반응을 유지한다")
   void preservesExistingCoursesAfterWithdrawal() {
-    // given
+    // Given
     int publicCourseId = insertCourse(memberId, "ACTIVE", "PUBLIC");
     int privateCourseId = insertCourse(memberId, "ACTIVE", "PRIVATE");
     int draftCourseId = insertCourse(memberId, "DRAFT", "PRIVATE");
@@ -538,10 +538,10 @@ class MemberWithdrawalConcurrencyTest {
         memberId,
         placeId);
 
-    // when: 테스트 자체에는 트랜잭션을 걸지 않아 실제 탈퇴 커밋을 확인한다.
+    // When: 테스트 자체에는 트랜잭션을 걸지 않아 실제 탈퇴 커밋을 확인합니다.
     memberProfileFacade.withdraw(memberId);
 
-    // then
+    // Then
     assertInactiveMember();
     assertThat(findCourseIds(memberId))
         .containsExactlyInAnyOrder(
@@ -650,14 +650,14 @@ class MemberWithdrawalConcurrencyTest {
   @Test
   @DisplayName("LOCAL 회원은 실제 비밀번호 인증에 성공하면 탈퇴한다")
   void withdrawsLocalMemberAfterPasswordVerification() {
-    // given
+    // Given
     prepareLocalMember();
     int courseId = insertCourse(memberId, "DRAFT", "PRIVATE");
 
-    // when
+    // When
     memberProfileFacade.withdrawLocal(memberId, "CurrentPassword123!");
 
-    // then
+    // Then
     assertInactiveMember();
     assertThat(findCourseIds(memberId)).containsExactly(courseId);
     assertThat(memberRepository.findById(memberId).orElseThrow().getPassword()).isNull();
@@ -667,11 +667,11 @@ class MemberWithdrawalConcurrencyTest {
   @Test
   @DisplayName("LOCAL 탈퇴 비밀번호가 틀리면 개인정보와 개인 코스를 유지한다")
   void rejectsWithdrawalWithWrongLocalPassword() {
-    // given
+    // Given
     prepareLocalMember();
     int courseId = insertCourse(memberId, "DRAFT", "PRIVATE");
 
-    // when & then
+    // When & Then
     assertThrows(
         LoginFailedException.class,
         () -> memberProfileFacade.withdrawLocal(memberId, "wrong-password"));
@@ -682,16 +682,16 @@ class MemberWithdrawalConcurrencyTest {
   @Test
   @DisplayName("LOCAL 탈퇴 비밀번호가 누락되면 회원 탈퇴를 수행하지 않는다")
   void rejectsWithdrawalWithoutLocalPassword() {
-    // given
+    // Given
     prepareLocalMember();
     int courseId = insertCourse(memberId, "DRAFT", "PRIVATE");
 
-    // when
+    // When
     InvalidRequestException exception =
         assertThrows(
             InvalidRequestException.class, () -> memberProfileFacade.withdrawLocal(memberId, null));
 
-    // then
+    // Then
     assertThat(exception.getMessage()).isEqualTo("LOCAL 회원은 현재 비밀번호를 입력해 주세요.");
     assertLocalMemberUnchanged(courseId);
   }
@@ -699,20 +699,20 @@ class MemberWithdrawalConcurrencyTest {
   @Test
   @DisplayName("LOCAL 탈퇴 인증 결과의 회원 식별자가 다르면 탈퇴하지 않는다")
   void rejectsWithdrawalWithDifferentLocalMember() {
-    // given
+    // Given
     String email = prepareLocalMember();
     int courseId = insertCourse(memberId, "DRAFT", "PRIVATE");
     doReturn(new MemberLoginResult("other-member", "다른회원", false, List.of("USER")))
         .when(memberLoginService)
         .login(new LoginCommand(email, "CurrentPassword123!"));
 
-    // when
+    // When
     BusinessException exception =
         assertThrows(
             BusinessException.class,
             () -> memberProfileFacade.withdrawLocal(memberId, "CurrentPassword123!"));
 
-    // then
+    // Then
     assertThat(exception.getErrorCode()).isEqualTo(MemberErrorCode.WITHDRAWAL_ACCOUNT_MISMATCH);
     assertLocalMemberUnchanged(courseId);
   }
@@ -823,7 +823,7 @@ class MemberWithdrawalConcurrencyTest {
   @Test
   @DisplayName("탈퇴 전 발급된 가입 토큰은 사용할 수 없고 새 인증으로 재가입할 수 있다")
   void allowsGoogleSignupOnlyAfterFreshVerification() {
-    // given
+    // Given
     seedRequiredAgreements();
 
     String providerId = "google-user-" + memberId;
@@ -833,10 +833,10 @@ class MemberWithdrawalConcurrencyTest {
     String otherOldToken = googleSignupTokenService.issue(identity);
     assertThat(googleSignupTokenService.getVerifiedIdentity(oldToken)).isEqualTo(identity);
 
-    // when
+    // When
     memberProfileFacade.withdraw(memberId);
 
-    // then
+    // Then
     assertThrows(
         BusinessException.class, () -> googleSignupTokenService.getVerifiedIdentity(oldToken));
     assertThrows(
@@ -865,7 +865,7 @@ class MemberWithdrawalConcurrencyTest {
   @Test
   @DisplayName("가입 토큰이 회원 저장 전에 무효화되면 최종 검증에서 DB 저장을 롤백한다")
   void rollsBackSignupWhenProofIsRevokedAfterInitialValidation() {
-    // given
+    // Given
     seedRequiredAgreements();
 
     String providerId = "signup-" + memberId;
@@ -883,11 +883,11 @@ class MemberWithdrawalConcurrencyTest {
             "검증회원",
             Map.of("TOS", true, "ACCOUNT_PRIVACY", true));
 
-    // when
+    // When
     BusinessException failure =
         assertThrows(
             BusinessException.class, () -> signupService.createGoogleMember(command, verified));
-    // then
+    // Then
     assertThat(failure.getErrorCode()).isEqualTo(MemberErrorCode.GOOGLE_SIGNUP_TOKEN_INVALID);
     assertThat(memberRepository.findByProviderAndProviderUserId(MemberProvider.GOOGLE, providerId))
         .isEmpty();
@@ -1127,7 +1127,7 @@ class MemberWithdrawalConcurrencyTest {
                         request.nickname());
                 otherMemberId = createdMemberId;
 
-                // 외부 업로드가 완료되기 전에 별도 트랜잭션에서 탈퇴를 커밋한다.
+                // 외부 업로드가 완료되기 전에 별도 트랜잭션에서 탈퇴를 커밋합니다.
                 executor
                     .submit(() -> memberProfileFacade.withdraw(createdMemberId))
                     .get(15, TimeUnit.SECONDS);
@@ -1311,7 +1311,7 @@ class MemberWithdrawalConcurrencyTest {
   @DisplayName("비밀번호 재설정이 먼저 완료되면 이전 비밀번호로 탈퇴할 수 없다")
   void rejectsOldPasswordWithdrawalAfterPasswordReset() throws Exception {
 
-    // given
+    // Given
     String email = prepareLocalMember();
     String resetToken = issuePasswordResetToken(email);
     String newPassword = "NewPassword123!";
@@ -1328,7 +1328,7 @@ class MemberWithdrawalConcurrencyTest {
         .when(emailVerificationService)
         .consumePasswordResetToken(memberId, resetToken);
 
-    // when
+    // When
     try (ExecutorService executor = Executors.newFixedThreadPool(2)) {
 
       Future<?> passwordReset =
@@ -1350,7 +1350,7 @@ class MemberWithdrawalConcurrencyTest {
 
         passwordReset.get(20, TimeUnit.SECONDS);
 
-        // then: 재설정 이전의 비밀번호로는 탈퇴할 수 없다.
+        // Then: 재설정 이전의 비밀번호로는 탈퇴할 수 없습니다.
         ExecutionException failure =
             assertThrows(ExecutionException.class, () -> withdrawal.get(20, TimeUnit.SECONDS));
 
@@ -1372,7 +1372,7 @@ class MemberWithdrawalConcurrencyTest {
   @DisplayName("재설정 토큰 조회 이후 회원이 탈퇴하면 비밀번호 변경을 거부한다")
   void rejectsPasswordResetAfterConcurrentWithdrawal() throws Exception {
 
-    // given
+    // Given
     String email = prepareLocalMember();
     String resetToken = issuePasswordResetToken(email);
 
@@ -1397,12 +1397,12 @@ class MemberWithdrawalConcurrencyTest {
       try {
         assertThat(afterTokenRead.await(10, TimeUnit.SECONDS)).isTrue();
 
-        // when: 비밀번호 재설정이 계속되기 전에 탈퇴한다.
+        // When: 비밀번호 재설정이 계속되기 전에 탈퇴합니다.
         memberProfileFacade.withdrawLocal(memberId, "CurrentPassword123!");
 
         continueReset.countDown();
 
-        // then
+        // Then
         ExecutionException failure =
             assertThrows(ExecutionException.class, () -> passwordReset.get(20, TimeUnit.SECONDS));
 
@@ -1458,7 +1458,7 @@ class MemberWithdrawalConcurrencyTest {
   @DisplayName("토큰 갱신이 먼저 진행되면 이후 탈퇴가 갱신된 세션까지 제거한다")
   void removesRotatedTokenAfterWithdrawal() throws Exception {
 
-    // given
+    // Given
     LoginResult login = loginFacade.issueTokens(authenticatedMember());
 
     CountDownLatch beforeRotate = new CountDownLatch(1);
@@ -1482,7 +1482,7 @@ class MemberWithdrawalConcurrencyTest {
 
         Future<?> withdrawal = executor.submit(() -> memberProfileFacade.withdraw(memberId));
 
-        // when: 회원 탈퇴가 토큰 갱신 완료까지 대기한다.
+        // When: 회원 탈퇴가 토큰 갱신 완료까지 대기합니다.
         awaitBlockedRequest();
 
         continueRotate.countDown();
@@ -1491,7 +1491,7 @@ class MemberWithdrawalConcurrencyTest {
 
         withdrawal.get(20, TimeUnit.SECONDS);
 
-        // then
+        // Then
         assertInactiveMember();
         assertNoLoginSessions();
 
@@ -1514,7 +1514,7 @@ class MemberWithdrawalConcurrencyTest {
   @DisplayName("토큰 갱신 도중 회원 탈퇴가 완료되면 토큰 갱신을 거부한다")
   void rejectsTokenRefreshAfterConcurrentWithdrawal() throws Exception {
 
-    // given
+    // Given
     LoginResult login = loginFacade.issueTokens(authenticatedMember());
 
     CountDownLatch afterTokenRead = new CountDownLatch(1);
@@ -1537,12 +1537,12 @@ class MemberWithdrawalConcurrencyTest {
       try {
         assertThat(afterTokenRead.await(10, TimeUnit.SECONDS)).isTrue();
 
-        // when
+        // When
         memberProfileFacade.withdraw(memberId);
 
         continueRefresh.countDown();
 
-        // then
+        // Then
         ExecutionException failure =
             assertThrows(ExecutionException.class, () -> refresh.get(20, TimeUnit.SECONDS));
 
@@ -1565,7 +1565,7 @@ class MemberWithdrawalConcurrencyTest {
   @Test
   @DisplayName("동일 회원의 탈퇴 요청이 동시에 발생하면 하나만 성공한다")
   void allowsOnlyOneConcurrentWithdrawal() throws Exception {
-    // given
+    // Given
     CountDownLatch beforeDelete = new CountDownLatch(1);
     CountDownLatch continueDelete = new CountDownLatch(1);
 
@@ -1577,7 +1577,7 @@ class MemberWithdrawalConcurrencyTest {
         .when(refreshTokenService)
         .deleteAll(memberId);
 
-    // when
+    // When
     try (ExecutorService executor = Executors.newFixedThreadPool(2)) {
 
       Future<?> first = executor.submit(() -> memberProfileFacade.withdraw(memberId));
@@ -1594,7 +1594,7 @@ class MemberWithdrawalConcurrencyTest {
 
         first.get(20, TimeUnit.SECONDS);
 
-        // then
+        // Then
         ExecutionException failure =
             assertThrows(ExecutionException.class, () -> second.get(20, TimeUnit.SECONDS));
 
@@ -1617,7 +1617,7 @@ class MemberWithdrawalConcurrencyTest {
   @Test
   @DisplayName("LOCAL 회원 탈퇴 후 기존 인증 토큰은 사용할 수 없고 동일 이메일로 재가입할 수 있다")
   void allowsLocalSignupOnlyAfterFreshVerification() {
-    // given
+    // Given
     seedRequiredAgreements();
 
     String email = prepareLocalMember();
@@ -1632,10 +1632,10 @@ class MemberWithdrawalConcurrencyTest {
     String oldToken =
         emailVerificationService.confirmCode(email, purpose, oldCode).verificationToken();
 
-    // when
+    // When
     memberProfileFacade.withdrawLocal(memberId, "CurrentPassword123!");
 
-    // then: 탈퇴 전 가입 인증정보는 사용할 수 없다.
+    // Then: 탈퇴 전 가입 인증정보는 사용할 수 없습니다.
     assertThrows(
         InvalidEmailVerificationTokenException.class,
         () -> emailVerificationService.validateVerificationToken(email, purpose, oldToken));
@@ -1682,7 +1682,7 @@ class MemberWithdrawalConcurrencyTest {
   @Test
   @DisplayName("Kakao 회원 탈퇴 후 이전 가입 토큰을 거부하고 새 인증으로 재가입할 수 있다")
   void allowsKakaoSignupOnlyAfterFreshVerification() {
-    // given
+    // Given
     seedRequiredAgreements();
 
     String providerId = "kakao-user-" + memberId;
@@ -1702,10 +1702,10 @@ class MemberWithdrawalConcurrencyTest {
     String oldToken = kakaoSignupTokenService.issue(identity);
     String anotherOldToken = kakaoSignupTokenService.issue(identity);
 
-    // when
+    // When
     memberProfileFacade.withdraw(memberId);
 
-    // then
+    // Then
     for (String token : List.of(oldToken, anotherOldToken)) {
       BusinessException exception =
           assertThrows(
@@ -1744,7 +1744,7 @@ class MemberWithdrawalConcurrencyTest {
   @Test
   @DisplayName("동일 이메일의 동시 로그인 요청은 기존 로그인 트랜잭션 진입 전에 거부된다")
   void rejectsConcurrentLoginBeforeTransaction() throws Exception {
-    // given
+    // Given
     String email = prepareLocalMember();
     String key = "auth:login:in-progress:" + email;
 
@@ -1774,11 +1774,11 @@ class MemberWithdrawalConcurrencyTest {
       try {
         assertThat(beforeCreate.await(10, TimeUnit.SECONDS)).isTrue();
 
-        // when
+        // When
         Future<LoginResult> duplicate =
             executor.submit(() -> loginRequestService.login(duplicateCommand));
 
-        // then: 첫 번째 트랜잭션이 종료되지 않았더라도 즉시 거부되어야 한다.
+        // Then: 첫 번째 트랜잭션이 종료되지 않았더라도 즉시 거부되어야 합니다.
         ExecutionException failure =
             assertThrows(ExecutionException.class, () -> duplicate.get(5, TimeUnit.SECONDS));
 
@@ -1820,7 +1820,7 @@ class MemberWithdrawalConcurrencyTest {
   @Test
   @DisplayName("다른 이메일의 로그인 요청은 기존 선점 상태에 영향을 받지 않는다")
   void allowsLoginForDifferentEmail() {
-    // given
+    // Given
     String email = prepareLocalMember();
 
     String otherEmail = "other-" + memberId + "@test.com";
@@ -1829,11 +1829,11 @@ class MemberWithdrawalConcurrencyTest {
     redisTemplate.opsForValue().set(otherKey, UUID.randomUUID().toString(), Duration.ofMinutes(5));
 
     try {
-      // when
+      // When
       LoginResult result =
           loginRequestService.login(new LoginCommand(email, "CurrentPassword123!"));
 
-      // then
+      // Then
       assertThat(result.accessToken()).isNotBlank();
       assertThat(result.refreshToken()).isNotBlank();
 
@@ -1849,19 +1849,19 @@ class MemberWithdrawalConcurrencyTest {
   @Test
   @DisplayName("로그인에 실패해도 요청 선점 상태를 해제하고 실패 횟수는 유지한다")
   void releasesLoginRequestAfterAuthenticationFailure() {
-    // given
+    // Given
     String email = prepareLocalMember();
     String key = "auth:login:in-progress:" + email;
     String attemptKey = "auth:login:attempt:" + email;
 
     try {
-      // when
+      // When
       LoginFailedException exception =
           assertThrows(
               LoginFailedException.class,
               () -> loginRequestService.login(new LoginCommand(email, "wrong-password")));
 
-      // then
+      // Then
       assertThat(exception.getErrorCode()).isEqualTo(MemberErrorCode.LOGIN_FAILED);
 
       assertThat(redisTemplate.hasKey(key)).isFalse();
@@ -1884,7 +1884,7 @@ class MemberWithdrawalConcurrencyTest {
   @Test
   @DisplayName("이전 로그인 요청은 새로 선점된 요청의 상태를 삭제하지 않는다")
   void preservesNewLoginRequestOwnership() {
-    // given
+    // Given
     String email = prepareLocalMember();
     String key = "auth:login:in-progress:" + email;
     String newRequestId = UUID.randomUUID().toString();
@@ -1906,11 +1906,11 @@ class MemberWithdrawalConcurrencyTest {
         .create(memberId);
 
     try {
-      // when
+      // When
       LoginResult result =
           loginRequestService.login(new LoginCommand(email, "CurrentPassword123!"));
 
-      // then
+      // Then
       assertThat(result.accessToken()).isNotBlank();
 
       assertThat(redisTemplate.opsForValue().get(key)).isEqualTo(newRequestId);
@@ -1923,7 +1923,7 @@ class MemberWithdrawalConcurrencyTest {
   @Test
   @DisplayName("이미 시작된 DB 트랜잭션에서는 로그인 요청 선점을 수행하지 않는다")
   void rejectsLoginRequestInsideTransaction() {
-    // given
+    // Given
     String email = prepareLocalMember();
     String key = "auth:login:in-progress:" + email;
 
@@ -1931,7 +1931,7 @@ class MemberWithdrawalConcurrencyTest {
 
     TransactionTemplate transactionTemplate = new TransactionTemplate(transactionManager);
 
-    // when & then
+    // When & Then
     assertThrows(
         IllegalTransactionStateException.class,
         () ->

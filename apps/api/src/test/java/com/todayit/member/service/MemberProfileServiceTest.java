@@ -79,7 +79,7 @@ class MemberProfileServiceTest {
   @Test
   @DisplayName("활성 회원의 프로필 이미지와 수정 시각을 변경한다")
   void changesProfileImageForActiveMember() {
-    // given
+    // Given
     Member member = Member.createLocal("test@example.com", "encoded-password", "테스트회원");
     String memberId = member.getId();
 
@@ -90,12 +90,12 @@ class MemberProfileServiceTest {
 
     LocalDateTime before = LocalDateTime.now();
 
-    // when
+    // When
     MemberProfileResult result = service.changeProfileImage(memberId, PROFILE_IMAGE_URL);
 
     LocalDateTime after = LocalDateTime.now();
 
-    // then
+    // Then
     assertThat(result.memberId()).isEqualTo(memberId);
     assertThat(result.profileImage()).isEqualTo(PROFILE_IMAGE_URL);
     assertThat(result.updatedAt()).isBetween(before, after);
@@ -128,12 +128,12 @@ class MemberProfileServiceTest {
   @Test
   @DisplayName("존재하지 않는 회원의 프로필 이미지 변경을 거부한다")
   void rejectsNonexistentMember() {
-    // given
+    // Given
     String memberId = "unknown-member";
 
     when(memberRepository.findByIdForUpdate(memberId)).thenReturn(Optional.empty());
 
-    // when & then
+    // When & Then
     assertThatThrownBy(() -> service.changeProfileImage(memberId, PROFILE_IMAGE_URL))
         .isInstanceOfSatisfying(
             BusinessException.class,
@@ -144,14 +144,14 @@ class MemberProfileServiceTest {
   @Test
   @DisplayName("비활성 회원은 프로필 이미지를 변경할 수 없다")
   void rejectsInactiveMember() {
-    // given
+    // Given
     Member member = org.mockito.Mockito.mock(Member.class);
     String memberId = "inactive-member";
 
     when(memberRepository.findByIdForUpdate(memberId)).thenReturn(Optional.of(member));
     when(member.isActive()).thenReturn(false);
 
-    // when & then
+    // When & Then
     assertThatThrownBy(() -> service.changeProfileImage(memberId, PROFILE_IMAGE_URL))
         .isInstanceOfSatisfying(
             BusinessException.class,
@@ -165,26 +165,26 @@ class MemberProfileServiceTest {
   @Test
   @DisplayName("프로필 이미지 약관에 동의한 회원은 검증을 통과한다")
   void acceptsProfileImageConsent() {
-    // given
+    // Given
     String memberId = "member-123";
 
     when(memberAgreementRepository.existsAgreedActiveAgreement(memberId, "PROFILE_IMAGE"))
         .thenReturn(true);
 
-    // when & then
+    // When & Then
     assertThatCode(() -> service.validateProfileImageConsent(memberId)).doesNotThrowAnyException();
   }
 
   @Test
   @DisplayName("프로필 이미지 약관에 동의하지 않은 회원은 등록할 수 없다")
   void rejectsMissingProfileImageConsent() {
-    // given
+    // Given
     String memberId = "member-123";
 
     when(memberAgreementRepository.existsAgreedActiveAgreement(memberId, "PROFILE_IMAGE"))
         .thenReturn(false);
 
-    // when & then
+    // When & Then
     assertThatThrownBy(() -> service.validateProfileImageConsent(memberId))
         .isInstanceOfSatisfying(
             BusinessException.class,
@@ -225,7 +225,7 @@ class MemberProfileServiceTest {
   @Test
   @DisplayName("닉네임 변경 후 90일이 지나지 않으면 변경을 거부한다")
   void rejectsNicknameChangeBeforeNinetyDays() {
-    // given
+    // Given
     Member member = Member.createLocal("test@example.com", "encoded-password", "기존닉네임");
 
     String memberId = member.getId();
@@ -236,7 +236,7 @@ class MemberProfileServiceTest {
 
     when(memberRepository.findByIdForUpdate(memberId)).thenReturn(Optional.of(member));
 
-    // when & then
+    // When & Then
     MemberProfileCommand command = new MemberProfileCommand("새닉네임", null, null);
 
     assertThatThrownBy(() -> service.updateProfile(memberId, command))
@@ -253,7 +253,7 @@ class MemberProfileServiceTest {
   @Test
   @DisplayName("회원의 닉네임과 선호 지역 및 테마를 함께 수정한다")
   void updatesMemberProfile() {
-    // given
+    // Given
     Member member = Member.createLocal("test@example.com", "encoded-password", "기존닉네임");
 
     String memberId = member.getId();
@@ -275,10 +275,10 @@ class MemberProfileServiceTest {
         new MemberProfileCommand(
             "새닉네임", List.of(new PreferredRegionCode("11", "110")), List.of("조용함", "로맨틱"));
 
-    // when
+    // When
     MemberProfileDetailsResult result = service.updateProfile(memberId, command);
 
-    // then
+    // Then
     assertThat(result.memberId()).isEqualTo(memberId);
     assertThat(result.nickname()).isEqualTo("새닉네임");
     assertThat(result.preferredRegions()).containsExactly(new PreferredRegionCode("11", "110"));
@@ -302,7 +302,7 @@ class MemberProfileServiceTest {
   @Test
   @DisplayName("선호 지역과 테마 선택을 해제한다")
   void clearsMemberPreferences() {
-    // given
+    // Given
     Member member = Member.createLocal("test@example.com", "encoded-password", "기존닉네임");
 
     LocalDateTime now = LocalDateTime.now();
@@ -317,10 +317,10 @@ class MemberProfileServiceTest {
 
     MemberProfileCommand command = new MemberProfileCommand(null, List.of(), List.of());
 
-    // when
+    // When
     MemberProfileDetailsResult result = service.updateProfile(member.getId(), command);
 
-    // then
+    // Then
     assertThat(result.preferredRegions()).isEmpty();
     assertThat(result.preferredThemes()).isEmpty();
 
@@ -356,7 +356,7 @@ class MemberProfileServiceTest {
   @Test
   @DisplayName("선호정보 약관에 동의하지 않으면 선호 테마 저장을 거부한다")
   void rejectsPreferenceWithoutConsent() {
-    // given
+    // Given
     Member member = Member.createLocal("test@example.com", "encoded-password", "기존닉네임");
 
     String memberId = member.getId();
@@ -365,7 +365,7 @@ class MemberProfileServiceTest {
 
     MemberProfileCommand command = new MemberProfileCommand(null, null, List.of("조용함"));
 
-    // when & then
+    // When & Then
     assertThatThrownBy(() -> service.updateProfile(memberId, command))
         .isInstanceOfSatisfying(
             BusinessException.class,
@@ -386,7 +386,7 @@ class MemberProfileServiceTest {
   @Test
   @DisplayName("닉네임만 변경하면 선호정보 약관 동의를 검사하지 않는다")
   void changesNicknameWithoutPreferenceConsent() {
-    // given
+    // Given
     Member member = Member.createLocal("test@example.com", "encoded-password", "기존닉네임");
 
     String memberId = member.getId();
@@ -397,10 +397,10 @@ class MemberProfileServiceTest {
 
     MemberProfileCommand command = new MemberProfileCommand("새닉네임", null, null);
 
-    // when
+    // When
     MemberProfileDetailsResult result = service.updateProfile(memberId, command);
 
-    // then
+    // Then
     assertThat(result.nickname()).isEqualTo("새닉네임");
 
     verify(memberRepository).updateNickname(eq(memberId), eq("새닉네임"), any(LocalDateTime.class));
@@ -413,7 +413,7 @@ class MemberProfileServiceTest {
   @Test
   @DisplayName("프로필 이미지를 삭제하면 기본 이미지로 복원한다")
   void resetsProfileImage() {
-    // given
+    // Given
     Member member = Member.createLocal("test@example.com", "encoded-password", "테스트회원");
 
     ReflectionTestUtils.setField(member, "profileImage", PROFILE_IMAGE_URL);
@@ -422,10 +422,10 @@ class MemberProfileServiceTest {
     when(memberRepository.resetProfileImage(eq(member.getId()), any(LocalDateTime.class)))
         .thenReturn(1);
 
-    // when
+    // When
     MemberProfileResult result = service.resetProfileImage(member.getId());
 
-    // then
+    // Then
     assertThat(result.profileImage()).isNull();
     verify(memberRepository).resetProfileImage(eq(member.getId()), any(LocalDateTime.class));
     assertThat(result.updatedAt()).isNotNull();
@@ -480,17 +480,17 @@ class MemberProfileServiceTest {
   @Test
   @DisplayName("이미 기본 이미지인 경우 수정 시각을 변경하지 않는다")
   void keepsUpdatedAtWhenProfileImageAlreadyDefault() {
-    // given
+    // Given
     Member member = Member.createLocal("test@example.com", "encoded-password", "테스트회원");
 
     when(memberRepository.findByIdForUpdate(member.getId())).thenReturn(Optional.of(member));
 
     LocalDateTime previousUpdatedAt = member.getUpdatedAt();
 
-    // when
+    // When
     MemberProfileResult result = service.resetProfileImage(member.getId());
 
-    // then
+    // Then
     assertThat(result.profileImage()).isNull();
     assertThat(result.updatedAt()).isEqualTo(previousUpdatedAt);
 
@@ -501,7 +501,7 @@ class MemberProfileServiceTest {
   @Test
   @DisplayName("닉네임 저장 시 DB 중복 오류가 발생하면 409 오류 코드로 변환한다")
   void convertsNicknameUniqueViolation() {
-    // given
+    // Given
     Member member = Member.createLocal("test@example.com", "encoded-password", "기존닉네임");
 
     when(memberRepository.findByIdForUpdate(member.getId())).thenReturn(Optional.of(member));
@@ -517,7 +517,7 @@ class MemberProfileServiceTest {
 
     MemberProfileCommand command = new MemberProfileCommand("새닉네임", null, null);
 
-    // when & then
+    // When & Then
     assertThatThrownBy(() -> service.updateProfile(member.getId(), command))
         .isInstanceOfSatisfying(
             BusinessException.class,
@@ -529,7 +529,7 @@ class MemberProfileServiceTest {
   @Test
   @DisplayName("활성 LOCAL 회원을 탈퇴 처리하고 권한과 인증정보를 제거한다")
   void withdrawsActiveMember() {
-    // given
+    // Given
     String email = "user@test.com";
     Member member = Member.createLocal(email, "encoded-password", "테스트");
 
@@ -539,10 +539,10 @@ class MemberProfileServiceTest {
 
     when(memberRepository.deactivate(eq(memberId), any(LocalDateTime.class))).thenReturn(1);
 
-    // when
+    // When
     service.withdraw(memberId);
 
-    // then
+    // Then
     verify(memberRepository).deactivate(eq(memberId), any(LocalDateTime.class));
 
     verify(memberRoleRepository).deleteByMemberId(memberId);
@@ -555,7 +555,7 @@ class MemberProfileServiceTest {
   @Test
   @DisplayName("이미 비활성 상태인 회원은 탈퇴할 수 없다")
   void rejectsAlreadyWithdrawnMember() {
-    // given
+    // Given
     String memberId = "member-1";
 
     Member member = mock(Member.class);
@@ -563,7 +563,7 @@ class MemberProfileServiceTest {
 
     when(memberRepository.findByIdForUpdate(memberId)).thenReturn(Optional.of(member));
 
-    // when & then
+    // When & Then
     assertThatThrownBy(() -> service.withdraw(memberId))
         .isInstanceOfSatisfying(
             BusinessException.class,
@@ -578,7 +578,7 @@ class MemberProfileServiceTest {
   @Test
   @DisplayName("소셜 회원 탈퇴 시 권한을 제거하고 LOCAL 인증정보는 정리하지 않는다")
   void withdrawsSocialMember() {
-    // given
+    // Given
     Member member = Member.createGoogle("google-user-1", "테스트");
 
     String memberId = member.getId();
@@ -587,10 +587,10 @@ class MemberProfileServiceTest {
 
     when(memberRepository.deactivate(eq(memberId), any(LocalDateTime.class))).thenReturn(1);
 
-    // when
+    // When
     service.withdraw(memberId);
 
-    // then
+    // Then
     verify(memberRepository).deactivate(eq(memberId), any(LocalDateTime.class));
 
     verify(memberRoleRepository).deleteByMemberId(memberId);
@@ -604,7 +604,7 @@ class MemberProfileServiceTest {
   @Test
   @DisplayName("회원 탈퇴 UPDATE에 실패하면 권한과 인증정보를 제거하지 않는다")
   void rejectsFailedWithdrawalUpdate() {
-    // given
+    // Given
     Member member = Member.createLocal("user@test.com", "encoded-password", "테스트");
 
     String memberId = member.getId();
@@ -613,7 +613,7 @@ class MemberProfileServiceTest {
 
     when(memberRepository.deactivate(eq(memberId), any(LocalDateTime.class))).thenReturn(0);
 
-    // when & then
+    // When & Then
     assertThatThrownBy(() -> service.withdraw(memberId))
         .isInstanceOfSatisfying(
             BusinessException.class,
@@ -631,16 +631,16 @@ class MemberProfileServiceTest {
   @Test
   @DisplayName("Kakao 탈퇴 시 해당 계정의 가입 인증을 무효화한다")
   void revokesKakaoSignupProof() {
-    // given
+    // Given
     Member member = Member.createKakao("123456789", "테스트");
     String memberId = member.getId();
     when(memberRepository.findByIdForUpdate(memberId)).thenReturn(Optional.of(member));
     when(memberRepository.deactivate(eq(memberId), any(LocalDateTime.class))).thenReturn(1);
 
-    // when
+    // When
     service.withdraw(memberId);
 
-    // then
+    // Then
     verify(signupProofService).revoke(MemberProvider.KAKAO, "123456789");
     verify(emailVerificationService, never()).clearSignupVerification(anyString());
   }
@@ -648,9 +648,9 @@ class MemberProfileServiceTest {
   @Test
   @DisplayName("탈퇴 여부는 기존 활성 상태와 별개로 확인한다")
   void checksWithdrawnStatus() {
-    // given
+    // Given
     when(memberRepository.existsByIdAndWithdrawnAtIsNotNull("member-1")).thenReturn(true);
-    // when & then
+    // When & Then
     assertThat(service.isWithdrawn("member-1")).isTrue();
     assertThat(service.isWithdrawn("member-2")).isFalse();
   }
@@ -658,10 +658,10 @@ class MemberProfileServiceTest {
   @Test
   @DisplayName("탈퇴 회원의 잔존 프로필 파일 정리 대상 조회를 위임한다")
   void findsWithdrawnMembersWithProfileFiles() {
-    // given
+    // Given
     when(memberRepository.findWithdrawnMemberIdsWithProfileFiles("member-1"))
         .thenReturn(List.of("member-2"));
-    // when & then
+    // When & Then
     assertThat(service.findWithdrawnMembersWithProfileFiles("member-1"))
         .containsExactly("member-2");
   }
@@ -669,7 +669,7 @@ class MemberProfileServiceTest {
   @Test
   @DisplayName("코스 테마에 등록되지 않은 선호 테마는 저장할 수 없다")
   void rejectsUnknownPreferredTheme() {
-    // given
+    // Given
     Member member = Member.createLocal("test@example.com", "encoded-password", "테스트회원");
 
     String memberId = member.getId();
@@ -686,7 +686,7 @@ class MemberProfileServiceTest {
 
     MemberProfileCommand command = new MemberProfileCommand(null, null, themes);
 
-    // when & then
+    // When & Then
     assertThatThrownBy(() -> service.updateProfile(memberId, command))
         .isInstanceOf(InvalidRequestException.class)
         .hasMessage("지원하지 않는 코스 콘셉트입니다.");
@@ -698,7 +698,7 @@ class MemberProfileServiceTest {
   @Test
   @DisplayName("기존 선호 테마와 동일하면 수정 시각을 변경하지 않는다")
   void keepsUnchangedPreferredThemes() {
-    // given
+    // Given
     Member member = Member.createLocal("test@example.com", "encoded-password", "테스트회원");
 
     String memberId = member.getId();
@@ -713,10 +713,10 @@ class MemberProfileServiceTest {
 
     MemberProfileCommand command = new MemberProfileCommand(null, null, themes);
 
-    // when
+    // When
     MemberProfileDetailsResult result = service.updateProfile(memberId, command);
 
-    // then
+    // Then
     assertThat(result.preferredThemes()).containsExactlyElementsOf(themes);
     assertThat(result.updatedAt()).isEqualTo(member.getUpdatedAt());
 
@@ -729,7 +729,7 @@ class MemberProfileServiceTest {
   @Test
   @DisplayName("선호 테마를 생략하면 기존 선호 테마를 유지한다")
   void keepsPreferredThemesWhenOmitted() {
-    // given
+    // Given
     Member member = Member.createLocal("test@example.com", "encoded-password", "기존닉네임");
 
     String memberId = member.getId();
@@ -742,10 +742,10 @@ class MemberProfileServiceTest {
 
     MemberProfileCommand command = new MemberProfileCommand("새닉네임", null, null);
 
-    // when
+    // When
     MemberProfileDetailsResult result = service.updateProfile(memberId, command);
 
-    // then
+    // Then
     assertThat(result.preferredThemes()).containsExactly("조용함", "로맨틱");
 
     verify(courseQueryService, never()).validateThemes(any());

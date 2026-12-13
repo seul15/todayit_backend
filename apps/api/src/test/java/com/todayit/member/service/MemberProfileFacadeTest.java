@@ -65,7 +65,7 @@ class MemberProfileFacadeTest {
   @Test
   @DisplayName("동의한 활성 회원은 프로필 이미지를 등록할 수 있다")
   void uploadsProfileImageForAgreedMember() {
-    // given
+    // Given
     MockMultipartFile file = createFile();
 
     MemberProfileResult expected =
@@ -83,10 +83,10 @@ class MemberProfileFacadeTest {
     when(memberProfileService.changeProfileImage(MEMBER_ID, PROFILE_IMAGE_URL))
         .thenReturn(expected);
 
-    // when
+    // When
     MemberProfileResult result = facade.uploadProfileImage(MEMBER_ID, file);
 
-    // then
+    // Then
     assertThat(result).isEqualTo(expected);
 
     InOrder order = inOrder(memberProfileService, fileManagementService);
@@ -105,14 +105,14 @@ class MemberProfileFacadeTest {
   @Test
   @DisplayName("약관에 동의하지 않은 회원은 파일을 업로드할 수 없다")
   void rejectsMemberWithoutConsent() {
-    // given
+    // Given
     MockMultipartFile file = createFile();
 
     doThrow(new BusinessException(MemberErrorCode.PROFILE_IMAGE_CONSENT_REQUIRED))
         .when(memberProfileService)
         .validateProfileImageConsent(MEMBER_ID);
 
-    // when & then
+    // When & Then
     assertThatThrownBy(() -> facade.uploadProfileImage(MEMBER_ID, file))
         .isInstanceOfSatisfying(
             BusinessException.class,
@@ -128,14 +128,14 @@ class MemberProfileFacadeTest {
   @Test
   @DisplayName("비활성 회원은 프로필 이미지를 등록할 수 없다")
   void rejectsInactiveMember() {
-    // given
+    // Given
     MockMultipartFile file = createFile();
 
     doThrow(new BusinessException(MemberErrorCode.MEMBER_NOT_FOUND))
         .when(memberProfileService)
         .validateActiveMember(MEMBER_ID);
 
-    // when & then
+    // When & Then
     assertThatThrownBy(() -> facade.uploadProfileImage(MEMBER_ID, file))
         .isInstanceOfSatisfying(
             BusinessException.class,
@@ -149,7 +149,7 @@ class MemberProfileFacadeTest {
   @Test
   @DisplayName("업로드 파일이 없으면 등록을 거부한다")
   void rejectsNullFile() {
-    // when & then
+    // When & Then
     assertThatThrownBy(() -> facade.uploadProfileImage(MEMBER_ID, null))
         .isInstanceOf(InvalidRequestException.class)
         .hasMessage("프로필 이미지는 필수입니다.");
@@ -160,7 +160,7 @@ class MemberProfileFacadeTest {
   @Test
   @DisplayName("파일 업로드에 실패하면 회원 프로필을 변경하지 않는다")
   void doesNotUpdateMemberWhenUploadFails() {
-    // given
+    // Given
     MockMultipartFile file = createFile();
 
     FileException failure = new FileException(FileErrorCode.STORAGE_FAILED);
@@ -169,7 +169,7 @@ class MemberProfileFacadeTest {
             eq(FileRelatedType.MEMBER_PROFILE), eq(MEMBER_ID), eq(List.of(file)), any()))
         .thenThrow(failure);
 
-    // when & then
+    // When & Then
     assertThatThrownBy(() -> facade.uploadProfileImage(MEMBER_ID, file)).isSameAs(failure);
 
     verify(memberProfileService, never()).changeProfileImage(anyString(), anyString());
@@ -183,7 +183,7 @@ class MemberProfileFacadeTest {
   @Test
   @DisplayName("프로필 이미지를 초기화하고 기존 파일을 삭제한다")
   void deletesProfileImage() {
-    // given
+    // Given
     FileResult file = createProfileFile();
 
     MemberProfileResult expected =
@@ -194,10 +194,10 @@ class MemberProfileFacadeTest {
 
     when(memberProfileService.resetProfileImage(MEMBER_ID)).thenReturn(expected);
 
-    // when
+    // When
     MemberProfileResult result = facade.deleteProfileImage(MEMBER_ID);
 
-    // then
+    // Then
     assertThat(result).isEqualTo(expected);
 
     InOrder order = inOrder(memberProfileService, fileManagementService);
@@ -216,7 +216,7 @@ class MemberProfileFacadeTest {
   @Test
   @DisplayName("기본 이미지 상태에서는 파일 삭제를 요청하지 않는다")
   void skipsFileDeletionWhenNoFileExists() {
-    // given
+    // Given
     when(fileManagementService.findAll(FileRelatedType.MEMBER_PROFILE, MEMBER_ID))
         .thenReturn(List.of());
 
@@ -224,10 +224,10 @@ class MemberProfileFacadeTest {
         .thenReturn(
             new MemberProfileResult(MEMBER_ID, null, LocalDateTime.of(2026, 11, 10, 10, 0)));
 
-    // when
+    // When
     MemberProfileResult result = facade.deleteProfileImage(MEMBER_ID);
 
-    // then
+    // Then
     assertThat(result.profileImage()).isNull();
 
     verify(fileManagementService, never())
@@ -237,7 +237,7 @@ class MemberProfileFacadeTest {
   @Test
   @DisplayName("외부 파일 삭제 실패 시 예외를 전달하고 재시도할 수 있도록 한다")
   void propagatesStorageDeletionFailure() {
-    // given
+    // Given
     FileResult file = createProfileFile();
 
     MemberProfileResult expected =
@@ -254,7 +254,7 @@ class MemberProfileFacadeTest {
         .when(fileManagementService)
         .delete(FileRelatedType.MEMBER_PROFILE, MEMBER_ID, List.of(1L));
 
-    // when & then
+    // When & Then
     assertThatThrownBy(() -> facade.deleteProfileImage(MEMBER_ID)).isSameAs(failure);
 
     verify(memberProfileService).resetProfileImage(MEMBER_ID);
@@ -277,7 +277,7 @@ class MemberProfileFacadeTest {
   @Test
   @DisplayName("프로필 초기화 실패 시 기존 파일을 삭제하지 않는다")
   void doesNotDeleteFileWhenProfileResetFails() {
-    // given
+    // Given
     when(fileManagementService.findAll(FileRelatedType.MEMBER_PROFILE, MEMBER_ID))
         .thenReturn(List.of(createProfileFile()));
 
@@ -285,7 +285,7 @@ class MemberProfileFacadeTest {
 
     when(memberProfileService.resetProfileImage(MEMBER_ID)).thenThrow(failure);
 
-    // when & then
+    // When & Then
     assertThatThrownBy(() -> facade.deleteProfileImage(MEMBER_ID)).isSameAs(failure);
 
     verify(fileManagementService, never())
@@ -295,12 +295,12 @@ class MemberProfileFacadeTest {
   @Test
   @DisplayName("회원 탈퇴 시 개인정보와 모든 세션을 정리한다")
   void withdrawsMember() {
-    // given: 기존 회원 식별자 MEMBER_ID를 사용합니다.
+    // Given: 기존 회원 식별자 MEMBER_ID를 사용합니다.
 
-    // when
+    // When
     facade.withdraw(MEMBER_ID);
 
-    // then
+    // Then
     verify(memberProfileService).withdraw(MEMBER_ID);
     verify(refreshTokenService).deleteAll(MEMBER_ID);
   }
@@ -308,12 +308,12 @@ class MemberProfileFacadeTest {
   @Test
   @DisplayName("Redis 세션 삭제에 실패하면 회원 탈퇴 처리를 실패로 종료한다")
   void rejectsWithdrawalWhenSessionDeletionFails() {
-    // given
+    // Given
     doThrow(new IllegalStateException("Redis 연결 실패"))
         .when(refreshTokenService)
         .deleteAll(MEMBER_ID);
 
-    // when & then
+    // When & Then
     assertThatThrownBy(() -> facade.withdraw(MEMBER_ID)).isInstanceOf(IllegalStateException.class);
 
     // 회원 비활성화 호출 이후 Redis 삭제를 시도합니다.
@@ -326,7 +326,7 @@ class MemberProfileFacadeTest {
   @Test
   @DisplayName("LOCAL 회원은 기존 비밀번호 인증 성공 후 탈퇴한다")
   void withdrawsLocalMember() {
-    // given
+    // Given
     Member member = Member.createLocal("user@test.com", "encoded-password", "테스트");
 
     String memberId = member.getId();
@@ -336,10 +336,10 @@ class MemberProfileFacadeTest {
     when(memberLoginService.login(new LoginCommand("user@test.com", "password123!")))
         .thenReturn(new MemberLoginResult(memberId, "테스트", false, List.of("USER")));
 
-    // when
+    // When
     facade.withdrawLocal(memberId, "password123!");
 
-    // then
+    // Then
     verify(memberProfileService).withdraw(memberId);
     verify(refreshTokenService).deleteAll(memberId);
   }
@@ -347,43 +347,43 @@ class MemberProfileFacadeTest {
   @Test
   @DisplayName("탈퇴한 회원의 프로필 파일만 삭제한다")
   void cleansWithdrawnProfileImages() {
-    // given
+    // Given
     when(memberProfileService.isWithdrawn(MEMBER_ID)).thenReturn(true);
     when(fileManagementService.findAll(FileRelatedType.MEMBER_PROFILE, MEMBER_ID))
         .thenReturn(List.of(createProfileFile()));
 
-    // when
+    // When
     facade.cleanupWithdrawnProfileImages(MEMBER_ID);
 
-    // then
+    // Then
     verify(fileManagementService).delete(FileRelatedType.MEMBER_PROFILE, MEMBER_ID, List.of(1L));
   }
 
   @Test
   @DisplayName("탈퇴하지 않은 회원의 프로필 파일은 삭제하지 않는다")
   void skipsNonWithdrawnMemberImages() {
-    // given
+    // Given
     when(memberProfileService.isWithdrawn(MEMBER_ID)).thenReturn(false);
 
-    // when
+    // When
     facade.cleanupWithdrawnProfileImages(MEMBER_ID);
 
-    // then
+    // Then
     verifyNoInteractions(fileManagementService);
   }
 
   @Test
   @DisplayName("탈퇴한 회원의 등록 파일이 없으면 삭제를 호출하지 않는다")
   void skipsMissingProfileFiles() {
-    // given
+    // Given
     when(memberProfileService.isWithdrawn(MEMBER_ID)).thenReturn(true);
     when(fileManagementService.findAll(FileRelatedType.MEMBER_PROFILE, MEMBER_ID))
         .thenReturn(List.of());
 
-    // when
+    // When
     facade.cleanupWithdrawnProfileImages(MEMBER_ID);
 
-    // then
+    // Then
     verify(fileManagementService, never())
         .delete(eq(FileRelatedType.MEMBER_PROFILE), eq(MEMBER_ID), any());
   }
@@ -391,7 +391,7 @@ class MemberProfileFacadeTest {
   @Test
   @DisplayName("파일 삭제 실패는 전파하지 않고 다음 정리 작업에서 재시도한다")
   void retriesFailedCleanup() {
-    // given
+    // Given
     when(memberProfileService.isWithdrawn(MEMBER_ID)).thenReturn(true);
     when(fileManagementService.findAll(FileRelatedType.MEMBER_PROFILE, MEMBER_ID))
         .thenReturn(List.of(createProfileFile()));
@@ -405,11 +405,11 @@ class MemberProfileFacadeTest {
     when(memberProfileService.findWithdrawnMembersWithProfileFiles(MEMBER_ID))
         .thenReturn(List.of());
 
-    // when
+    // When
     facade.cleanupWithdrawnProfileImages(MEMBER_ID);
     facade.retryWithdrawnProfileImageCleanup();
 
-    // then
+    // Then
     verify(fileManagementService, times(2))
         .delete(FileRelatedType.MEMBER_PROFILE, MEMBER_ID, List.of(1L));
   }

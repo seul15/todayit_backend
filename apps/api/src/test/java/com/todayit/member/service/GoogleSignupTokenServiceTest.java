@@ -58,15 +58,15 @@ class GoogleSignupTokenServiceTest {
   @Test
   @DisplayName("Google 회원가입 토큰을 해시 Key로 30분간 저장한다")
   void issuesSignupTokenWithThirtyMinuteTtl() throws Exception {
-    // given
+    // Given
     GoogleIdentity identity = new GoogleIdentity("google-user-123", "test@gmail.com", true);
 
     when(redisTemplate.opsForValue()).thenReturn(valueOperations);
 
-    // when
+    // When
     String token = service.issue(identity);
 
-    // then
+    // Then
     assertThat(token).matches("[A-Za-z0-9_-]{43}");
 
     ArgumentCaptor<String> keyCaptor = ArgumentCaptor.forClass(String.class);
@@ -88,16 +88,16 @@ class GoogleSignupTokenServiceTest {
   @Test
   @DisplayName("회원가입 토큰을 발급할 때마다 새로운 값을 생성한다")
   void issuesDifferentTokens() {
-    // given
+    // Given
     GoogleIdentity identity = new GoogleIdentity("google-user-123", "test@gmail.com", true);
 
     when(redisTemplate.opsForValue()).thenReturn(valueOperations);
 
-    // when
+    // When
     String firstToken = service.issue(identity);
     String secondToken = service.issue(identity);
 
-    // then
+    // Then
     assertThat(firstToken).isNotEqualTo(secondToken);
 
     verify(valueOperations, times(2))
@@ -118,7 +118,7 @@ class GoogleSignupTokenServiceTest {
   @Test
   @DisplayName("유효한 Google 가입 토큰으로 사용자 고유 ID를 조회한다")
   void getsVerifiedGoogleIdentity() throws Exception {
-    // given
+    // Given
     String signupToken = "a".repeat(43);
 
     // 기존 Redis에 이메일이 포함된 인증 정보가 남아 있는 상황
@@ -128,10 +128,10 @@ class GoogleSignupTokenServiceTest {
     when(valueOperations.get(anyString()))
         .thenReturn(GENERATION + "\n" + objectMapper.writeValueAsString(identity));
 
-    // when
+    // When
     GoogleIdentity result = service.getVerifiedIdentity(signupToken);
 
-    // then
+    // Then
     // 이메일 정보는 제거하고 고유 ID만 반환하는지 확인
     assertThat(result).isEqualTo(new GoogleIdentity("google-user-123", null, false));
 
@@ -142,13 +142,13 @@ class GoogleSignupTokenServiceTest {
   @Test
   @DisplayName("만료되었거나 존재하지 않는 Google 가입 토큰은 거부한다")
   void rejectsExpiredGoogleSignupToken() {
-    // given
+    // Given
     String signupToken = "a".repeat(43);
 
     when(redisTemplate.opsForValue()).thenReturn(valueOperations);
     when(valueOperations.get(anyString())).thenReturn(null);
 
-    // when & then
+    // When & Then
     assertThatThrownBy(() -> service.getVerifiedIdentity(signupToken))
         .isInstanceOf(BusinessException.class)
         .satisfies(
@@ -160,7 +160,7 @@ class GoogleSignupTokenServiceTest {
   @Test
   @DisplayName("Google 가입 토큰 형식이 잘못되면 Redis를 조회하지 않는다")
   void rejectsInvalidGoogleSignupTokenFormat() {
-    // when & then
+    // When & Then
     assertThatThrownBy(() -> service.getVerifiedIdentity("invalid-token"))
         .isInstanceOf(BusinessException.class);
 
@@ -170,13 +170,13 @@ class GoogleSignupTokenServiceTest {
   @Test
   @DisplayName("Google 회원가입 토큰을 무효화하면 Redis에서 삭제한다")
   void invalidatesGoogleSignupToken() throws Exception {
-    // given
+    // Given
     String signupToken = "a".repeat(43);
 
-    // when
+    // When
     service.invalidate(signupToken);
 
-    // then
+    // Then
     verify(redisTemplate).delete(expectedRedisKey(signupToken));
   }
 
@@ -192,7 +192,7 @@ class GoogleSignupTokenServiceTest {
   @Test
   @DisplayName("탈퇴 이전 발급 세대의 Google 가입 토큰은 거부한다")
   void rejectsRevokedSignupToken() {
-    // given
+    // Given
     String token = "a".repeat(43);
     GoogleIdentity identity = new GoogleIdentity("123456789", null, false);
     when(redisTemplate.opsForValue()).thenReturn(valueOperations);
@@ -200,7 +200,7 @@ class GoogleSignupTokenServiceTest {
         .thenReturn(GENERATION + "\n" + objectMapper.writeValueAsString(identity));
     when(signupProofService.current(MemberProvider.GOOGLE, "123456789"))
         .thenReturn("new-generation");
-    // when & then
+    // When & Then
     assertThatThrownBy(() -> service.getVerifiedIdentity(token))
         .isInstanceOfSatisfying(
             BusinessException.class,

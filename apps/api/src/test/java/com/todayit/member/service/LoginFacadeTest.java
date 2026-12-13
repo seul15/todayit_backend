@@ -50,7 +50,7 @@ class LoginFacadeTest {
   @Test
   @DisplayName("회원 인증에 성공하면 권한 목록을 포함한 Access Token과 Refresh Token을 발급한다")
   void issuesTokensAfterSuccessfulLogin() {
-    // given
+    // Given
     String email = "test@test.com";
     String password = "password";
     String memberId = "member-1";
@@ -72,10 +72,10 @@ class LoginFacadeTest {
     when(jwtTokenProvider.createAccessToken(memberId, roles, sessionId)).thenReturn(accessToken);
     when(jwtTokenProvider.getAccessTokenExpirationSeconds()).thenReturn(expiresIn);
 
-    // when
+    // When
     LoginResult result = loginFacade.login(command);
 
-    // then
+    // Then
     assertEquals(memberId, result.member().memberId());
     assertEquals(nickname, result.member().nickname());
     assertEquals(false, result.member().coupleConnected());
@@ -95,7 +95,7 @@ class LoginFacadeTest {
   @Test
   @DisplayName("탈퇴한 회원에게는 새로운 로그인 세션을 발급하지 않는다")
   void rejectsTokenIssuanceForInactiveMember() {
-    // given
+    // Given
     String memberId = "member-1";
 
     MemberLoginResult result = new MemberLoginResult(memberId, "테스트", false, List.of("USER"));
@@ -104,11 +104,11 @@ class LoginFacadeTest {
         .when(memberLoginService)
         .validateActiveMemberForTokenIssuance(memberId);
 
-    // when
+    // When
     BusinessException exception =
         assertThrows(BusinessException.class, () -> loginFacade.issueTokens(result));
 
-    // then
+    // Then
     assertEquals(MemberErrorCode.MEMBER_NOT_FOUND, exception.getErrorCode());
 
     verifyNoInteractions(refreshTokenService, jwtTokenProvider);
@@ -117,7 +117,7 @@ class LoginFacadeTest {
   @Test
   @DisplayName("존재하지 않는 회원에게는 로그인 세션을 발급하지 않는다")
   void rejectsTokenIssuanceForMissingMember() {
-    // given
+    // Given
     String memberId = "missing-member";
 
     MemberLoginResult result = new MemberLoginResult(memberId, "테스트", false, List.of("USER"));
@@ -126,11 +126,11 @@ class LoginFacadeTest {
         .when(memberLoginService)
         .validateActiveMemberForTokenIssuance(memberId);
 
-    // when
+    // When
     BusinessException exception =
         assertThrows(BusinessException.class, () -> loginFacade.issueTokens(result));
 
-    // then
+    // Then
     assertEquals(MemberErrorCode.MEMBER_NOT_FOUND, exception.getErrorCode());
 
     verifyNoInteractions(refreshTokenService, jwtTokenProvider);

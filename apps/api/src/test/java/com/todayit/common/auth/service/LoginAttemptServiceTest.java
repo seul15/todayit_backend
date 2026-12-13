@@ -34,17 +34,17 @@ class LoginAttemptServiceTest {
   @Test
   @DisplayName("첫 로그인 실패 시 실패 횟수를 1 증가시키고 1을 반환한다")
   void recordsFirstLoginFailure() {
-    // given
+    // Given
     String email = "test@test.com";
     String key = "auth:login:attempt:" + email;
 
     when(redisTemplate.opsForValue()).thenReturn(valueOperations);
     when(valueOperations.increment(key)).thenReturn(1L);
 
-    // when
+    // When
     long failureCount = loginAttemptService.recordFailure(email);
 
-    // then
+    // Then
     assertEquals(1L, failureCount);
     verify(valueOperations).increment(key);
   }
@@ -52,65 +52,65 @@ class LoginAttemptServiceTest {
   @Test
   @DisplayName("로그인 실패 기록이 없으면 잠긴 상태가 아니다")
   void returnsFalseWhenFailureRecordDoesNotExist() {
-    // given
+    // Given
     String email = "test@test.com";
     String key = "auth:login:attempt:" + email;
 
     when(redisTemplate.opsForValue()).thenReturn(valueOperations);
     when(valueOperations.get(key)).thenReturn(null);
 
-    // when
+    // When
     boolean locked = loginAttemptService.isLocked(email);
 
-    // then
+    // Then
     assertFalse(locked);
   }
 
   @Test
   @DisplayName("로그인 실패 횟수가 5회면 잠긴 상태이다")
   void returnsTrueWhenFailureCountReachesMaximum() {
-    // given
+    // Given
     String email = "test@test.com";
     String key = "auth:login:attempt:" + email;
 
     when(redisTemplate.opsForValue()).thenReturn(valueOperations);
     when(valueOperations.get(key)).thenReturn("5");
 
-    // when
+    // When
     boolean locked = loginAttemptService.isLocked(email);
 
-    // then
+    // Then
     assertTrue(locked);
   }
 
   @Test
   @DisplayName("로그인 실패 횟수가 4회면 아직 잠긴 상태가 아니다")
   void returnsFalseWhenFailureCountIsBelowMaximum() {
-    // given
+    // Given
     String email = "test@test.com";
     String key = "auth:login:attempt:" + email;
 
     when(redisTemplate.opsForValue()).thenReturn(valueOperations);
     when(valueOperations.get(key)).thenReturn("4");
 
-    // when
+    // When
     boolean locked = loginAttemptService.isLocked(email);
 
-    // then
+    // Then
     assertFalse(locked);
   }
 
   @Test
   @DisplayName("로그인 실패 기록을 초기화하면 Redis 기록을 삭제한다")
   void resetsFailureCount() {
-    // given
+    // Given
     String email = "test@test.com";
     String key = "auth:login:attempt:" + email;
 
-    // when
+    // When
     loginAttemptService.resetFailures(email);
 
-    // then
+    // Then
     verify(redisTemplate).delete(key);
   }
 }

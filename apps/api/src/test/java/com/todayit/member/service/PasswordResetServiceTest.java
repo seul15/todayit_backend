@@ -62,7 +62,7 @@ class PasswordResetServiceTest {
   @Test
   @DisplayName("인증된 LOCAL 회원의 비밀번호를 변경하고 로그인 잠금을 해제한다")
   void resetsPasswordAndUnlocksLogin() {
-    // given
+    // Given
     Member member = Member.createLocal(EMAIL, "old-password-hash", "테스트");
 
     when(emailVerificationService.findPasswordResetMemberId(RESET_TOKEN))
@@ -76,10 +76,10 @@ class PasswordResetServiceTest {
             eq(member.getId()), eq("new-password-hash"), any(LocalDateTime.class)))
         .thenReturn(1);
 
-    // when
+    // When
     passwordResetService.resetPassword(RESET_TOKEN, NEW_PASSWORD);
 
-    // then
+    // Then
     verify(emailVerificationService).consumePasswordResetToken(member.getId(), RESET_TOKEN);
 
     verify(memberRepository)
@@ -91,7 +91,7 @@ class PasswordResetServiceTest {
   @Test
   @DisplayName("기존 비밀번호와 동일하면 변경하지 않는다")
   void rejectsSamePassword() {
-    // given
+    // Given
     Member member = Member.createLocal(EMAIL, "old-password-hash", "테스트");
 
     when(emailVerificationService.findPasswordResetMemberId(RESET_TOKEN))
@@ -101,13 +101,13 @@ class PasswordResetServiceTest {
 
     when(passwordEncoder.matches(NEW_PASSWORD, member.getPassword())).thenReturn(true);
 
-    // when
+    // When
     InvalidRequestException exception =
         assertThrows(
             InvalidRequestException.class,
             () -> passwordResetService.resetPassword(RESET_TOKEN, NEW_PASSWORD));
 
-    // then
+    // Then
     assertEquals("기존 비밀번호와 다른 비밀번호를 입력해 주세요.", exception.getMessage());
 
     verify(emailVerificationService, never())
@@ -119,17 +119,17 @@ class PasswordResetServiceTest {
   @Test
   @DisplayName("만료되거나 유효하지 않은 토큰은 거부한다")
   void rejectsInvalidResetToken() {
-    // given
+    // Given
     when(emailVerificationService.findPasswordResetMemberId(RESET_TOKEN))
         .thenThrow(new InvalidEmailVerificationTokenException());
 
-    // when
+    // When
     InvalidEmailVerificationTokenException exception =
         assertThrows(
             InvalidEmailVerificationTokenException.class,
             () -> passwordResetService.resetPassword(RESET_TOKEN, NEW_PASSWORD));
 
-    // then
+    // Then
     assertEquals(MemberErrorCode.EMAIL_VERIFICATION_TOKEN_INVALID, exception.getErrorCode());
 
     verify(loginAttemptService, never()).resetFailures(EMAIL);
@@ -138,18 +138,18 @@ class PasswordResetServiceTest {
   @Test
   @DisplayName("이전 회원 ID가 존재하지 않으면 비밀번호를 재설정할 수 없다")
   void rejectsMissingResetMember() {
-    // given
+    // Given
     when(emailVerificationService.findPasswordResetMemberId(RESET_TOKEN))
         .thenReturn(PREVIOUS_MEMBER_ID);
 
     when(memberRepository.findByIdForUpdate(PREVIOUS_MEMBER_ID)).thenReturn(Optional.empty());
 
-    // when
+    // When
     assertThrows(
         InvalidEmailVerificationTokenException.class,
         () -> passwordResetService.resetPassword(RESET_TOKEN, NEW_PASSWORD));
 
-    // then
+    // Then
     verify(emailVerificationService, never())
         .consumePasswordResetToken(PREVIOUS_MEMBER_ID, RESET_TOKEN);
   }
@@ -157,33 +157,33 @@ class PasswordResetServiceTest {
   @Test
   @DisplayName("금칙 비밀번호는 변경하지 않는다")
   void rejectsBlockedPassword() {
-    // given
+    // Given
     when(passwordBlocklistRepository.existsByWordAndMatchTypeAndEnabledTrue(
             NEW_PASSWORD, BlocklistMatchType.EXACT))
         .thenReturn(true);
 
-    // when
+    // When
     assertThrows(
         InvalidRequestException.class,
         () -> passwordResetService.resetPassword(RESET_TOKEN, NEW_PASSWORD));
 
-    // then
+    // Then
     verify(emailVerificationService, never()).findPasswordResetMemberId(RESET_TOKEN);
   }
 
   @Test
   @DisplayName("활성 LOCAL 회원에게만 인증번호를 발송한다")
   void sendsVerificationForActiveLocalMember() {
-    // given
+    // Given
     Member member = Member.createLocal(EMAIL, "password-hash", "테스트");
 
     when(memberRepository.findByEmailAndProvider(EMAIL, MemberProvider.LOCAL))
         .thenReturn(Optional.of(member));
 
-    // when
+    // When
     passwordResetService.requestVerificationCode(EMAIL);
 
-    // then
+    // Then
     verify(emailVerificationService)
         .issueCode(EMAIL, EmailVerificationPurpose.PASSWORD_RESET, member.getId());
   }
@@ -191,14 +191,14 @@ class PasswordResetServiceTest {
   @Test
   @DisplayName("재설정 대상이 아니면 인증번호 없이 발송 제한만 처리한다")
   void skipsVerificationForUnknownMember() {
-    // given
+    // Given
     when(memberRepository.findByEmailAndProvider(EMAIL, MemberProvider.LOCAL))
         .thenReturn(Optional.empty());
 
-    // when
+    // When
     passwordResetService.requestVerificationCode(EMAIL);
 
-    // then
+    // Then
     verify(emailVerificationService).recordSkippedPasswordResetRequest(EMAIL);
 
     verify(emailVerificationService, never())
@@ -208,7 +208,7 @@ class PasswordResetServiceTest {
   @Test
   @DisplayName("비밀번호 재설정 인증번호 확인은 현재 활성 LOCAL 회원의 식별자를 전달한다")
   void confirmsCodeForActiveLocalMember() {
-    // given
+    // Given
     Member member = Member.createLocal(EMAIL, "password-hash", "테스트");
 
     when(memberRepository.findByEmailAndProvider(EMAIL, MemberProvider.LOCAL))
@@ -217,11 +217,11 @@ class PasswordResetServiceTest {
             EMAIL, EmailVerificationPurpose.PASSWORD_RESET, "123456", member.getId()))
         .thenReturn(EmailVerificationConfirmResult.verified(RESET_TOKEN));
 
-    // when
+    // When
     EmailVerificationConfirmResult result =
         passwordResetService.confirmVerificationCode(EMAIL, "123456");
 
-    // then
+    // Then
     assertTrue(result.verified());
     assertEquals(RESET_TOKEN, result.verificationToken());
   }
@@ -229,11 +229,11 @@ class PasswordResetServiceTest {
   @Test
   @DisplayName("비밀번호 재설정 대상 회원이 없으면 인증번호 확인을 거부한다")
   void rejectsVerificationForUnknownMember() {
-    // given
+    // Given
     when(memberRepository.findByEmailAndProvider(EMAIL, MemberProvider.LOCAL))
         .thenReturn(Optional.empty());
 
-    // when & then
+    // When & Then
     assertThrows(
         EmailVerificationCodeExpiredException.class,
         () -> passwordResetService.confirmVerificationCode(EMAIL, "123456"));
@@ -244,16 +244,16 @@ class PasswordResetServiceTest {
   @Test
   @DisplayName("비밀번호 정책을 위반하면 토큰을 소비하거나 비밀번호를 변경하지 않는다")
   void rejectsPasswordPolicyViolation() {
-    // given
+    // Given
     String invalidPassword = "short";
 
-    // when
+    // When
     InvalidRequestException exception =
         assertThrows(
             InvalidRequestException.class,
             () -> passwordResetService.resetPassword(RESET_TOKEN, invalidPassword));
 
-    // then
+    // Then
     assertEquals("비밀번호는 10자 이상 72자 이하로 입력해 주세요.", exception.getMessage());
 
     verifyNoInteractions(

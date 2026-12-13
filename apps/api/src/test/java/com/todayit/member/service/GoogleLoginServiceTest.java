@@ -50,7 +50,7 @@ class GoogleLoginServiceTest {
   @Test
   @DisplayName("기존 Google 회원은 Today-it 로그인 토큰을 발급받는다")
   void logsInExistingGoogleMember() {
-    // given
+    // Given
     GoogleIdentity identity = new GoogleIdentity("google-123", "test@gmail.com", true);
 
     when(googleOAuthClient.authenticate("code", "redirect-uri")).thenReturn(identity);
@@ -73,10 +73,10 @@ class GoogleLoginServiceTest {
 
     when(loginFacade.issueTokens(any(MemberLoginResult.class))).thenReturn(loginResult);
 
-    // when
+    // When
     GoogleLoginResult result = service.login("code", "redirect-uri");
 
-    // then
+    // Then
     assertThat(result.isNewMember()).isFalse();
     assertThat(result.signupToken()).isNull();
     assertThat(result.loginResult()).isEqualTo(loginResult);
@@ -95,7 +95,7 @@ class GoogleLoginServiceTest {
   @Test
   @DisplayName("신규 Google 사용자는 회원을 생성하지 않고 임시 가입 토큰을 발급받는다")
   void issuesSignupTokenForNewGoogleUser() {
-    // given
+    // Given
     GoogleIdentity identity = new GoogleIdentity("google-new", null, false);
 
     when(googleOAuthClient.authenticate("code", "redirect-uri")).thenReturn(identity);
@@ -105,10 +105,10 @@ class GoogleLoginServiceTest {
 
     when(googleSignupTokenService.issue(identity)).thenReturn("signup-token");
 
-    // when
+    // When
     GoogleLoginResult result = service.login("code", "redirect-uri");
 
-    // then
+    // Then
     assertThat(result.isNewMember()).isTrue();
     assertThat(result.signupToken()).isEqualTo("signup-token");
     assertThat(result.loginResult()).isNull();
@@ -121,7 +121,7 @@ class GoogleLoginServiceTest {
   @Test
   @DisplayName("비활성 Google 회원은 로그인할 수 없다")
   void rejectsInactiveGoogleMember() {
-    // given
+    // Given
     GoogleIdentity identity = new GoogleIdentity("google-123", "test@gmail.com", true);
 
     when(googleOAuthClient.authenticate("code", "redirect-uri")).thenReturn(identity);
@@ -131,11 +131,11 @@ class GoogleLoginServiceTest {
 
     when(member.isActive()).thenReturn(false);
 
-    // when
+    // When
     BusinessException exception =
         assertThrows(BusinessException.class, () -> service.login("code", "redirect-uri"));
 
-    // then
+    // Then
     assertThat(exception.getErrorCode()).isEqualTo(MemberErrorCode.GOOGLE_AUTHENTICATION_FAILED);
 
     verify(loginFacade, never()).issueTokens(any());
@@ -145,37 +145,37 @@ class GoogleLoginServiceTest {
   @Test
   @DisplayName("Google 인가 코드가 잘못됐으면 인증 실패 오류를 반환한다")
   void rejectsInvalidGoogleAuthorizationCode() {
-    // given
+    // Given
     when(googleOAuthClient.authenticate("bad-code", "redirect-uri"))
         .thenThrow(new GoogleOAuthException(Reason.INVALID_AUTHORIZATION_CODE));
 
-    // when
+    // When
     BusinessException exception =
         assertThrows(BusinessException.class, () -> service.login("bad-code", "redirect-uri"));
 
-    // then
+    // Then
     assertThat(exception.getErrorCode()).isEqualTo(MemberErrorCode.GOOGLE_AUTHENTICATION_FAILED);
   }
 
   @Test
   @DisplayName("Google 인증 서버에 연결할 수 없으면 서버 오류로 변환한다")
   void handlesGoogleProviderUnavailable() {
-    // given
+    // Given
     when(googleOAuthClient.authenticate("code", "redirect-uri"))
         .thenThrow(new GoogleOAuthException(Reason.PROVIDER_UNAVAILABLE));
 
-    // when
+    // When
     BusinessException exception =
         assertThrows(BusinessException.class, () -> service.login("code", "redirect-uri"));
 
-    // then
+    // Then
     assertThat(exception.getErrorCode()).isEqualTo(MemberErrorCode.GOOGLE_AUTH_SERVER_ERROR);
   }
 
   @Test
   @DisplayName("Google 로그인 토큰 발급 직전 탈퇴하면 인증 실패 오류를 반환한다")
   void rejectsLoginWhenMemberWithdrawsBeforeTokenIssuance() {
-    // given
+    // Given
     GoogleIdentity identity = new GoogleIdentity("google-123", "test@gmail.com", true);
 
     when(googleOAuthClient.authenticate("code", "redirect-uri")).thenReturn(identity);
@@ -192,11 +192,11 @@ class GoogleLoginServiceTest {
     when(loginFacade.issueTokens(any(MemberLoginResult.class)))
         .thenThrow(new BusinessException(MemberErrorCode.MEMBER_NOT_FOUND));
 
-    // when
+    // When
     BusinessException exception =
         assertThrows(BusinessException.class, () -> service.login("code", "redirect-uri"));
 
-    // then
+    // Then
     assertThat(exception.getErrorCode()).isEqualTo(MemberErrorCode.GOOGLE_AUTHENTICATION_FAILED);
 
     verify(googleSignupTokenService, never()).issue(any());

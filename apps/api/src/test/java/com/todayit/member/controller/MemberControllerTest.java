@@ -630,10 +630,10 @@ class MemberControllerTest {
   @Test
   @DisplayName("회원 탈퇴 인증 정보를 전달하면 응답 본문 없이 204를 반환한다")
   void withdrawsMemberSuccessfully() throws Exception {
-    // given
+    // Given
     String memberId = "member-1";
 
-    // when
+    // When
     ResultActions response =
         mockMvc.perform(
             post("/api/v1/members/me")
@@ -646,7 +646,7 @@ class MemberControllerTest {
                                     }
                                     """));
 
-    // then
+    // Then
     response.andExpect(status().isNoContent()).andExpect(content().string(""));
 
     verify(memberWithdrawalService)
@@ -656,10 +656,10 @@ class MemberControllerTest {
   @Test
   @DisplayName("탈퇴 인증 정보가 없으면 400 INVALID_REQUEST를 반환한다")
   void rejectsWithdrawalWithoutAuthenticationData() throws Exception {
-    // given: 필수 인증정보가 없는 요청
+    // Given: 필수 인증정보가 없는 요청
     String memberId = "member-1";
 
-    // when
+    // When
     ResultActions response =
         mockMvc.perform(
             post("/api/v1/members/me")
@@ -667,7 +667,7 @@ class MemberControllerTest {
                 .contentType(MediaType.APPLICATION_JSON)
                 .content("{}"));
 
-    // then
+    // Then
     response
         .andExpect(status().isBadRequest())
         .andExpect(jsonPath("$.code").value("INVALID_REQUEST"))
@@ -679,10 +679,10 @@ class MemberControllerTest {
   @Test
   @DisplayName("비밀번호와 OAuth 인증 정보를 동시에 전달하면 탈퇴를 거부한다")
   void rejectsMixedWithdrawalAuthenticationData() throws Exception {
-    // given: 비밀번호와 OAuth 인증정보가 모두 있는 요청
+    // Given: 비밀번호와 OAuth 인증정보가 모두 있는 요청
     String memberId = "member-1";
 
-    // when
+    // When
     ResultActions response =
         mockMvc.perform(
             post("/api/v1/members/me")
@@ -697,7 +697,7 @@ class MemberControllerTest {
                                     }
                                     """));
 
-    // then
+    // Then
     response
         .andExpect(status().isBadRequest())
         .andExpect(jsonPath("$.code").value("INVALID_REQUEST"));
@@ -708,16 +708,16 @@ class MemberControllerTest {
   @Test
   @DisplayName("기존 DELETE 회원 탈퇴 API는 더 이상 사용할 수 없다")
   void rejectsOldDeleteWithdrawalEndpoint() throws Exception {
-    // given: 이전 DELETE 경로를 호출하는 인증된 요청
+    // Given: 이전 DELETE 경로를 호출하는 인증된 요청
     String memberId = "member-1";
 
-    // when
+    // When
     ResultActions response =
         mockMvc.perform(
             delete("/api/v1/members/me")
                 .principal(new UsernamePasswordAuthenticationToken(memberId, null)));
 
-    // then
+    // Then
     response.andExpect(status().isMethodNotAllowed());
 
     verifyNoInteractions(memberWithdrawalService);

@@ -108,7 +108,7 @@ class AuthControllerTest {
   @Test
   @DisplayName("로그인에 성공하면 회원 정보와 Access Token, Refresh Token을 반환한다")
   void returnsTokensAfterSuccessfulLogin() throws Exception {
-    // given
+    // Given
     LoginRequest request = new LoginRequest("test@test.com", "password");
 
     MemberLoginResult member =
@@ -118,14 +118,14 @@ class AuthControllerTest {
 
     when(loginRequestService.login(any())).thenReturn(result);
 
-    // when
+    // When
     ResultActions response =
         mockMvc.perform(
             post("/api/v1/auth/login")
                 .contentType(MediaType.APPLICATION_JSON)
                 .content(objectMapper.writeValueAsString(request)));
 
-    // then
+    // Then
     response
         .andExpect(status().isOk())
         .andExpect(jsonPath("$.success").value(true))
@@ -144,19 +144,19 @@ class AuthControllerTest {
   @Test
   @DisplayName("로그인에 실패하면 현재 실패 횟수를 반환한다")
   void returnsFailureCountWhenLoginFails() throws Exception {
-    // given
+    // Given
     LoginRequest request = new LoginRequest("test@test.com", "wrong-password");
 
     when(loginRequestService.login(any())).thenThrow(new LoginFailedException(3));
 
-    // when
+    // When
     ResultActions response =
         mockMvc.perform(
             post("/api/v1/auth/login")
                 .contentType(MediaType.APPLICATION_JSON)
                 .content(objectMapper.writeValueAsString(request)));
 
-    // then
+    // Then
     response
         .andExpect(status().isUnauthorized())
         .andExpect(jsonPath("$.success").value(false))
@@ -168,19 +168,19 @@ class AuthControllerTest {
   @Test
   @DisplayName("로그인 실패 횟수가 5회에 도달하면 잠금 응답을 반환한다")
   void returnsLockedResponseAfterFiveFailures() throws Exception {
-    // given
+    // Given
     LoginRequest request = new LoginRequest("test@test.com", "wrong-password");
 
     when(loginRequestService.login(any())).thenThrow(new LoginLockedException());
 
-    // when
+    // When
     ResultActions response =
         mockMvc.perform(
             post("/api/v1/auth/login")
                 .contentType(MediaType.APPLICATION_JSON)
                 .content(objectMapper.writeValueAsString(request)));
 
-    // then
+    // Then
     response
         .andExpect(status().isUnauthorized())
         .andExpect(jsonPath("$.success").value(false))
@@ -193,14 +193,14 @@ class AuthControllerTest {
   @Test
   @DisplayName("로그아웃하면 현재 기기의 로그인 세션을 종료한다")
   void logsOutCurrentSession() throws Exception {
-    // given
+    // Given
     String memberId = "member-1";
     String refreshToken = "refresh-token";
 
     UsernamePasswordAuthenticationToken authentication =
         new UsernamePasswordAuthenticationToken(memberId, null);
 
-    // when
+    // When
     ResultActions response =
         mockMvc.perform(
             post("/api/v1/auth/logout")
@@ -213,7 +213,7 @@ class AuthControllerTest {
                                                     }
                                                     """));
 
-    // then
+    // Then
     response.andExpect(status().isNoContent());
 
     verify(logoutService).logout(memberId, refreshToken);
@@ -222,17 +222,17 @@ class AuthControllerTest {
   @Test
   @DisplayName("로그인 이메일이 비어 있으면 400 응답을 반환한다")
   void returnsBadRequestWhenLoginEmailIsBlank() throws Exception {
-    // given
+    // Given
     LoginRequest request = new LoginRequest("", "password");
 
-    // when
+    // When
     ResultActions response =
         mockMvc.perform(
             post("/api/v1/auth/login")
                 .contentType(MediaType.APPLICATION_JSON)
                 .content(objectMapper.writeValueAsString(request)));
 
-    // then
+    // Then
     response
         .andExpect(status().isBadRequest())
         .andExpect(jsonPath("$.success").value(false))
@@ -245,13 +245,13 @@ class AuthControllerTest {
   @Test
   @DisplayName("로그아웃 Refresh Token이 비어 있으면 400 응답을 반환한다")
   void returnsBadRequestWhenRefreshTokenIsBlank() throws Exception {
-    // given
+    // Given
     String memberId = "member-1";
 
     UsernamePasswordAuthenticationToken authentication =
         new UsernamePasswordAuthenticationToken(memberId, null);
 
-    // when
+    // When
     ResultActions response =
         mockMvc.perform(
             post("/api/v1/auth/logout")
@@ -264,7 +264,7 @@ class AuthControllerTest {
                                                     }
                                                     """));
 
-    // then
+    // Then
     response
         .andExpect(status().isBadRequest())
         .andExpect(jsonPath("$.success").value(false))
@@ -277,16 +277,16 @@ class AuthControllerTest {
   @Test
   @DisplayName("이미 사용 중인 이메일이면 available false를 반환한다")
   void returnsAvailableFalseWhenEmailAlreadyExists() throws Exception {
-    // given
+    // Given
     String email = "exists@test.com";
 
     when(signupService.isEmailAvailable(email)).thenReturn(false);
 
-    // when
+    // When
     ResultActions response =
         mockMvc.perform(get("/api/v1/auth/emails/check").param("email", email));
 
-    // then
+    // Then
     response
         .andExpect(status().isOk())
         .andExpect(jsonPath("$.success").value(true))
@@ -299,10 +299,10 @@ class AuthControllerTest {
   @Test
   @DisplayName("이메일 파라미터가 없으면 400 응답을 반환한다")
   void returnsBadRequestWhenEmailIsMissing() throws Exception {
-    // when
+    // When
     ResultActions response = mockMvc.perform(get("/api/v1/auth/emails/check"));
 
-    // then
+    // Then
     response
         .andExpect(status().isBadRequest())
         .andExpect(jsonPath("$.success").value(false))
@@ -315,7 +315,7 @@ class AuthControllerTest {
   @Test
   @DisplayName("회원가입에 성공하면 생성된 회원 정보를 201 응답으로 반환한다")
   void returnsCreatedMemberAfterSignup() throws Exception {
-    // given
+    // Given
     SignupRequest request =
         new SignupRequest(
             "test@test.com",
@@ -334,14 +334,14 @@ class AuthControllerTest {
         .thenReturn(
             new SignupResult(member, null, ProfileImageStatus.NOT_REQUESTED, signupLogin(member)));
 
-    // when
+    // When
     ResultActions response =
         mockMvc.perform(
             post("/api/v1/auth/signup")
                 .contentType(MediaType.APPLICATION_JSON)
                 .content(objectMapper.writeValueAsString(request)));
 
-    // then
+    // Then
     response
         .andExpect(status().isCreated())
         .andExpect(jsonPath("$.success").value(true))
@@ -468,7 +468,7 @@ class AuthControllerTest {
   @Test
   @DisplayName("회원가입 이메일 인증 토큰이 비어 있으면 400 응답을 반환한다")
   void returnsBadRequestWhenSignupVerificationTokenIsBlank() throws Exception {
-    // given
+    // Given
     SignupRequest request =
         new SignupRequest(
             "test@test.com",
@@ -481,14 +481,14 @@ class AuthControllerTest {
                 "PREFERENCE", false,
                 "PROFILE_IMAGE", false));
 
-    // when
+    // When
     ResultActions response =
         mockMvc.perform(
             post("/api/v1/auth/signup")
                 .contentType(MediaType.APPLICATION_JSON)
                 .content(objectMapper.writeValueAsString(request)));
 
-    // then
+    // Then
     response
         .andExpect(status().isBadRequest())
         .andExpect(jsonPath("$.success").value(false))
@@ -501,21 +501,21 @@ class AuthControllerTest {
   @Test
   @DisplayName("이메일 인증번호 발급에 성공하면 유효 시간과 재발급 대기 시간을 반환한다")
   void issuesEmailVerificationCode() throws Exception {
-    // given
+    // Given
     EmailVerificationRequest request =
         new EmailVerificationRequest("test@test.com", EmailVerificationPurpose.SIGNUP);
 
     when(emailVerificationService.getCodeExpirationSeconds()).thenReturn(1800L);
     when(emailVerificationService.getResendCooldownSeconds()).thenReturn(60L);
 
-    // when
+    // When
     ResultActions response =
         mockMvc.perform(
             post("/api/v1/auth/emails/verification")
                 .contentType(MediaType.APPLICATION_JSON)
                 .content(objectMapper.writeValueAsString(request)));
 
-    // then
+    // Then
     response
         .andExpect(status().isOk())
         .andExpect(jsonPath("$.success").value(true))
@@ -530,7 +530,7 @@ class AuthControllerTest {
   @Test
   @DisplayName("올바른 이메일 인증번호를 확인하면 인증 완료 토큰을 반환한다")
   void confirmsEmailVerificationCode() throws Exception {
-    // given
+    // Given
     EmailVerificationConfirmRequest request =
         new EmailVerificationConfirmRequest(
             "test@test.com", "123456", EmailVerificationPurpose.SIGNUP);
@@ -544,14 +544,14 @@ class AuthControllerTest {
 
     when(emailVerificationService.getVerificationTokenExpirationSeconds()).thenReturn(1800L);
 
-    // when
+    // When
     ResultActions response =
         mockMvc.perform(
             post("/api/v1/auth/emails/verification/confirm")
                 .contentType(MediaType.APPLICATION_JSON)
                 .content(objectMapper.writeValueAsString(request)));
 
-    // then
+    // Then
     response
         .andExpect(status().isOk())
         .andExpect(jsonPath("$.success").value(true))
@@ -565,14 +565,14 @@ class AuthControllerTest {
   @Test
   @DisplayName("유효한 Refresh Token이면 새 Access Token을 반환한다")
   void refreshesAccessTokenWithValidRefreshToken() throws Exception {
-    // given
+    // Given
     String refreshToken = "refresh-token";
 
     TokenRefreshResult result = new TokenRefreshResult("new-access-token", refreshToken, 1800L);
 
     when(tokenRefreshService.refresh(refreshToken)).thenReturn(result);
 
-    // when
+    // When
     ResultActions response =
         mockMvc.perform(
             post("/api/v1/auth/refresh")
@@ -584,7 +584,7 @@ class AuthControllerTest {
                                                     }
                                                     """));
 
-    // then
+    // Then
     response
         .andExpect(status().isOk())
         .andExpect(jsonPath("$.success").value(true))
@@ -598,7 +598,7 @@ class AuthControllerTest {
   @Test
   @DisplayName("토큰 갱신 Refresh Token이 비어 있으면 400 응답을 반환한다")
   void returnsBadRequestWhenRefreshTokenForRefreshIsBlank() throws Exception {
-    // when
+    // When
     ResultActions response =
         mockMvc.perform(
             post("/api/v1/auth/refresh")
@@ -610,7 +610,7 @@ class AuthControllerTest {
                                                     }
                                                     """));
 
-    // then
+    // Then
     response
         .andExpect(status().isBadRequest())
         .andExpect(jsonPath("$.success").value(false))
@@ -623,7 +623,7 @@ class AuthControllerTest {
   @Test
   @DisplayName("비밀번호가 72바이트를 초과하면 회원가입을 거부한다")
   void rejectsSignupPasswordExceeding72Bytes() throws Exception {
-    // given
+    // Given
     SignupRequest request =
         new SignupRequest(
             "test@test.com",
@@ -634,14 +634,14 @@ class AuthControllerTest {
                 "TOS", true,
                 "ACCOUNT_PRIVACY", true));
 
-    // when
+    // When
     ResultActions response =
         mockMvc.perform(
             post("/api/v1/auth/signup")
                 .contentType(MediaType.APPLICATION_JSON)
                 .content(objectMapper.writeValueAsString(request)));
 
-    // then
+    // Then
     response
         .andExpect(status().isBadRequest())
         .andExpect(jsonPath("$.success").value(false))
@@ -654,17 +654,17 @@ class AuthControllerTest {
   @Test
   @DisplayName("로그인 비밀번호가 72바이트를 초과하면 요청을 거부한다")
   void rejectsLoginPasswordExceeding72Bytes() throws Exception {
-    // given
+    // Given
     LoginRequest request = new LoginRequest("test@test.com", "가".repeat(25));
 
-    // when
+    // When
     ResultActions response =
         mockMvc.perform(
             post("/api/v1/auth/login")
                 .contentType(MediaType.APPLICATION_JSON)
                 .content(objectMapper.writeValueAsString(request)));
 
-    // then
+    // Then
     response
         .andExpect(status().isBadRequest())
         .andExpect(jsonPath("$.success").value(false))
@@ -677,19 +677,19 @@ class AuthControllerTest {
   @Test
   @DisplayName("인증번호가 6자리가 아니면 요청을 거부한다")
   void rejectsInvalidVerificationCodeLength() throws Exception {
-    // given
+    // Given
     EmailVerificationConfirmRequest request =
         new EmailVerificationConfirmRequest(
             "test@test.com", "12345", EmailVerificationPurpose.SIGNUP);
 
-    // when
+    // When
     ResultActions response =
         mockMvc.perform(
             post("/api/v1/auth/emails/verification/confirm")
                 .contentType(MediaType.APPLICATION_JSON)
                 .content(objectMapper.writeValueAsString(request)));
 
-    // then
+    // Then
     response
         .andExpect(status().isBadRequest())
         .andExpect(jsonPath("$.success").value(false))
@@ -744,14 +744,14 @@ class AuthControllerTest {
   @Test
   @DisplayName("신규 Google 사용자는 로그인 토큰 대신 signupToken을 반환한다")
   void returnsSignupTokenForNewGoogleMember() throws Exception {
-    // given
+    // Given
     String redirectUri = "http://localhost:3000/oauth/google/callback";
 
     // 신규 회원이므로 DB 회원 정보나 Access Token은 아직 없음
     when(googleLoginService.login("google-code", redirectUri))
         .thenReturn(GoogleLoginResult.newMember("signup-token"));
 
-    // when
+    // When
     ResultActions response =
         mockMvc.perform(
             post("/api/v1/auth/oauth/google")
@@ -764,7 +764,7 @@ class AuthControllerTest {
                                                     }
                                                     """));
 
-    // then
+    // Then
     response
         .andExpect(status().isOk())
         .andExpect(jsonPath("$.success").value(true))
@@ -782,7 +782,7 @@ class AuthControllerTest {
   @Test
   @DisplayName("기존 Google 회원은 Access Token과 Refresh Token을 반환한다")
   void returnsLoginTokensForExistingGoogleMember() throws Exception {
-    // given
+    // Given
     String redirectUri = "http://localhost:3000/oauth/google/callback";
 
     MemberLoginResult member = new MemberLoginResult("member-1", "테스트", false, List.of("USER"));
@@ -793,7 +793,7 @@ class AuthControllerTest {
     when(googleLoginService.login("google-code", redirectUri))
         .thenReturn(GoogleLoginResult.existingMember(loginResult));
 
-    // when
+    // When
     ResultActions response =
         mockMvc.perform(
             post("/api/v1/auth/oauth/google")
@@ -806,7 +806,7 @@ class AuthControllerTest {
                                                     }
                                                     """));
 
-    // then
+    // Then
     response
         .andExpect(status().isOk())
         .andExpect(jsonPath("$.data.isNewMember").value(false))
@@ -826,7 +826,7 @@ class AuthControllerTest {
   @Test
   @DisplayName("Google 인가 코드가 비어 있으면 400을 반환한다")
   void rejectsMissingGoogleAuthorizationCode() throws Exception {
-    // when
+    // When
     ResultActions response =
         mockMvc.perform(
             post("/api/v1/auth/oauth/google")
@@ -839,7 +839,7 @@ class AuthControllerTest {
                                                     }
                                                     """));
 
-    // then
+    // Then
     response
         .andExpect(status().isBadRequest())
         .andExpect(jsonPath("$.success").value(false))
@@ -852,7 +852,7 @@ class AuthControllerTest {
   @Test
   @DisplayName("GOOGLE 회원가입에 성공하면 회원 정보와 201 응답을 반환한다")
   void returnsCreatedGoogleMemberAfterSignup() throws Exception {
-    // given
+    // Given
     SignupRequest request =
         new SignupRequest(
             MemberProvider.GOOGLE,
@@ -871,14 +871,14 @@ class AuthControllerTest {
         .thenReturn(
             new SignupResult(member, null, ProfileImageStatus.NOT_REQUESTED, signupLogin(member)));
 
-    // when
+    // When
     ResultActions response =
         mockMvc.perform(
             post("/api/v1/auth/signup")
                 .contentType(MediaType.APPLICATION_JSON)
                 .content(objectMapper.writeValueAsString(request)));
 
-    // then
+    // Then
     response
         .andExpect(status().isCreated())
         .andExpect(jsonPath("$.success").value(true))
@@ -899,13 +899,13 @@ class AuthControllerTest {
   @Test
   @DisplayName("신규 Kakao 사용자는 로그인 토큰 대신 signupToken을 반환한다")
   void returnsSignupTokenForNewKakaoMember() throws Exception {
-    // given
+    // Given
     String redirectUri = "http://localhost:3000/oauth/kakao/callback";
 
     when(kakaoLoginService.login("kakao-code", redirectUri))
         .thenReturn(KakaoLoginResult.newMember("signup-token"));
 
-    // when
+    // When
     ResultActions response =
         mockMvc.perform(
             post("/api/v1/auth/oauth/kakao")
@@ -918,7 +918,7 @@ class AuthControllerTest {
                                                     }
                                                     """));
 
-    // then
+    // Then
     response
         .andExpect(status().isOk())
         .andExpect(jsonPath("$.success").value(true))
@@ -934,7 +934,7 @@ class AuthControllerTest {
   @Test
   @DisplayName("기존 Kakao 회원에게 로그인 토큰과 회원 정보를 반환한다")
   void returnsTokensForExistingKakaoMember() throws Exception {
-    // given
+    // Given
     String redirectUri = "http://localhost:3000/oauth/kakao/callback";
 
     MemberLoginResult member = new MemberLoginResult("member-1", "카카오회원", false, List.of("USER"));
@@ -944,7 +944,7 @@ class AuthControllerTest {
     when(kakaoLoginService.login("kakao-code", redirectUri))
         .thenReturn(KakaoLoginResult.existingMember(loginResult));
 
-    // when
+    // When
     ResultActions response =
         mockMvc.perform(
             post("/api/v1/auth/oauth/kakao")
@@ -957,7 +957,7 @@ class AuthControllerTest {
                                                     }
                                                     """));
 
-    // then
+    // Then
     response
         .andExpect(status().isOk())
         .andExpect(jsonPath("$.success").value(true))
@@ -976,7 +976,7 @@ class AuthControllerTest {
   @Test
   @DisplayName("Kakao 인가 코드가 없으면 400 오류를 반환한다")
   void rejectsMissingKakaoAuthorizationCode() throws Exception {
-    // when
+    // When
     ResultActions response =
         mockMvc.perform(
             post("/api/v1/auth/oauth/kakao")
@@ -989,7 +989,7 @@ class AuthControllerTest {
                                                     }
                                                     """));
 
-    // then
+    // Then
     response
         .andExpect(status().isBadRequest())
         .andExpect(jsonPath("$.success").value(false))
@@ -1002,13 +1002,13 @@ class AuthControllerTest {
   @Test
   @DisplayName("Kakao 인증 실패 시 커스텀 에러를 반환한다")
   void returnsKakaoAuthenticationError() throws Exception {
-    // given
+    // Given
     String redirectUri = "http://localhost:3000/oauth/kakao/callback";
 
     when(kakaoLoginService.login("invalid-code", redirectUri))
         .thenThrow(new BusinessException(MemberErrorCode.KAKAO_AUTHENTICATION_FAILED));
 
-    // when
+    // When
     ResultActions response =
         mockMvc.perform(
             post("/api/v1/auth/oauth/kakao")
@@ -1021,7 +1021,7 @@ class AuthControllerTest {
                                                     }
                                                     """));
 
-    // then
+    // Then
     response
         .andExpect(status().isUnauthorized())
         .andExpect(jsonPath("$.success").value(false))
@@ -1032,13 +1032,13 @@ class AuthControllerTest {
   @Test
   @DisplayName("Kakao 인증 서버 장애 시 500 커스텀 에러를 반환한다")
   void returnsKakaoAuthServerError() throws Exception {
-    // given
+    // Given
     String redirectUri = "http://localhost:3000/oauth/kakao/callback";
 
     when(kakaoLoginService.login("kakao-code", redirectUri))
         .thenThrow(new BusinessException(MemberErrorCode.KAKAO_AUTH_SERVER_ERROR));
 
-    // when
+    // When
     ResultActions response =
         mockMvc.perform(
             post("/api/v1/auth/oauth/kakao")
@@ -1051,7 +1051,7 @@ class AuthControllerTest {
                                                     }
                                                     """));
 
-    // then
+    // Then
     response
         .andExpect(status().isInternalServerError())
         .andExpect(jsonPath("$.success").value(false))
@@ -1061,17 +1061,17 @@ class AuthControllerTest {
   @Test
   @DisplayName("비밀번호 재설정에 성공하면 204를 반환한다")
   void resetsPasswordSuccessfully() throws Exception {
-    // given
+    // Given
     PasswordResetRequest request = new PasswordResetRequest("reset-token", "NewPassword123!");
 
-    // when
+    // When
     ResultActions response =
         mockMvc.perform(
             patch("/api/v1/auth/password")
                 .contentType(MediaType.APPLICATION_JSON)
                 .content(objectMapper.writeValueAsString(request)));
 
-    // then
+    // Then
     response.andExpect(status().isNoContent()).andExpect(content().string(""));
 
     verify(passwordResetService).resetPassword("reset-token", "NewPassword123!");
@@ -1080,17 +1080,17 @@ class AuthControllerTest {
   @Test
   @DisplayName("재설정 토큰이 없으면 400을 반환한다")
   void rejectsMissingResetToken() throws Exception {
-    // given
+    // Given
     PasswordResetRequest request = new PasswordResetRequest(null, "NewPassword123!");
 
-    // when
+    // When
     ResultActions response =
         mockMvc.perform(
             patch("/api/v1/auth/password")
                 .contentType(MediaType.APPLICATION_JSON)
                 .content(objectMapper.writeValueAsString(request)));
 
-    // then
+    // Then
     response
         .andExpect(status().isBadRequest())
         .andExpect(jsonPath("$.code").value("INVALID_REQUEST"));
@@ -1101,7 +1101,7 @@ class AuthControllerTest {
   @Test
   @DisplayName("PASSWORD_RESET 인증 성공 시 resetToken을 반환한다")
   void returnsResetTokenAfterVerification() throws Exception {
-    // given
+    // Given
     EmailVerificationConfirmRequest request =
         new EmailVerificationConfirmRequest(
             "test@test.com", "123456", EmailVerificationPurpose.PASSWORD_RESET);
@@ -1111,14 +1111,14 @@ class AuthControllerTest {
 
     when(emailVerificationService.getVerificationTokenExpirationSeconds()).thenReturn(1800L);
 
-    // when
+    // When
     ResultActions response =
         mockMvc.perform(
             post("/api/v1/auth/emails/verification/confirm")
                 .contentType(MediaType.APPLICATION_JSON)
                 .content(objectMapper.writeValueAsString(request)));
 
-    // then
+    // Then
     response
         .andExpect(status().isOk())
         .andExpect(jsonPath("$.data.resetToken").value("reset-token"))
@@ -1132,19 +1132,19 @@ class AuthControllerTest {
   @Test
   @DisplayName("이메일이 100자를 초과하면 인증번호 확인을 거부한다")
   void rejectsVerificationConfirmEmailExceeding100Characters() throws Exception {
-    // given
+    // Given
     EmailVerificationConfirmRequest request =
         new EmailVerificationConfirmRequest(
             "a".repeat(101) + "@test.com", "123456", EmailVerificationPurpose.SIGNUP);
 
-    // when
+    // When
     ResultActions response =
         mockMvc.perform(
             post("/api/v1/auth/emails/verification/confirm")
                 .contentType(MediaType.APPLICATION_JSON)
                 .content(objectMapper.writeValueAsString(request)));
 
-    // then
+    // Then
     response
         .andExpect(status().isBadRequest())
         .andExpect(jsonPath("$.success").value(false))
@@ -1158,20 +1158,20 @@ class AuthControllerTest {
   @Test
   @DisplayName("동일 이메일의 로그인 요청이 진행 중이면 409를 반환한다")
   void returnsConflictWhenLoginIsInProgress() throws Exception {
-    // given
+    // Given
     LoginRequest request = new LoginRequest("test@test.com", "password");
 
     when(loginRequestService.login(any()))
         .thenThrow(new BusinessException(MemberErrorCode.LOGIN_IN_PROGRESS));
 
-    // when
+    // When
     ResultActions response =
         mockMvc.perform(
             post("/api/v1/auth/login")
                 .contentType(MediaType.APPLICATION_JSON)
                 .content(objectMapper.writeValueAsString(request)));
 
-    // then
+    // Then
     response
         .andExpect(status().isConflict())
         .andExpect(jsonPath("$.success").value(false))

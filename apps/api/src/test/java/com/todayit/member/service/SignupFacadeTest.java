@@ -82,7 +82,7 @@ class SignupFacadeTest {
   @Test
   @DisplayName("GOOGLE 회원가입은 DB 저장 이후 가입 토큰을 무효화한다")
   void signsUpGoogleMember() {
-    // given
+    // Given
     String token = "google-signup-token";
 
     SignupCommand command =
@@ -98,10 +98,10 @@ class SignupFacadeTest {
 
     LoginResult login = stubLogin(member);
 
-    // when
+    // When
     SignupResult result = signupFacade.signup(command, List.of());
 
-    // then
+    // Then
     assertThat(result.member()).isSameAs(member);
     assertThat(result.loginResult()).isEqualTo(login);
 
@@ -118,7 +118,7 @@ class SignupFacadeTest {
   @Test
   @DisplayName("GOOGLE 회원가입 DB 저장 실패 시 가입 토큰을 삭제하지 않는다")
   void preservesTokenWhenGoogleSignupFails() {
-    // given
+    // Given
     String token = "google-signup-token";
 
     SignupCommand command =
@@ -131,7 +131,7 @@ class SignupFacadeTest {
     when(signupService.createGoogleMember(command, identity))
         .thenThrow(new IllegalStateException("DB 저장 실패"));
 
-    // when & then
+    // When & Then
     assertThatThrownBy(() -> signupFacade.signup(command, List.of()))
         .isInstanceOf(IllegalStateException.class);
 
@@ -142,7 +142,7 @@ class SignupFacadeTest {
   @Test
   @DisplayName("가입 성공 후 Redis 정리가 실패해도 회원가입 결과는 유지한다")
   void returnsMemberWhenTokenCleanupFails() {
-    // given
+    // Given
     String token = "google-signup-token";
 
     SignupCommand command =
@@ -162,10 +162,10 @@ class SignupFacadeTest {
 
     LoginResult login = stubLogin(member);
 
-    // when
+    // When
     SignupResult result = signupFacade.signup(command, List.of());
 
-    // then
+    // Then
     assertThat(result.member()).isSameAs(member);
     assertThat(result.loginResult()).isEqualTo(login);
   }
@@ -173,7 +173,7 @@ class SignupFacadeTest {
   @Test
   @DisplayName("KAKAO 회원가입은 DB 저장 후 가입 토큰을 무효화한다")
   void signsUpKakaoMember() {
-    // given
+    // Given
     String token = "kakao-signup-token";
 
     SignupCommand command =
@@ -189,10 +189,10 @@ class SignupFacadeTest {
 
     LoginResult login = stubLogin(member);
 
-    // when
+    // When
     SignupResult result = signupFacade.signup(command, List.of());
 
-    // then
+    // Then
     assertThat(result.member()).isSameAs(member);
     assertThat(result.loginResult()).isEqualTo(login);
 
@@ -208,7 +208,7 @@ class SignupFacadeTest {
   @Test
   @DisplayName("KAKAO 회원가입 실패 시 임시 토큰을 삭제하지 않는다")
   void preservesKakaoTokenWhenSignupFails() {
-    // given
+    // Given
     String token = "kakao-signup-token";
 
     SignupCommand command =
@@ -221,7 +221,7 @@ class SignupFacadeTest {
     when(signupService.createKakaoMember(command, identity))
         .thenThrow(new IllegalStateException("DB 저장 실패"));
 
-    // when & then
+    // When & Then
     assertThatThrownBy(() -> signupFacade.signup(command, List.of()))
         .isInstanceOf(IllegalStateException.class);
 

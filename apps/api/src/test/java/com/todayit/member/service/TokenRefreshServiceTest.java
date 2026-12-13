@@ -57,7 +57,7 @@ class TokenRefreshServiceTest {
   @DisplayName("유효한 Refresh Token이면 두 토큰을 갱신하고 기존 세션을 유지한다")
   void refreshesAccessTokenWithRotatedRefreshToken() {
 
-    // given
+    // Given
     String oldRefreshToken = "old-refresh-token";
     String newRefreshToken = "new-refresh-token";
     String memberId = "member-1";
@@ -86,16 +86,16 @@ class TokenRefreshServiceTest {
     when(refreshTokenService.rotate(oldRefreshToken, memberId))
         .thenReturn(Optional.of(new RefreshTokenResult(newRefreshToken, sessionId)));
 
-    // when
+    // When
     TokenRefreshResult result = tokenRefreshService.refresh(oldRefreshToken);
 
-    // then
+    // Then
     assertEquals(newAccessToken, result.accessToken());
     assertEquals(newRefreshToken, result.refreshToken());
     assertNotEquals(oldRefreshToken, result.refreshToken());
     assertEquals(expiresIn, result.expiresIn());
 
-    // Access Token 생성과 유효 시간 확인이 완료된 뒤 Refresh Token을 회전한다.
+    // Access Token 생성과 유효 시간 확인이 완료된 뒤 Refresh Token을 회전합니다.
     InOrder order = inOrder(jwtTokenProvider, refreshTokenService);
     order.verify(jwtTokenProvider).createAccessToken(memberId, roles, sessionId);
     order.verify(jwtTokenProvider).getAccessTokenExpirationSeconds();
@@ -106,17 +106,17 @@ class TokenRefreshServiceTest {
   @DisplayName("존재하지 않는 Refresh Token이면 갱신을 거부한다")
   void rejectsInvalidRefreshToken() {
 
-    // given
+    // Given
     String refreshToken = "invalid-refresh-token";
 
     // Redis에 Refresh Token 정보가 없는 경우
     when(refreshTokenService.findSession(refreshToken)).thenReturn(Optional.empty());
 
-    // when
+    // When
     BusinessException exception =
         assertThrows(BusinessException.class, () -> tokenRefreshService.refresh(refreshToken));
 
-    // then
+    // Then
     assertEquals(MemberErrorCode.REFRESH_TOKEN_INVALID, exception.getErrorCode());
 
     // 회원 조회 이후 처리는 실행하지 않음
@@ -127,7 +127,7 @@ class TokenRefreshServiceTest {
   @DisplayName("비활성화된 회원은 토큰을 갱신할 수 없다")
   void rejectsInactiveMember() {
 
-    // given
+    // Given
     String refreshToken = "refresh-token";
     String memberId = "member-1";
 
@@ -136,11 +136,11 @@ class TokenRefreshServiceTest {
 
     when(memberRepository.findActiveStatusForUpdate(memberId)).thenReturn(Optional.of(false));
 
-    // when
+    // When
     BusinessException exception =
         assertThrows(BusinessException.class, () -> tokenRefreshService.refresh(refreshToken));
 
-    // then
+    // Then
     assertEquals(MemberErrorCode.REFRESH_TOKEN_INVALID, exception.getErrorCode());
 
     // 비활성 회원의 Refresh Token은 회전하지 않음
@@ -153,7 +153,7 @@ class TokenRefreshServiceTest {
   @DisplayName("유효한 권한이 없는 회원은 토큰 갱신을 거부한다")
   void rejectsMemberWithoutRoles() {
 
-    // given
+    // Given
     String refreshToken = "refresh-token";
     String memberId = "member-1";
 
@@ -165,7 +165,7 @@ class TokenRefreshServiceTest {
     // 회원에게 유효한 권한이 없는 경우
     when(memberRepository.findRoleNamesByMemberId(memberId)).thenReturn(List.of());
 
-    // when & then
+    // When & Then
     assertThrows(IllegalStateException.class, () -> tokenRefreshService.refresh(refreshToken));
 
     // 권한 검증에 실패했으므로 Refresh Token을 교체하지 않음
@@ -230,7 +230,7 @@ class TokenRefreshServiceTest {
   @DisplayName("동시 갱신으로 기존 토큰이 무효화되면 재발급을 거부한다")
   void rejectsConcurrentTokenRotation() {
 
-    // given
+    // Given
     String oldRefreshToken = "old-refresh-token";
     String memberId = "member-1";
     String sessionId = "session-1";
@@ -249,11 +249,11 @@ class TokenRefreshServiceTest {
     // 다른 요청에서 이미 토큰을 회전한 상황
     when(refreshTokenService.rotate(oldRefreshToken, memberId)).thenReturn(Optional.empty());
 
-    // when
+    // When
     BusinessException exception =
         assertThrows(BusinessException.class, () -> tokenRefreshService.refresh(oldRefreshToken));
 
-    // then
+    // Then
     assertEquals(MemberErrorCode.REFRESH_TOKEN_INVALID, exception.getErrorCode());
 
     // Access Token을 생성했더라도 회전 실패 시 토큰을 반환하지 않는다.
@@ -266,18 +266,18 @@ class TokenRefreshServiceTest {
   @Test
   @DisplayName("존재하지 않는 회원은 토큰을 갱신할 수 없다")
   void rejectsMissingMember() {
-    // given
+    // Given
     String refreshToken = "refresh-token";
     String memberId = "missing-member";
     when(refreshTokenService.findSession(refreshToken))
         .thenReturn(Optional.of(new RefreshTokenSession(memberId, "session-1")));
     when(memberRepository.findActiveStatusForUpdate(memberId)).thenReturn(Optional.empty());
 
-    // when
+    // When
     BusinessException exception =
         assertThrows(BusinessException.class, () -> tokenRefreshService.refresh(refreshToken));
 
-    // then
+    // Then
     assertEquals(MemberErrorCode.REFRESH_TOKEN_INVALID, exception.getErrorCode());
     verify(refreshTokenService, never()).rotate(anyString(), anyString());
     verifyNoInteractions(jwtTokenProvider);
