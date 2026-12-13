@@ -25,7 +25,6 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
-import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
@@ -59,10 +58,6 @@ class GoogleLoginServiceTest {
         .thenReturn(Optional.of(member));
 
     when(member.isActive()).thenReturn(true);
-    when(member.getId()).thenReturn("member-1");
-    when(member.getNickname()).thenReturn("테스트");
-
-    when(memberRepository.findRoleNamesByMemberId("member-1")).thenReturn(List.of("USER"));
 
     LoginResult loginResult =
         new LoginResult(
@@ -71,7 +66,7 @@ class GoogleLoginServiceTest {
             "refresh-token",
             1800L);
 
-    when(loginFacade.issueTokens(any(MemberLoginResult.class))).thenReturn(loginResult);
+    when(loginFacade.issueTokensForMember(member)).thenReturn(loginResult);
 
     // When
     GoogleLoginResult result = service.login("code", "redirect-uri");
@@ -81,13 +76,8 @@ class GoogleLoginServiceTest {
     assertThat(result.signupToken()).isNull();
     assertThat(result.loginResult()).isEqualTo(loginResult);
 
-    ArgumentCaptor<MemberLoginResult> memberCaptor =
-        ArgumentCaptor.forClass(MemberLoginResult.class);
-
-    verify(loginFacade).issueTokens(memberCaptor.capture());
-
-    assertThat(memberCaptor.getValue().memberId()).isEqualTo("member-1");
-    assertThat(memberCaptor.getValue().roles()).containsExactly("USER");
+    verify(loginFacade).issueTokensForMember(member);
+    verify(memberRepository, never()).findRoleNamesByMemberId(any());
 
     verify(googleSignupTokenService, never()).issue(any());
   }
@@ -114,7 +104,7 @@ class GoogleLoginServiceTest {
     assertThat(result.loginResult()).isNull();
 
     verify(googleSignupTokenService).issue(identity);
-    verify(loginFacade, never()).issueTokens(any());
+    verify(loginFacade, never()).issueTokensForMember(any());
     verify(memberRepository, never()).save(any());
   }
 
@@ -138,7 +128,7 @@ class GoogleLoginServiceTest {
     // Then
     assertThat(exception.getErrorCode()).isEqualTo(MemberErrorCode.GOOGLE_AUTHENTICATION_FAILED);
 
-    verify(loginFacade, never()).issueTokens(any());
+    verify(loginFacade, never()).issueTokensForMember(any());
     verify(googleSignupTokenService, never()).issue(any());
   }
 
@@ -184,12 +174,8 @@ class GoogleLoginServiceTest {
         .thenReturn(Optional.of(member));
 
     when(member.isActive()).thenReturn(true);
-    when(member.getId()).thenReturn("member-1");
-    when(member.getNickname()).thenReturn("테스트");
 
-    when(memberRepository.findRoleNamesByMemberId("member-1")).thenReturn(List.of("USER"));
-
-    when(loginFacade.issueTokens(any(MemberLoginResult.class)))
+    when(loginFacade.issueTokensForMember(member))
         .thenThrow(new BusinessException(MemberErrorCode.MEMBER_NOT_FOUND));
 
     // When

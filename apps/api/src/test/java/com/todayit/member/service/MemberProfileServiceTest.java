@@ -267,9 +267,8 @@ class MemberProfileServiceTest {
 
     when(region.getRegionId()).thenReturn(1);
 
-    when(regionRepository.findIdsByCodes("11", "110")).thenReturn(List.of(1));
-
-    when(regionRepository.findById(1)).thenReturn(Optional.of(region));
+    when(regionRepository.findBySidoCodeAndSigunguCodeIn("11", List.of("110")))
+        .thenReturn(List.of(region));
 
     MemberProfileCommand command =
         new MemberProfileCommand(
@@ -295,8 +294,8 @@ class MemberProfileServiceTest {
 
     verify(courseQueryService).validateThemes(List.of("조용함", "로맨틱"));
 
-    verify(regionRepository).findIdsByCodes("11", "110");
-    verify(regionRepository).findById(1);
+    verify(regionRepository).findBySidoCodeAndSigunguCodeIn("11", List.of("110"));
+    verify(regionRepository, never()).findById(any());
   }
 
   @Test
@@ -350,7 +349,27 @@ class MemberProfileServiceTest {
 
     assertThat(member.getPreferredRegion()).isNull();
 
-    verify(regionRepository, never()).findIdsByCodes("11", "350");
+    verify(regionRepository, never()).findBySidoCodeAndSigunguCodeIn("11", List.of("350"));
+  }
+
+  @Test
+  @DisplayName("허용된 선호 지역이 DB에 존재하지 않으면 저장을 거부한다")
+  void rejectsMissingPreferredRegion() {
+    // given
+    Member member = Member.createLocal("test@example.com", "encoded-password", "기존닉네임");
+    String memberId = member.getId();
+    when(memberRepository.findByIdForUpdate(memberId)).thenReturn(Optional.of(member));
+    when(regionRepository.findBySidoCodeAndSigunguCodeIn("11", List.of("110")))
+        .thenReturn(List.of());
+
+    MemberProfileCommand command =
+        new MemberProfileCommand(null, List.of(new PreferredRegionCode("11", "110")), null);
+
+    // when & then
+    assertThatThrownBy(() -> service.updateProfile(memberId, command))
+        .isInstanceOf(RegionException.class);
+    verify(memberRepository, never())
+        .updatePreferredRegion(eq(memberId), any(), any(LocalDateTime.class));
   }
 
   @Test

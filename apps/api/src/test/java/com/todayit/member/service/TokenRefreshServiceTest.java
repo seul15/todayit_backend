@@ -4,6 +4,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.never;
@@ -68,8 +69,8 @@ class TokenRefreshServiceTest {
     long expiresIn = 1800L;
 
     // 기존 Refresh Token으로 회원 및 로그인 세션 조회
-    when(refreshTokenService.findSession(oldRefreshToken))
-        .thenReturn(Optional.of(new RefreshTokenSession(memberId, sessionId)));
+    RefreshTokenSession session = new RefreshTokenSession(memberId, sessionId);
+    when(refreshTokenService.findSession(oldRefreshToken)).thenReturn(Optional.of(session));
 
     // 회원 존재 여부 및 활성 상태 확인
     when(memberRepository.findActiveStatusForUpdate(memberId)).thenReturn(Optional.of(true));
@@ -83,7 +84,7 @@ class TokenRefreshServiceTest {
     when(jwtTokenProvider.getAccessTokenExpirationSeconds()).thenReturn(expiresIn);
 
     // 세션 ID는 유지하고 Refresh Token만 변경
-    when(refreshTokenService.rotate(oldRefreshToken, memberId))
+    when(refreshTokenService.rotate(oldRefreshToken, session))
         .thenReturn(Optional.of(new RefreshTokenResult(newRefreshToken, sessionId)));
 
     // When
@@ -99,7 +100,7 @@ class TokenRefreshServiceTest {
     InOrder order = inOrder(jwtTokenProvider, refreshTokenService);
     order.verify(jwtTokenProvider).createAccessToken(memberId, roles, sessionId);
     order.verify(jwtTokenProvider).getAccessTokenExpirationSeconds();
-    order.verify(refreshTokenService).rotate(oldRefreshToken, memberId);
+    order.verify(refreshTokenService).rotate(oldRefreshToken, session);
   }
 
   @Test
@@ -144,7 +145,7 @@ class TokenRefreshServiceTest {
     assertEquals(MemberErrorCode.REFRESH_TOKEN_INVALID, exception.getErrorCode());
 
     // 비활성 회원의 Refresh Token은 회전하지 않음
-    verify(refreshTokenService, never()).rotate(anyString(), anyString());
+    verify(refreshTokenService, never()).rotate(anyString(), any(RefreshTokenSession.class));
 
     verifyNoInteractions(jwtTokenProvider);
   }
@@ -169,7 +170,7 @@ class TokenRefreshServiceTest {
     assertThrows(IllegalStateException.class, () -> tokenRefreshService.refresh(refreshToken));
 
     // 권한 검증에 실패했으므로 Refresh Token을 교체하지 않음
-    verify(refreshTokenService, never()).rotate(anyString(), anyString());
+    verify(refreshTokenService, never()).rotate(anyString(), any(RefreshTokenSession.class));
 
     verifyNoInteractions(jwtTokenProvider);
   }
@@ -196,7 +197,7 @@ class TokenRefreshServiceTest {
 
     // then
     assertSame(failure, exception);
-    verify(refreshTokenService, never()).rotate(anyString(), anyString());
+    verify(refreshTokenService, never()).rotate(anyString(), any(RefreshTokenSession.class));
   }
 
   @Test
@@ -223,7 +224,7 @@ class TokenRefreshServiceTest {
 
     // then
     assertSame(failure, exception);
-    verify(refreshTokenService, never()).rotate(anyString(), anyString());
+    verify(refreshTokenService, never()).rotate(anyString(), any(RefreshTokenSession.class));
   }
 
   @Test
@@ -236,8 +237,8 @@ class TokenRefreshServiceTest {
     String sessionId = "session-1";
     List<String> roles = List.of("USER");
 
-    when(refreshTokenService.findSession(oldRefreshToken))
-        .thenReturn(Optional.of(new RefreshTokenSession(memberId, sessionId)));
+    RefreshTokenSession session = new RefreshTokenSession(memberId, sessionId);
+    when(refreshTokenService.findSession(oldRefreshToken)).thenReturn(Optional.of(session));
 
     when(memberRepository.findActiveStatusForUpdate(memberId)).thenReturn(Optional.of(true));
 
@@ -247,7 +248,7 @@ class TokenRefreshServiceTest {
         .thenReturn("new-access-token");
 
     // 다른 요청에서 이미 토큰을 회전한 상황
-    when(refreshTokenService.rotate(oldRefreshToken, memberId)).thenReturn(Optional.empty());
+    when(refreshTokenService.rotate(oldRefreshToken, session)).thenReturn(Optional.empty());
 
     // When
     BusinessException exception =
@@ -260,7 +261,7 @@ class TokenRefreshServiceTest {
     InOrder order = inOrder(jwtTokenProvider, refreshTokenService);
     order.verify(jwtTokenProvider).createAccessToken(memberId, roles, sessionId);
     order.verify(jwtTokenProvider).getAccessTokenExpirationSeconds();
-    order.verify(refreshTokenService).rotate(oldRefreshToken, memberId);
+    order.verify(refreshTokenService).rotate(oldRefreshToken, session);
   }
 
   @Test
@@ -279,7 +280,7 @@ class TokenRefreshServiceTest {
 
     // Then
     assertEquals(MemberErrorCode.REFRESH_TOKEN_INVALID, exception.getErrorCode());
-    verify(refreshTokenService, never()).rotate(anyString(), anyString());
+    verify(refreshTokenService, never()).rotate(anyString(), any(RefreshTokenSession.class));
     verifyNoInteractions(jwtTokenProvider);
   }
 }

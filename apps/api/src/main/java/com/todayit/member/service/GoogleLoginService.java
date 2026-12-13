@@ -10,8 +10,6 @@ import com.todayit.member.exception.MemberErrorCode;
 import com.todayit.member.repository.MemberRepository;
 import com.todayit.member.service.model.GoogleLoginResult;
 import com.todayit.member.service.model.LoginResult;
-import com.todayit.member.service.model.MemberLoginResult;
-import java.util.List;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
@@ -99,29 +97,11 @@ public class GoogleLoginService {
       throw new BusinessException(MemberErrorCode.GOOGLE_AUTHENTICATION_FAILED);
     }
 
-    // 기존 Google 회원에게 부여된 권한 목록 조회
-    List<String> roles = memberRepository.findRoleNamesByMemberId(member.getId());
-
-    if (roles.isEmpty()) {
-      // 회원 조회 이후 탈퇴가 완료되어 권한이 제거된 경우입니다.
-      if (!memberRepository.existsByIdAndActiveTrue(member.getId())) {
-        LOG.debug("Google 인증 거부: reason=inactiveMember");
-        throw new BusinessException(MemberErrorCode.GOOGLE_AUTHENTICATION_FAILED);
-      }
-
-      LOG.error("Google 회원의 권한 조회 결과가 비어 있습니다. memberId={}", member.getId());
-      throw new IllegalStateException("회원 권한 정보가 없습니다.");
-    }
-
-    // Google 인증 및 회원 상태 검증이 완료된 정보를 로그인 결과 모델로 변환
-    MemberLoginResult authenticatedMember =
-        new MemberLoginResult(member.getId(), member.getNickname(), false, roles);
-
-    // LOCAL 로그인과 동일한 방식으로 Access Token 및 Refresh Token 발급
+    // 기존 공통 토큰 발급 로직에서 회원 활성 상태와 권한을 확인합니다.
     LoginResult loginResult;
 
     try {
-      loginResult = loginFacade.issueTokens(authenticatedMember);
+      loginResult = loginFacade.issueTokensForMember(member);
     } catch (BusinessException exception) {
       // 토큰 발급 직전에 탈퇴한 회원도 기존 Google 인증 실패 응답으로 처리합니다.
       if (exception.getErrorCode() == MemberErrorCode.MEMBER_NOT_FOUND) {

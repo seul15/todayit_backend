@@ -263,18 +263,6 @@ public class RefreshTokenService {
   }
 
   /**
-   * Refresh Token에 연결된 회원 식별자를 조회합니다.
-   *
-   * <p>Refresh Token 해시로 세션 ID를 찾은 뒤 해당 세션에 연결된 회원 식별자를 조회합니다.
-   *
-   * @param token 조회할 Refresh Token
-   * @return 회원 식별자, 토큰이 존재하지 않으면 empty
-   */
-  public Optional<String> findMemberId(String token) {
-    return findSession(token).map(RefreshTokenSession::memberId);
-  }
-
-  /**
    * Refresh Token에 연결된 회원 식별자와 로그인 세션 ID를 함께 조회합니다.
    *
    * <p>조회 이후 토큰이 무효화될 수 있으므로 실제 토큰 회전 시 유효성을 다시 확인해야 합니다.
@@ -298,20 +286,13 @@ public class RefreshTokenService {
    * <p>기존 토큰 검증과 신규 토큰 등록은 Lua 스크립트에서 원자적으로 처리합니다. 동일한 기존 토큰으로 중복 요청이 발생하면 하나의 회전만 성공할 수 있습니다.
    *
    * @param token 기존 Refresh Token
-   * @param memberId Refresh Token을 소유한 회원 식별자
+   * @param session 기존 토큰으로 조회한 회원 및 로그인 세션 정보
    * @return 새로운 Refresh Token과 기존 세션 ID, 회전에 실패하면 empty
    */
-  public Optional<RefreshTokenResult> rotate(String token, String memberId) {
-
-    // 기존 Refresh Token을 해시로 변환
+  public Optional<RefreshTokenResult> rotate(String token, RefreshTokenSession session) {
     String oldTokenHash = hash(token);
-
-    // 기존 토큰이 연결된 로그인 세션 조회
-    String sessionId = redisTemplate.opsForValue().get(TOKEN_KEY_PREFIX + oldTokenHash);
-
-    if (sessionId == null) {
-      return Optional.empty();
-    }
+    String memberId = session.memberId();
+    String sessionId = session.sessionId();
 
     // 새롭게 사용할 Refresh Token 및 해시 생성
     String newToken = generateToken();

@@ -376,16 +376,15 @@ public class MemberProfileService {
       throw new RegionException(RegionErrorCode.INVALID_PATH);
     }
 
-    List<Integer> regionIds =
-        regionRepository.findIdsByCodes(requested.sidoCode(), requested.sigunguCode());
+    List<Region> regions =
+        regionRepository.findBySidoCodeAndSigunguCodeIn(
+            requested.sidoCode(), List.of(requested.sigunguCode()));
 
-    if (regionIds.size() != 1) {
+    if (regions.size() != 1) {
       throw new RegionException(RegionErrorCode.INVALID_PATH);
     }
 
-    return regionRepository
-        .findById(regionIds.get(0))
-        .orElseThrow(() -> new RegionException(RegionErrorCode.INVALID_PATH));
+    return regions.getFirst();
   }
 
   private String validateNicknameChange(Member member, String nickname, LocalDateTime now) {

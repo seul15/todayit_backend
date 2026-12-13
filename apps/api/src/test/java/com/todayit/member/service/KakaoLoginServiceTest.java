@@ -28,7 +28,6 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
-import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
@@ -63,10 +62,6 @@ class KakaoLoginServiceTest {
         .thenReturn(Optional.of(member));
 
     when(member.isActive()).thenReturn(true);
-    when(member.getId()).thenReturn("member-1");
-    when(member.getNickname()).thenReturn("테스트");
-
-    when(memberRepository.findRoleNamesByMemberId("member-1")).thenReturn(List.of("USER"));
 
     LoginResult loginResult =
         new LoginResult(
@@ -75,7 +70,7 @@ class KakaoLoginServiceTest {
             "refresh-token",
             1800L);
 
-    when(loginFacade.issueTokens(any(MemberLoginResult.class))).thenReturn(loginResult);
+    when(loginFacade.issueTokensForMember(member)).thenReturn(loginResult);
 
     // When
     KakaoLoginResult result = service.login("code", "redirect-uri");
@@ -85,14 +80,8 @@ class KakaoLoginServiceTest {
     assertThat(result.signupToken()).isNull();
     assertThat(result.loginResult()).isEqualTo(loginResult);
 
-    ArgumentCaptor<MemberLoginResult> memberCaptor =
-        ArgumentCaptor.forClass(MemberLoginResult.class);
-
-    verify(loginFacade).issueTokens(memberCaptor.capture());
-
-    assertThat(memberCaptor.getValue().memberId()).isEqualTo("member-1");
-
-    assertThat(memberCaptor.getValue().roles()).containsExactly("USER");
+    verify(loginFacade).issueTokensForMember(member);
+    verify(memberRepository, never()).findRoleNamesByMemberId(any());
 
     verify(kakaoSignupTokenService, never()).issue(any());
   }
@@ -121,7 +110,7 @@ class KakaoLoginServiceTest {
     assertThat(result.loginResult()).isNull();
 
     verify(kakaoSignupTokenService).issue(identity);
-    verify(loginFacade, never()).issueTokens(any());
+    verify(loginFacade, never()).issueTokensForMember(any());
     verify(memberRepository, never()).save(any());
   }
 
@@ -147,7 +136,7 @@ class KakaoLoginServiceTest {
     // Then
     assertThat(exception.getErrorCode()).isEqualTo(MemberErrorCode.KAKAO_AUTHENTICATION_FAILED);
 
-    verify(loginFacade, never()).issueTokens(any());
+    verify(loginFacade, never()).issueTokensForMember(any());
     verify(kakaoSignupTokenService, never()).issue(any());
   }
 
@@ -186,11 +175,8 @@ class KakaoLoginServiceTest {
         .thenReturn(Optional.of(member));
 
     when(member.isActive()).thenReturn(true);
-    when(member.getId()).thenReturn("member-1");
-
-    when(memberRepository.findRoleNamesByMemberId("member-1")).thenReturn(List.of());
-
-    when(memberRepository.existsByIdAndActiveTrue("member-1")).thenReturn(true);
+    when(loginFacade.issueTokensForMember(member))
+        .thenThrow(new IllegalStateException("회원 권한 정보가 없습니다."));
 
     // When
     IllegalStateException exception =
@@ -199,7 +185,8 @@ class KakaoLoginServiceTest {
     // Then
     assertThat(exception.getMessage()).isEqualTo("회원 권한 정보가 없습니다.");
 
-    verify(loginFacade, never()).issueTokens(any());
+    verify(loginFacade).issueTokensForMember(member);
+    verify(memberRepository, never()).findRoleNamesByMemberId(any());
   }
 
   @ParameterizedTest
@@ -256,12 +243,8 @@ class KakaoLoginServiceTest {
         .thenReturn(Optional.of(member));
 
     when(member.isActive()).thenReturn(true);
-    when(member.getId()).thenReturn("member-1");
-    when(member.getNickname()).thenReturn("테스트");
 
-    when(memberRepository.findRoleNamesByMemberId("member-1")).thenReturn(List.of("USER"));
-
-    when(loginFacade.issueTokens(any(MemberLoginResult.class)))
+    when(loginFacade.issueTokensForMember(member))
         .thenThrow(new BusinessException(MemberErrorCode.MEMBER_NOT_FOUND));
 
     // When

@@ -9,6 +9,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.anyList;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -173,30 +174,6 @@ class RefreshTokenServiceTest {
   }
 
   @Test
-  @DisplayName("Refresh Token에 연결된 회원 식별자를 조회한다")
-  void findsMemberIdByRefreshToken() {
-
-    // Given
-    String token = "refresh-token";
-    String sessionId = "session-1";
-    String memberId = "member-1";
-
-    when(redisTemplate.opsForValue()).thenReturn(valueOperations);
-
-    // Refresh Token 해시로 세션 ID 조회
-    when(valueOperations.get("auth:refresh:token:" + hash(token))).thenReturn(sessionId);
-
-    // 세션 ID로 회원 ID 조회
-    when(valueOperations.get("auth:refresh:" + sessionId)).thenReturn(memberId);
-
-    // When
-    Optional<String> result = refreshTokenService.findMemberId(token);
-
-    // Then
-    assertEquals(Optional.of(memberId), result);
-  }
-
-  @Test
   @DisplayName("Refresh Token에 연결된 회원과 로그인 세션 식별자를 함께 조회한다")
   void findsSessionByRefreshToken() {
     // given
@@ -233,7 +210,7 @@ class RefreshTokenServiceTest {
   }
 
   @Test
-  @DisplayName("존재하지 않는 Refresh Token은 회원을 조회할 수 없다")
+  @DisplayName("존재하지 않는 Refresh Token은 로그인 세션을 조회할 수 없다")
   void rejectsUnknownRefreshToken() {
 
     // Given
@@ -242,7 +219,7 @@ class RefreshTokenServiceTest {
     // Redis에 토큰 조회 정보가 없으면 null 반환
 
     // When
-    Optional<String> result = refreshTokenService.findMemberId("unknown-token");
+    Optional<RefreshTokenSession> result = refreshTokenService.findSession("unknown-token");
 
     // Then
     assertTrue(result.isEmpty());
@@ -257,11 +234,6 @@ class RefreshTokenServiceTest {
     String memberId = "member-1";
     String sessionId = "session-1";
 
-    when(redisTemplate.opsForValue()).thenReturn(valueOperations);
-
-    // 기존 Refresh Token에 연결된 세션 조회
-    when(valueOperations.get("auth:refresh:token:" + hash(oldToken))).thenReturn(sessionId);
-
     // Redis Lua 스크립트에서 토큰 회전 성공 반환
     when(redisTemplate.execute(
             ArgumentMatchers.<RedisScript<Long>>any(),
@@ -273,11 +245,15 @@ class RefreshTokenServiceTest {
         .thenReturn(1L);
 
     // When
-    RefreshTokenResult result = refreshTokenService.rotate(oldToken, memberId).orElseThrow();
+    RefreshTokenResult result =
+        refreshTokenService
+            .rotate(oldToken, new RefreshTokenSession(memberId, sessionId))
+            .orElseThrow();
 
     // Then
     assertNotEquals(oldToken, result.token());
     assertEquals(sessionId, result.sessionId());
+    verify(redisTemplate, never()).opsForValue();
 
     // 기존 토큰을 새 토큰으로 교체하는 Redis 작업 검증
     verify(redisTemplate)
@@ -295,22 +271,6 @@ class RefreshTokenServiceTest {
             eq(hash(result.token())));
   }
 
-  @Test
-  @DisplayName("이미 무효화된 Refresh Token은 회전할 수 없다")
-  void rejectsAlreadyRotatedToken() {
-
-    // Given
-    when(redisTemplate.opsForValue()).thenReturn(valueOperations);
-
-    // 회전이 끝난 기존 토큰은 Redis에서 조회되지 않음
-
-    // When
-    Optional<RefreshTokenResult> result = refreshTokenService.rotate("old-token", "member-1");
-
-    // Then
-    assertTrue(result.isEmpty());
-  }
-
   @ParameterizedTest
   @NullSource
   @ValueSource(longs = {0L})
@@ -321,10 +281,6 @@ class RefreshTokenServiceTest {
     // Given
     String oldToken = "old-refresh-token";
     String sessionId = "session-1";
-
-    when(redisTemplate.opsForValue()).thenReturn(valueOperations);
-
-    when(valueOperations.get("auth:refresh:token:" + hash(oldToken))).thenReturn(sessionId);
 
     // 0은 갱신 거부, null은 실행 결과 미확인입니다.
     when(redisTemplate.execute(
@@ -337,7 +293,8 @@ class RefreshTokenServiceTest {
         .thenReturn(rotated);
 
     // When
-    Optional<RefreshTokenResult> result = refreshTokenService.rotate(oldToken, "member-1");
+    Optional<RefreshTokenResult> result =
+        refreshTokenService.rotate(oldToken, new RefreshTokenSession("member-1", sessionId));
 
     // Then
     assertTrue(result.isEmpty());

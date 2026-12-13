@@ -93,7 +93,7 @@ public class TokenRefreshService {
     // 기존 토큰을 다시 검증하고 새 Refresh Token으로 원자적으로 교체합니다.
     RefreshTokenResult rotatedToken =
         refreshTokenService
-            .rotate(refreshToken, memberId)
+            .rotate(refreshToken, session)
             .orElseThrow(
                 () -> {
                   LOG.debug("토큰 갱신 거부: reason=rotationRejected");

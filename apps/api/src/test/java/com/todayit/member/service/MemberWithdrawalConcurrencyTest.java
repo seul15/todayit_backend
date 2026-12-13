@@ -17,6 +17,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 import com.todayit.common.auth.jwt.JwtTokenProvider;
 import com.todayit.common.auth.token.RefreshTokenService;
+import com.todayit.common.auth.token.RefreshTokenSession;
 import com.todayit.common.exception.BusinessException;
 import com.todayit.common.exception.InvalidRequestException;
 import com.todayit.common.file.client.FileStorage;
@@ -236,7 +237,7 @@ class MemberWithdrawalConcurrencyTest {
                 refreshTokenService.isSessionActive(
                     jwtTokenProvider.getSessionId(issued.accessToken()), memberId))
             .isFalse();
-        assertThat(refreshTokenService.findMemberId(issued.refreshToken())).isEmpty();
+        assertThat(refreshTokenService.findSession(issued.refreshToken())).isEmpty();
       } finally {
         continueCreate.countDown();
       }
@@ -856,7 +857,8 @@ class MemberWithdrawalConcurrencyTest {
     otherMemberId = newMember.getId();
 
     assertThat(signup.loginResult()).isNotNull();
-    assertThat(refreshTokenService.findMemberId(signup.loginResult().refreshToken()))
+    assertThat(refreshTokenService.findSession(signup.loginResult().refreshToken()))
+        .map(RefreshTokenSession::memberId)
         .contains(newMember.getId());
     assertThat(newMember.getId()).isNotEqualTo(memberId);
     assertThat(newMember.getProviderUserId()).isEqualTo(providerId);
@@ -942,7 +944,8 @@ class MemberWithdrawalConcurrencyTest {
       assertThat(result.loginResult()).isNull();
     } else {
       assertThat(jwtTokenProvider.validateToken(result.loginResult().accessToken())).isTrue();
-      assertThat(refreshTokenService.findMemberId(result.loginResult().refreshToken()))
+      assertThat(refreshTokenService.findSession(result.loginResult().refreshToken()))
+          .map(RefreshTokenSession::memberId)
           .contains(otherMemberId);
     }
 
@@ -974,7 +977,8 @@ class MemberWithdrawalConcurrencyTest {
                 Long.class,
                 otherMemberId))
         .isZero();
-    assertThat(refreshTokenService.findMemberId(result.loginResult().refreshToken()))
+    assertThat(refreshTokenService.findSession(result.loginResult().refreshToken()))
+        .map(RefreshTokenSession::memberId)
         .contains(otherMemberId);
   }
 
@@ -1010,7 +1014,9 @@ class MemberWithdrawalConcurrencyTest {
     String refreshToken = signup.get("refreshToken").asText();
 
     assertThat(accessToken).isNotBlank();
-    assertThat(refreshTokenService.findMemberId(refreshToken)).contains(otherMemberId);
+    assertThat(refreshTokenService.findSession(refreshToken))
+        .map(RefreshTokenSession::memberId)
+        .contains(otherMemberId);
 
     mockMvc
         .perform(get("/api/v1/members/me").header("Authorization", "Bearer " + accessToken))
@@ -1061,7 +1067,7 @@ class MemberWithdrawalConcurrencyTest {
           .perform(get("/api/v1/members/me").header("Authorization", "Bearer " + token))
           .andExpect(status().isUnauthorized());
     }
-    assertThat(refreshTokenService.findMemberId(newRefreshToken)).isEmpty();
+    assertThat(refreshTokenService.findSession(newRefreshToken)).isEmpty();
   }
 
   @Test
@@ -1443,15 +1449,34 @@ class MemberWithdrawalConcurrencyTest {
 
     // then
     assertThat(exception).isSameAs(failure);
-    assertThat(refreshTokenService.findMemberId(login.refreshToken())).contains(memberId);
+    assertThat(refreshTokenService.findSession(login.refreshToken()))
+        .map(RefreshTokenSession::memberId)
+        .contains(memberId);
     assertThat(refreshTokenService.isSessionActive(sessionId, memberId)).isTrue();
 
     TokenRefreshResult refreshed = tokenRefreshService.refresh(login.refreshToken());
 
     assertThat(refreshed.refreshToken()).isNotEqualTo(login.refreshToken());
-    assertThat(refreshTokenService.findMemberId(login.refreshToken())).isEmpty();
-    assertThat(refreshTokenService.findMemberId(refreshed.refreshToken())).contains(memberId);
+    assertThat(refreshTokenService.findSession(login.refreshToken())).isEmpty();
+    assertThat(refreshTokenService.findSession(refreshed.refreshToken()))
+        .map(RefreshTokenSession::memberId)
+        .contains(memberId);
     assertThat(jwtTokenProvider.getSessionId(refreshed.accessToken())).isEqualTo(sessionId);
+  }
+
+  @Test
+  @DisplayName("이전 세션 조회 결과로 이미 회전된 Refresh Token을 재사용할 수 없다")
+  void rejectsRotationWithStaleSession() {
+    // given
+    LoginResult login = loginFacade.issueTokens(authenticatedMember());
+    RefreshTokenSession session =
+        refreshTokenService.findSession(login.refreshToken()).orElseThrow();
+
+    TokenRefreshResult refreshed = tokenRefreshService.refresh(login.refreshToken());
+
+    // when & then
+    assertThat(refreshTokenService.rotate(login.refreshToken(), session)).isEmpty();
+    assertThat(refreshTokenService.findSession(refreshed.refreshToken())).contains(session);
   }
 
   @Test
@@ -1460,6 +1485,8 @@ class MemberWithdrawalConcurrencyTest {
 
     // Given
     LoginResult login = loginFacade.issueTokens(authenticatedMember());
+    RefreshTokenSession session =
+        refreshTokenService.findSession(login.refreshToken()).orElseThrow();
 
     CountDownLatch beforeRotate = new CountDownLatch(1);
     CountDownLatch continueRotate = new CountDownLatch(1);
@@ -1470,7 +1497,7 @@ class MemberWithdrawalConcurrencyTest {
               return invocation.callRealMethod();
             })
         .when(refreshTokenService)
-        .rotate(login.refreshToken(), memberId);
+        .rotate(login.refreshToken(), session);
 
     try (ExecutorService executor = Executors.newFixedThreadPool(2)) {
 
@@ -1495,9 +1522,9 @@ class MemberWithdrawalConcurrencyTest {
         assertInactiveMember();
         assertNoLoginSessions();
 
-        assertThat(refreshTokenService.findMemberId(login.refreshToken())).isEmpty();
+        assertThat(refreshTokenService.findSession(login.refreshToken())).isEmpty();
 
-        assertThat(refreshTokenService.findMemberId(refreshed.refreshToken())).isEmpty();
+        assertThat(refreshTokenService.findSession(refreshed.refreshToken())).isEmpty();
 
         assertThat(
                 refreshTokenService.isSessionActive(
@@ -1662,7 +1689,8 @@ class MemberWithdrawalConcurrencyTest {
     otherMemberId = newMember.getId();
 
     assertThat(signup.loginResult()).isNotNull();
-    assertThat(refreshTokenService.findMemberId(signup.loginResult().refreshToken()))
+    assertThat(refreshTokenService.findSession(signup.loginResult().refreshToken()))
+        .map(RefreshTokenSession::memberId)
         .contains(newMember.getId());
 
     assertThat(newMember.getId()).isNotEqualTo(memberId);
@@ -1731,7 +1759,8 @@ class MemberWithdrawalConcurrencyTest {
     otherMemberId = newMember.getId();
 
     assertThat(signup.loginResult()).isNotNull();
-    assertThat(refreshTokenService.findMemberId(signup.loginResult().refreshToken()))
+    assertThat(refreshTokenService.findSession(signup.loginResult().refreshToken()))
+        .map(RefreshTokenSession::memberId)
         .contains(newMember.getId());
 
     assertThat(newMember.getId()).isNotEqualTo(memberId);

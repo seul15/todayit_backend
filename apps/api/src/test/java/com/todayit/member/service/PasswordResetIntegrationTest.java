@@ -9,6 +9,7 @@ import static org.mockito.Mockito.verify;
 
 import com.todayit.common.auth.service.LoginAttemptService;
 import com.todayit.common.auth.token.RefreshTokenService;
+import com.todayit.common.auth.token.RefreshTokenSession;
 import com.todayit.member.client.external.ResendEmailClient;
 import com.todayit.member.exception.InvalidEmailVerificationTokenException;
 import com.todayit.member.exception.LoginFailedException;
@@ -163,7 +164,9 @@ class PasswordResetIntegrationTest {
     assertThat(loginAttemptService.isLocked(email)).isFalse();
 
     // 정책에 따라 기존 Refresh Token은 삭제하지 않습니다.
-    assertThat(refreshTokenService.findMemberId(existingLogin.refreshToken())).contains(memberId);
+    assertThat(refreshTokenService.findSession(existingLogin.refreshToken()))
+        .map(RefreshTokenSession::memberId)
+        .contains(memberId);
 
     // 재설정 성공 후 동일 토큰 재사용은 불가능해야 합니다.
     assertThrows(

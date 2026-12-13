@@ -243,4 +243,25 @@ class LoginFacadeTest {
     order.verify(memberLoginService).createLoginResult(member);
     order.verify(refreshTokenService).create(member.getId());
   }
+
+  @Test
+  @DisplayName("회원 권한을 확인할 수 없으면 로그인 세션을 생성하지 않는다")
+  void rejectsTokenIssuanceForMemberWithoutRoles() {
+    // given
+    Member member = Member.createLocal("test@example.com", "encoded-password", "테스트");
+    IllegalStateException failure = new IllegalStateException("회원 권한 정보가 없습니다.");
+
+    when(memberLoginService.createLoginResult(member)).thenThrow(failure);
+
+    // when
+    IllegalStateException exception =
+        assertThrows(IllegalStateException.class, () -> loginFacade.issueTokensForMember(member));
+
+    // then
+    assertSame(failure, exception);
+    InOrder order = inOrder(memberLoginService);
+    order.verify(memberLoginService).validateActiveMemberForTokenIssuance(member.getId());
+    order.verify(memberLoginService).createLoginResult(member);
+    verifyNoInteractions(refreshTokenService, jwtTokenProvider);
+  }
 }

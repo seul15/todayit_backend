@@ -70,16 +70,8 @@ public class MemberLoginService {
     Member member =
         memberRepository.findByEmailAndProviderForUpdate(email, MemberProvider.LOCAL).orElse(null);
 
-    if (member == null) {
-      // 회원이 없어도 BCrypt 검증을 수행해 로그인 응답 시간 차이를 줄임
-      performDummyPasswordCheck(password);
-      LOG.debug("LOCAL 인증 거부: code={}", MemberErrorCode.LOGIN_FAILED.code());
-      throw new LoginFailedException();
-    }
-
-    // 탈퇴 등으로 비활성화된 회원은 로그인 실패
-    if (!member.isActive()) {
-      // 비활성 회원도 BCrypt 검증을 수행해 계정 상태에 따른 응답 시간 차이를 줄임
+    if (member == null || !member.isActive()) {
+      // 미가입·비활성 회원도 BCrypt 검증을 수행해 계정 상태에 따른 응답 시간 차이를 줄입니다.
       performDummyPasswordCheck(password);
       LOG.debug("LOCAL 인증 거부: code={}", MemberErrorCode.LOGIN_FAILED.code());
       throw new LoginFailedException();
