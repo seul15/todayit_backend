@@ -241,7 +241,7 @@ public class AuthController implements AuthApiDocs {
   }
 
   /**
-   * 이미지 없는 JSON 회원가입을 처리합니다.
+   * 이미지 없는 JSON 회원가입을 처리한다.
    *
    * @param request 회원가입 요청
    * @return HTTP 201과 생성된 회원 정보 및 로그인 토큰 발급 결과
@@ -255,9 +255,9 @@ public class AuthController implements AuthApiDocs {
   }
 
   /**
-   * 프로필 이미지가 포함된 회원가입을 처리합니다.
+   * 프로필 이미지가 포함된 회원가입을 처리한다.
    *
-   * <p>request 파트는 application/json이며 파일 파트는 선택 사항입니다. 두 요청 형식은 AuthApiDocs의 동일한 회원가입 명세로 제공합니다.
+   * <p>request 파트는 application/json이며 파일 파트는 선택 사항이다. 두 요청 형식은 AuthApiDocs의 동일한 회원가입 명세로 제공한다.
    *
    * @param request 회원가입 요청
    * @param files 선택한 프로필 이미지 파일 목록. 최대 1개이며 미첨부 시 null
@@ -274,7 +274,7 @@ public class AuthController implements AuthApiDocs {
   }
 
   /**
-   * JSON과 Multipart 회원가입의 공통 요청 검증 및 응답 변환을 수행합니다.
+   * JSON과 Multipart 회원가입의 공통 요청 검증 및 응답 변환을 수행한다.
    *
    * @param request 회원가입 요청
    * @param files 선택한 프로필 이미지 파일 목록

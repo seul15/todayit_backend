@@ -1133,7 +1133,7 @@ class MemberWithdrawalConcurrencyTest {
                         request.nickname());
                 otherMemberId = createdMemberId;
 
-                // 외부 업로드가 완료되기 전에 별도 트랜잭션에서 탈퇴를 커밋합니다.
+                // 외부 업로드가 완료되기 전에 별도 트랜잭션에서 탈퇴를 커밋한다.
                 executor
                     .submit(() -> memberProfileFacade.withdraw(createdMemberId))
                     .get(15, TimeUnit.SECONDS);
@@ -1289,7 +1289,7 @@ class MemberWithdrawalConcurrencyTest {
   }
 
   /**
-   * 오류 응답의 OpenAPI 스키마와 실제 오류 예시를 확인합니다.
+   * 오류 응답의 OpenAPI 스키마와 실제 오류 예시를 확인한다.
    *
    * @param response OpenAPI 응답 정의
    * @param code 예상 오류 코드

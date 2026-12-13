@@ -593,7 +593,7 @@ public interface AuthApiDocs {
           String email);
 
   /**
-   * LOCAL·GOOGLE·KAKAO 회원가입, 선택적 프로필 이미지 등록 및 자동 로그인을 처리합니다.
+   * LOCAL·GOOGLE·KAKAO 회원가입, 선택적 프로필 이미지 등록 및 자동 로그인을 처리한다.
    *
    * @param request 회원가입 요청
    * @return 회원 정보, 프로필 이미지 등록 결과와 로그인 토큰

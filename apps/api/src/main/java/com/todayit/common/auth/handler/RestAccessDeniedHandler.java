@@ -13,7 +13,7 @@ import org.springframework.security.web.access.AccessDeniedHandler;
 import org.springframework.stereotype.Component;
 import tools.jackson.databind.json.JsonMapper;
 
-/** 인증된 사용자의 접근 권한 부족 오류를 공통 JSON 응답으로 반환합니다. */
+/** 인증된 사용자의 접근 권한 부족 오류를 공통 JSON 응답으로 반환한다. */
 @Component
 public class RestAccessDeniedHandler implements AccessDeniedHandler {
 
@@ -25,7 +25,7 @@ public class RestAccessDeniedHandler implements AccessDeniedHandler {
   private final JsonMapper jsonMapper;
 
   /**
-   * 공통 오류 응답을 JSON으로 변환할 객체를 주입받습니다.
+   * 공통 오류 응답을 JSON으로 변환할 객체를 주입받는다.
    *
    * @param jsonMapper JSON 변환 객체
    */

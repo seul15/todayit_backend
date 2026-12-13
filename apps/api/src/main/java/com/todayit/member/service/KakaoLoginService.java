@@ -101,7 +101,7 @@ public class KakaoLoginService {
       throw new BusinessException(MemberErrorCode.KAKAO_AUTHENTICATION_FAILED);
     }
 
-    // 기존 공통 토큰 발급 로직에서 회원 활성 상태와 권한을 확인합니다.
+    // 기존 공통 토큰 발급 로직에서 회원 활성 상태와 권한을 확인한다.
     LoginResult loginResult;
 
     try {

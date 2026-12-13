@@ -205,8 +205,8 @@ public class RefreshTokenService {
   /**
    * 회원의 로그인 세션과 최초 Refresh Token을 생성합니다.
    *
-   * <p>Refresh Token과 세션 ID를 각각 생성하여 Redis에 저장합니다. 토큰이 회전해도 세션 ID는 유지합니다. 생성 결과가 불명확하면 해당 요청의 세션만
-   * 보상 삭제하며, 기존 키 충돌로 생성이 거부되면 삭제하지 않습니다.
+   * <p>Refresh Token과 세션 ID를 각각 생성하여 Redis에 저장한다. 토큰이 회전해도 세션 ID는 유지한다. 생성 결과가 불명확하면 해당 요청의 세션만 보상
+   * 삭제하며, 기존 키 충돌로 생성이 거부되면 삭제하지 않는다.
    *
    * @param memberId 로그인한 회원 식별자
    * @return 생성된 Refresh Token과 로그인 세션 ID
@@ -240,7 +240,7 @@ public class RefreshTokenService {
               sessionId,
               tokenHash);
     } catch (DataAccessException exception) {
-      // Redis가 저장한 뒤 응답을 잃었을 수 있으므로 이번 요청의 세션만 정리를 시도합니다.
+      // Redis가 저장한 뒤 응답을 잃었을 수 있으므로 이번 요청의 세션만 정리를 시도한다.
       cleanupUnconfirmedSession(tokenHash, sessionId, memberId, exception);
       throw exception;
     }
@@ -249,7 +249,7 @@ public class RefreshTokenService {
       DataAccessResourceFailureException exception =
           new DataAccessResourceFailureException("로그인 세션 생성에 실패했습니다.");
 
-      // 0은 기존 키와 충돌하여 저장하지 않았다는 결과이므로 삭제하지 않습니다.
+      // 0은 기존 키와 충돌하여 저장하지 않았다는 결과이므로 삭제하지 않는다.
       if (!Long.valueOf(0L).equals(created)) {
         cleanupUnconfirmedSession(tokenHash, sessionId, memberId, exception);
       }
@@ -263,9 +263,9 @@ public class RefreshTokenService {
   }
 
   /**
-   * Refresh Token에 연결된 회원 식별자와 로그인 세션 ID를 함께 조회합니다.
+   * Refresh Token에 연결된 회원 식별자와 로그인 세션 ID를 함께 조회한다.
    *
-   * <p>조회 이후 토큰이 무효화될 수 있으므로 실제 토큰 회전 시 유효성을 다시 확인해야 합니다.
+   * <p>조회 이후 토큰이 무효화될 수 있으므로 실제 토큰 회전 시 유효성을 다시 확인해야 한다.
    *
    * @param token 조회할 Refresh Token
    * @return 회원 및 로그인 세션 정보, 토큰 또는 세션이 존재하지 않으면 empty
@@ -354,9 +354,9 @@ public class RefreshTokenService {
   }
 
   /**
-   * 생성 결과가 불명확한 로그인 세션에 대해 보상 삭제를 시도합니다.
+   * 생성 결과가 불명확한 로그인 세션에 대해 보상 삭제를 시도한다.
    *
-   * <p>Redis 응답을 받지 못했더라도 요청이 실행되었을 수 있습니다. 정리 실패가 원래 예외를 덮어쓰지 않도록 합니다.
+   * <p>Redis 응답을 받지 못했더라도 요청이 실행되었을 수 있다. 정리 실패가 원래 예외를 덮어쓰지 않도록 한다.
    *
    * @param tokenHash 이번 요청에서 생성한 Refresh Token 해시
    * @param sessionId 이번 요청에서 생성한 세션 식별자
@@ -380,10 +380,10 @@ public class RefreshTokenService {
   }
 
   /**
-   * 회원, 세션 및 현재 토큰의 소유 관계가 일치하는 Redis 로그인 세션만 삭제합니다.
+   * 회원, 세션 및 현재 토큰의 소유 관계가 일치하는 Redis 로그인 세션만 삭제한다.
    *
-   * <p>삭제 결과가 null이면 정리 성공 여부를 확인할 수 없으므로 경고를 기록합니다. 소유 관계 불일치 또는 이미 삭제된 경우의 0은 기존 로그아웃 정책과 동일하게 정상
-   * 처리합니다.
+   * <p>삭제 결과가 null이면 정리 성공 여부를 확인할 수 없으므로 경고를 기록한다. 소유 관계 불일치 또는 이미 삭제된 경우의 0은 기존 로그아웃 정책과 동일하게 정상
+   * 처리한다.
    *
    * @param tokenHash Refresh Token 해시
    * @param sessionId 로그인 세션 식별자

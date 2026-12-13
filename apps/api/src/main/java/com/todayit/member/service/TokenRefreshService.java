@@ -46,8 +46,8 @@ public class TokenRefreshService {
    *
    * <p>회원 행을 잠근 상태에서 활성 여부와 권한을 확인하고 토큰을 회전하여 회원 탈퇴와 동시에 진행되는 경우에도 인증 정보의 일관성을 유지합니다.
    *
-   * <p>기존 세션 ID로 Access Token을 먼저 생성하고, 성공한 경우에만 Refresh Token을 회전합니다. 회전 실패 시 생성한 Access Token을
-   * 반환하지 않습니다.
+   * <p>기존 세션 ID로 Access Token을 먼저 생성하고, 성공한 경우에만 Refresh Token을 회전한다. 회전 실패 시 생성한 Access Token을
+   * 반환하지 않는다.
    *
    * @param refreshToken 클라이언트가 전달한 기존 Refresh Token
    * @return 새 Access Token, 새 Refresh Token 및 Access Token 유효 시간
@@ -85,12 +85,12 @@ public class TokenRefreshService {
       throw new IllegalStateException("회원 권한 정보가 없습니다.");
     }
 
-    // JWT 생성에 실패해도 기존 Refresh Token을 사용할 수 있도록 먼저 생성합니다.
+    // JWT 생성에 실패해도 기존 Refresh Token을 사용할 수 있도록 먼저 생성한다.
     String accessToken = jwtTokenProvider.createAccessToken(memberId, roles, session.sessionId());
 
     long expiresIn = jwtTokenProvider.getAccessTokenExpirationSeconds();
 
-    // 기존 토큰을 다시 검증하고 새 Refresh Token으로 원자적으로 교체합니다.
+    // 기존 토큰을 다시 검증하고 새 Refresh Token으로 원자적으로 교체한다.
     RefreshTokenResult rotatedToken =
         refreshTokenService
             .rotate(refreshToken, session)

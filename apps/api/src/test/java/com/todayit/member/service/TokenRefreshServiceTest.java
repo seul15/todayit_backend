@@ -96,7 +96,7 @@ class TokenRefreshServiceTest {
     assertNotEquals(oldRefreshToken, result.refreshToken());
     assertEquals(expiresIn, result.expiresIn());
 
-    // Access Token 생성과 유효 시간 확인이 완료된 뒤 Refresh Token을 회전합니다.
+    // Access Token 생성과 유효 시간 확인이 완료된 뒤 Refresh Token을 회전한다.
     InOrder order = inOrder(jwtTokenProvider, refreshTokenService);
     order.verify(jwtTokenProvider).createAccessToken(memberId, roles, sessionId);
     order.verify(jwtTokenProvider).getAccessTokenExpirationSeconds();

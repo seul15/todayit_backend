@@ -26,9 +26,9 @@ public record SignupCommand(
     Map<String, Boolean> agreements) {
 
   /**
-   * 닉네임을 정규화하고 약관 동의 정보를 방어적으로 복사합니다.
+   * 닉네임을 정규화하고 약관 동의 정보를 방어적으로 복사한다.
    *
-   * <p>HTTP 요청을 거치지 않더라도 닉네임 앞뒤 공백을 제거합니다. 약관의 null 동의값은 기존 업무 검증에서 처리할 수 있도록 그대로 보존합니다.
+   * <p>HTTP 요청을 거치지 않더라도 닉네임 앞뒤 공백을 제거한다. 약관의 null 동의값은 기존 업무 검증에서 처리할 수 있도록 그대로 보존한다.
    *
    * @param provider 회원가입 방식
    * @param email LOCAL 회원 이메일

@@ -78,9 +78,9 @@ public record MemberProfileRequest(
         List<String> preferredThemes) {
 
   /**
-   * 선호 지역과 테마 목록을 방어적으로 복사합니다.
+   * 선호 지역과 테마 목록을 방어적으로 복사한다.
    *
-   * <p>생략한 목록과 잘못된 null 요소를 보존하여 기존 Command 검증에서 처리합니다.
+   * <p>생략한 목록과 잘못된 null 요소를 보존하여 기존 Command 검증에서 처리한다.
    *
    * @param nickname 변경할 닉네임
    * @param preferredRegions 변경할 선호 지역

@@ -9,7 +9,7 @@ import io.swagger.v3.oas.annotations.media.Schema;
 import java.time.LocalDateTime;
 
 /**
- * 회원가입 성공 및 이미지 등록과 자동 로그인 처리 결과를 전달하는 응답입니다.
+ * 회원가입 성공 및 이미지 등록과 자동 로그인 처리 결과를 전달하는 응답이다.
  *
  * @param memberId 회원 식별자
  * @param email 회원 이메일
@@ -127,9 +127,9 @@ public record SignupResponse(
         Long expiresIn) {
 
   /**
-   * 회원가입 및 후속 처리 결과를 회원가입 응답으로 변환합니다.
+   * 회원가입 및 후속 처리 결과를 회원가입 응답으로 변환한다.
    *
-   * <p>이미지 미첨부와 등록 실패를 구분하고, 자동 로그인 실패 시 토큰 관련 필드를 모두 null로 반환합니다.
+   * <p>이미지 미첨부와 등록 실패를 구분하고, 자동 로그인 실패 시 토큰 관련 필드를 모두 null로 반환한다.
    *
    * @param result 회원가입 처리 결과
    * @return 회원가입 응답

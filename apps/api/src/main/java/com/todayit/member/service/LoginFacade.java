@@ -67,7 +67,7 @@ public class LoginFacade {
   }
 
   /**
-   * 인증된 회원의 활성 상태를 잠근 상태에서 다시 확인하고 로그인 토큰을 발급합니다.
+   * 인증된 회원의 활성 상태를 잠근 상태에서 다시 확인하고 로그인 토큰을 발급한다.
    *
    * @param member 인증이 완료된 회원 정보
    * @return 발급된 토큰과 회원 정보
@@ -83,7 +83,7 @@ public class LoginFacade {
   }
 
   /**
-   * 인증 또는 회원가입이 완료된 회원의 권한을 잠금 상태에서 조회하고 토큰을 발급합니다.
+   * 인증 또는 회원가입이 완료된 회원의 권한을 잠금 상태에서 조회하고 토큰을 발급한다.
    *
    * @param member 인증 또는 회원가입이 완료된 회원
    * @return 로그인 토큰과 회원 정보
@@ -99,10 +99,10 @@ public class LoginFacade {
   }
 
   /**
-   * 활성 상태 검증이 완료된 회원에게 로그인 세션과 토큰을 발급합니다.
+   * 활성 상태 검증이 완료된 회원에게 로그인 세션과 토큰을 발급한다.
    *
-   * <p>호출자의 트랜잭션에서 회원 행 잠금이 유지되어야 합니다. Refresh Token 생성 이후 토큰 발급 또는 트랜잭션 완료에 실패하면 해당 요청에서 생성한 세션만
-   * 정리합니다.
+   * <p>호출자의 트랜잭션에서 회원 행 잠금이 유지되어야 한다. Refresh Token 생성 이후 토큰 발급 또는 트랜잭션 완료에 실패하면 해당 요청에서 생성한 세션만
+   * 정리한다.
    *
    * @param member 인증 및 활성 상태 검증이 완료된 회원 정보
    * @return 발급된 토큰과 회원 정보
@@ -121,7 +121,7 @@ public class LoginFacade {
 
       LoginResult result = new LoginResult(member, accessToken, refreshToken.token(), expiresIn);
 
-      // 메서드 반환 후 트랜잭션이 롤백되더라도 발급한 세션만 정리합니다.
+      // 메서드 반환 후 트랜잭션이 롤백되더라도 발급한 세션만 정리한다.
       if (TransactionSynchronizationManager.isSynchronizationActive()) {
         TransactionSynchronizationManager.registerSynchronization(
             new LoginSessionCleanupService(refreshToken, member.memberId()));
@@ -129,16 +129,16 @@ public class LoginFacade {
 
       return result;
     } catch (RuntimeException exception) {
-      // Refresh Token 생성 이후의 실패는 새 세션만 정리하고 원래 예외를 전파합니다.
+      // Refresh Token 생성 이후의 실패는 새 세션만 정리하고 원래 예외를 전파한다.
       cleanupIssuedSession(refreshToken, member.memberId());
       throw exception;
     }
   }
 
   /**
-   * 발급을 완료하지 못한 로그인 세션을 정리합니다.
+   * 발급을 완료하지 못한 로그인 세션을 정리한다.
    *
-   * <p>다른 기기의 정상 세션은 유지합니다. Redis 정리 실패는 원래 발급 실패를 가리지 않도록 기록합니다.
+   * <p>다른 기기의 정상 세션은 유지한다. Redis 정리 실패는 원래 발급 실패를 가리지 않도록 기록한다.
    *
    * @param refreshToken 이번 요청에서 생성한 Refresh Token 및 세션 정보
    * @param memberId 세션 소유 회원 식별자
@@ -155,14 +155,14 @@ public class LoginFacade {
     }
   }
 
-  /** 로그인 토큰 발급 트랜잭션이 커밋되지 않은 경우 생성한 세션을 정리합니다. */
+  /** 로그인 토큰 발급 트랜잭션이 커밋되지 않은 경우 생성한 세션을 정리한다. */
   private final class LoginSessionCleanupService implements TransactionSynchronization {
 
     private final RefreshTokenResult refreshToken;
     private final String memberId;
 
     /**
-     * 정리할 세션과 소유 회원 정보를 보관합니다.
+     * 정리할 세션과 소유 회원 정보를 보관한다.
      *
      * @param refreshToken 이번 요청에서 생성한 Refresh Token 및 세션 정보
      * @param memberId 세션 소유 회원 식별자
@@ -173,7 +173,7 @@ public class LoginFacade {
     }
 
     /**
-     * 롤백되거나 커밋 결과를 확인할 수 없는 경우 세션을 정리합니다.
+     * 롤백되거나 커밋 결과를 확인할 수 없는 경우 세션을 정리한다.
      *
      * @param status 트랜잭션 완료 상태
      */

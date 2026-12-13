@@ -108,7 +108,7 @@ public interface MemberRepository extends JpaRepository<Member, String> {
   Optional<MemberProvider> findActiveProviderById(@Param("memberId") String memberId);
 
   /**
-   * 활성 회원의 프로필 이미지 URL과 수정 시각을 변경합니다.
+   * 활성 회원의 프로필 이미지 URL과 수정 시각을 변경한다.
    *
    * @param memberId 회원 식별자
    * @param profileImage 이미지 URL
@@ -130,7 +130,7 @@ public interface MemberRepository extends JpaRepository<Member, String> {
       @Param("updatedAt") LocalDateTime updatedAt);
 
   /**
-   * 활성 회원의 프로필 이미지를 DB 기본값으로 복원합니다.
+   * 활성 회원의 프로필 이미지를 DB 기본값으로 복원한다.
    *
    * @param memberId 회원 식별자
    * @param updatedAt 수정 시각

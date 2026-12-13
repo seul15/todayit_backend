@@ -33,7 +33,7 @@ import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.multipart.MultipartFile;
 
-/** LOCAL·GOOGLE·KAKAO 회원가입과 프로필 이미지 등록 및 자동 로그인 과정을 조정합니다. */
+/** LOCAL·GOOGLE·KAKAO 회원가입과 프로필 이미지 등록 및 자동 로그인 과정을 조정한다. */
 @Service
 public class SignupFacade {
   private static final Logger LOG = LoggerFactory.getLogger(SignupFacade.class);
@@ -75,11 +75,11 @@ public class SignupFacade {
   }
 
   /**
-   * 회원가입 후 선택한 프로필 이미지를 등록하고 로그인 토큰을 발급합니다.
+   * 회원가입 후 선택한 프로필 이미지를 등록하고 로그인 토큰을 발급한다.
    *
-   * <p>이미지 입력은 회원 생성 전에 검증합니다. 회원 생성 커밋 이후 발생한 파일 또는 토큰 발급 장애는 회원가입 결과와 구분하여 반환합니다.
+   * <p>이미지 입력은 회원 생성 전에 검증한다. 회원 생성 커밋 이후 발생한 파일 또는 토큰 발급 장애는 회원가입 결과와 구분하여 반환한다.
    *
-   * <p>회원, 권한 및 약관 저장이 커밋된 후에만 외부 파일 저장과 토큰 발급을 수행합니다. 확인 가능한 후속 처리 장애가 발생해도 생성한 회원을 삭제하지 않습니다.
+   * <p>회원, 권한 및 약관 저장이 커밋된 후에만 외부 파일 저장과 토큰 발급을 수행한다. 확인 가능한 후속 처리 장애가 발생해도 생성한 회원을 삭제하지 않는다.
    *
    * @param command 회원가입 요청 정보
    * @param files 선택한 프로필 이미지 파일 목록. 미첨부 시 null 또는 빈 목록
@@ -101,7 +101,7 @@ public class SignupFacade {
       fileValidationService.validate(FileRelatedType.MEMBER_PROFILE, files);
     }
 
-    // 회원 생성이 커밋된 뒤에만 이미지 등록과 토큰 발급을 진행합니다.
+    // 회원 생성이 커밋된 뒤에만 이미지 등록과 토큰 발급을 진행한다.
     Member member;
     try {
       member = createMember(command);
@@ -121,7 +121,7 @@ public class SignupFacade {
       imageStatus = profileResult != null ? ProfileImageStatus.UPLOADED : ProfileImageStatus.FAILED;
     }
 
-    // 이미지 등록 결과가 실패여도 활성 회원 확인 후 토큰 발급을 계속 진행합니다.
+    // 이미지 등록 결과가 실패여도 활성 회원 확인 후 토큰 발급을 계속 진행한다.
     LoginResult loginResult = issueSignupTokens(member);
 
     return new SignupResult(
@@ -132,10 +132,10 @@ public class SignupFacade {
   }
 
   /**
-   * 생성된 회원의 프로필 이미지를 기존 이미지 등록 기능을 사용하여 저장합니다.
+   * 생성된 회원의 프로필 이미지를 기존 이미지 등록 기능을 사용하여 저장한다.
    *
-   * <p>파일 오류, 동의 상태 변경, 저장소 접근 장애, 일시적 데이터 접근 오류 또는 트랜잭션 생성·시간 초과·시스템 오류는 등록 실패로 반환합니다. 회원 상태 오류와
-   * 잘못된 SQL 등 그 밖의 예외는 전파합니다. 외부 파일 보상 처리는 기존 파일 서비스에 위임합니다.
+   * <p>파일 오류, 동의 상태 변경, 저장소 접근 장애, 일시적 데이터 접근 오류 또는 트랜잭션 생성·시간 초과·시스템 오류는 등록 실패로 반환한다. 회원 상태 오류와
+   * 잘못된 SQL 등 그 밖의 예외는 전파한다. 외부 파일 보상 처리는 기존 파일 서비스에 위임한다.
    *
    * @param memberId 생성된 회원 식별자
    * @param file 사전 검증한 프로필 이미지
@@ -151,7 +151,7 @@ public class SignupFacade {
         | CannotCreateTransactionException
         | TransactionTimedOutException
         | TransactionSystemException exception) {
-      // 탈퇴 등 회원 상태 오류는 이미지 등록 장애로 숨기지 않습니다.
+      // 탈퇴 등 회원 상태 오류는 이미지 등록 장애로 숨기지 않는다.
       if (exception instanceof BusinessException businessException
           && !(businessException instanceof FileException)
           && businessException.getErrorCode() != MemberErrorCode.PROFILE_IMAGE_CONSENT_REQUIRED) {
@@ -171,10 +171,10 @@ public class SignupFacade {
   }
 
   /**
-   * 이미 인증된 가입 회원에게 기존 로그인 토큰 발급 기능을 사용하여 토큰을 발급합니다.
+   * 이미 인증된 가입 회원에게 기존 로그인 토큰 발급 기능을 사용하여 토큰을 발급한다.
    *
    * <p>저장소 접근 장애, 일시적 데이터 접근 오류, Redis 명령 실행 오류, 트랜잭션 생성·시간 초과·시스템 오류 또는 JWT 발급 장애는 자동 로그인 실패로
-   * 처리합니다. 회원 상태나 권한 설정 오류, 잘못된 SQL과 트랜잭션 사용 오류는 부분 성공으로 숨기지 않습니다.
+   * 처리한다. 회원 상태나 권한 설정 오류, 잘못된 SQL과 트랜잭션 사용 오류는 부분 성공으로 숨기지 않는다.
    *
    * @param member 저장이 완료된 회원
    * @return 발급된 로그인 토큰. 자동 로그인 장애 시 null
@@ -203,7 +203,7 @@ public class SignupFacade {
   /**
    * 회원가입 방식에 따라 회원을 생성합니다.
    *
-   * <p>외부 회원가입 진입점에서 기존 트랜잭션의 존재를 금지합니다. 회원 저장 커밋 후 소셜 가입 토큰을 정리합니다.
+   * <p>외부 회원가입 진입점에서 기존 트랜잭션의 존재를 금지한다. 회원 저장 커밋 후 소셜 가입 토큰을 정리한다.
    *
    * @param command 회원가입 요청 정보
    * @return 생성된 회원

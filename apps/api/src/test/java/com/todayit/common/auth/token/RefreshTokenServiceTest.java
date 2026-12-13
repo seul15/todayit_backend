@@ -282,7 +282,7 @@ class RefreshTokenServiceTest {
     String oldToken = "old-refresh-token";
     String sessionId = "session-1";
 
-    // 0은 갱신 거부, null은 실행 결과 미확인입니다.
+    // 0은 갱신 거부, null은 실행 결과 미확인이다.
     when(redisTemplate.execute(
             ArgumentMatchers.<RedisScript<Long>>any(),
             anyList(),

@@ -281,7 +281,7 @@ class RequestErrorIntegrationTest {
   }
 
   /**
-   * 실제 HTTP 응답의 상태와 공통 오류 응답 필드를 확인합니다.
+   * 실제 HTTP 응답의 상태와 공통 오류 응답 필드를 확인한다.
    *
    * @param response 서버에서 반환한 HTTP 응답
    * @param status 예상 HTTP 상태

@@ -770,7 +770,7 @@ public class EmailVerificationService {
     byte[] tokenBytes = new byte[32];
 
     secureRandom.nextBytes(tokenBytes);
-    // URL이나 JSON으로 전달하기 편하도록 padding 없는 URL-safe Base64를 사용합니다.
+    // URL이나 JSON으로 전달하기 편하도록 padding 없는 URL-safe Base64를 사용한다.
     return Base64.getUrlEncoder().withoutPadding().encodeToString(tokenBytes);
   }
 

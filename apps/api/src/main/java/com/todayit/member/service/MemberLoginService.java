@@ -20,7 +20,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
-/** LOCAL 회원 인증과 인증된 회원의 로그인 정보 및 활성 상태 검증을 처리합니다. */
+/** LOCAL 회원 인증과 인증된 회원의 로그인 정보 및 활성 상태 검증을 처리한다. */
 @Service
 public class MemberLoginService {
 
@@ -71,7 +71,7 @@ public class MemberLoginService {
         memberRepository.findByEmailAndProviderForUpdate(email, MemberProvider.LOCAL).orElse(null);
 
     if (member == null || !member.isActive()) {
-      // 미가입·비활성 회원도 BCrypt 검증을 수행해 계정 상태에 따른 응답 시간 차이를 줄입니다.
+      // 미가입·비활성 회원도 BCrypt 검증을 수행해 계정 상태에 따른 응답 시간 차이를 줄인다.
       performDummyPasswordCheck(password);
       LOG.debug("LOCAL 인증 거부: code={}", MemberErrorCode.LOGIN_FAILED.code());
       throw new LoginFailedException();
@@ -105,9 +105,9 @@ public class MemberLoginService {
   }
 
   /**
-   * 인증된 회원의 저장된 권한을 조회하여 로그인 결과를 구성합니다.
+   * 인증된 회원의 저장된 권한을 조회하여 로그인 결과를 구성한다.
    *
-   * <p>비밀번호나 소셜 인증을 다시 수행하지 않습니다. 신규 회원의 토큰 발급 시에는 회원 행을 잠근 호출자가 활성 상태 검증을 완료한 후 호출합니다.
+   * <p>비밀번호나 소셜 인증을 다시 수행하지 않는다. 신규 회원의 토큰 발급 시에는 회원 행을 잠근 호출자가 활성 상태 검증을 완료한 후 호출한다.
    *
    * @param member 인증 또는 회원가입이 완료된 회원
    * @return 로그인 토큰 발급에 필요한 회원 정보
