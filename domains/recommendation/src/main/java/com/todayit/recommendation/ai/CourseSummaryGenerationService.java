@@ -12,7 +12,8 @@ public class CourseSummaryGenerationService {
 
   private static final Pattern SENTENCE_END = Pattern.compile("[.!?](?=\\s|$)");
 
-  private static final Pattern ENTRY_DEADLINE = Pattern.compile("입장\\s*마감");
+  private static final Pattern ENTRY_DEADLINE =
+      Pattern.compile("입장\\s*마감(?!\\s*(?:이|은|는|가)?\\s*없)");
 
   private static final Pattern LINE_BREAK = Pattern.compile("\\R");
 
@@ -57,13 +58,7 @@ public class CourseSummaryGenerationService {
       return false;
     }
     String summary = result.courseSummary();
-    long sentences = SENTENCE_END.matcher(summary).results().count();
-    if (sentences < 3
-        || sentences > 5
-        || !summary.endsWith(".")
-        || SENTENCE_END.matcher(summary).results().anyMatch(end -> !".".equals(end.group()))) {
-      return false;
-    }
+    StringBuilder sentenceText = new StringBuilder(summary);
     int offset = 0;
     Map<String, Integer> candidates = new LinkedHashMap<>();
     Set<String> priorityCandidates = new HashSet<>();
@@ -77,6 +72,12 @@ public class CourseSummaryGenerationService {
         return false;
       }
       offset = index + visit.name().length();
+      // 정확한 장소명 내부의 문장부호는 문장 종결 부호로 세지 않습니다.
+      sentenceText.replace(
+          index, offset, visit.name().replace('.', '_').replace('!', '_').replace('?', '_'));
+      if (offset == summary.length() && visit.name().endsWith(".")) {
+        sentenceText.setCharAt(offset - 1, '.');
+      }
       for (String candidate : visit.beforeVisitCandidates()) {
         candidates.putIfAbsent(candidate, visit.order());
         if (isPriorityCondition(visit.name(), candidate)) {
@@ -86,6 +87,17 @@ public class CourseSummaryGenerationService {
           }
         }
       }
+    }
+    String sentenceSummary = sentenceText.toString();
+    long sentences = SENTENCE_END.matcher(sentenceSummary).results().count();
+    if (sentences < 3
+        || sentences > 5
+        || !sentenceSummary.endsWith(".")
+        || SENTENCE_END
+            .matcher(sentenceSummary)
+            .results()
+            .anyMatch(end -> !".".equals(end.group()))) {
+      return false;
     }
     int previousOrder = 0;
     for (String condition : result.beforeVisit()) {

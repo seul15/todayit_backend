@@ -281,4 +281,105 @@ class CourseSummarySourceReaderTest {
     // then
     assertThat(result).isEmpty();
   }
+
+  @Test
+  @DisplayName("예약 전용 필드의 필수 여부와 명시적인 사전 예약제 안내를 추출한다")
+  void extractsExplicitReservationFlagsAndExclusiveBooking() {
+    // given
+    List<String> cases =
+        List.of(
+            """
+            {"reservation":"필수"}
+            """,
+            """
+            {"overview":"100% 사전 예약제로 운영합니다."}
+            """,
+            """
+            {"reservation":"필수","overview":"100% 사전 예약제로 운영합니다."}
+            """,
+            """
+            [{"reservation":"필수"},{"reservationfood":"의무"}]
+            """,
+            """
+            [{"reservation":"필수"},{"reservationfood":"사전 예약 필수"}]
+            """);
+    List<String> expected =
+        List.of(
+            "공방: 예약 안내 - 필수",
+            "공방: 예약 안내 - 100% 사전 예약제로 운영합니다.",
+            "공방: 예약 안내 - 100% 사전 예약제로 운영합니다.",
+            "공방: 예약 안내 - 필수",
+            "공방: 예약 안내 - 사전 예약 필수");
+
+    // when & then
+    for (int index = 0; index < cases.size(); index++) {
+      assertThat(CourseSummarySourceReader.conditions("공방", List.of(cases.get(index))))
+          .containsExactly(expected.get(index));
+    }
+  }
+
+  @Test
+  @DisplayName("일반 설명의 필수 단어와 예약제 부정 및 필수 여부 충돌은 제외한다")
+  void excludesAmbiguousAndContradictoryReservationFlags() {
+    // given
+    List<String> sources =
+        List.of(
+            """
+            {"overview":"필수."}
+            """,
+            """
+            {"overview":"100% 사전 예약제가 아닙니다."}
+            """,
+            """
+            [{"reservation":"필수"},{"reservationfood":"불필요"}]
+            """,
+            """
+            {"reservation":"필수","overview":"100% 사전 예약제가 아닙니다."}
+            """,
+            """
+            {"reservation":"필수","overview":"100% 사전 예약제로 운영하지 않습니다."}
+            """);
+
+    // when & then
+    for (String source : sources) {
+      assertThat(CourseSummarySourceReader.conditions("공방", List.of(source))).isEmpty();
+    }
+  }
+
+  @Test
+  @DisplayName("휴무일과 입장 마감이 없다는 설명은 제한 조건으로 추출하지 않는다")
+  void excludesAbsentClosuresAndEntryDeadlines() {
+    // given
+    List<String> sources =
+        List.of(
+            """
+            {"overview":"정기 휴무일은 없습니다. 입장 마감은 없습니다."}
+            """,
+            """
+            {"restdateculture":"휴관일이 없습니다."}
+            """,
+            """
+            {"overview":"입장마감 없음."}
+            """);
+
+    // when & then
+    for (String source : sources) {
+      assertThat(CourseSummarySourceReader.conditions("박물관", List.of(source))).isEmpty();
+    }
+  }
+
+  @Test
+  @DisplayName("입장 마감이 없어도 구조화된 이용시간 정보는 보존한다")
+  void preservesHoursWithoutEntryDeadline() {
+    // given
+    List<String> sources =
+        List.of(
+            """
+            {"usetimeculture":"10:00~18:00 (입장 마감 없음)"}
+            """);
+
+    // when & then
+    assertThat(CourseSummarySourceReader.conditions("박물관", sources))
+        .containsExactly("박물관: 이용시간 - 10:00~18:00 (입장 마감 없음)");
+  }
 }

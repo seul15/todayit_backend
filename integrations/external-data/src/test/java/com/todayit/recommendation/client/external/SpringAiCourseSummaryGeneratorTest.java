@@ -81,7 +81,7 @@ class SpringAiCourseSummaryGeneratorTest {
                     11,
                     21,
                     "미술관",
-                    "EXHIBITION",
+                    "EXHIBITION_MUSEUM",
                     "서울 종로구",
                     1,
                     60,
@@ -91,7 +91,7 @@ class SpringAiCourseSummaryGeneratorTest {
                     12,
                     21,
                     "미술관",
-                    "EXHIBITION",
+                    "EXHIBITION_MUSEUM",
                     "서울 종로구",
                     2,
                     null,
@@ -121,7 +121,7 @@ class SpringAiCourseSummaryGeneratorTest {
                     {
                       "placeId": 21,
                       "name": "미술관",
-                      "category": "EXHIBITION",
+                      "category": "EXHIBITION_MUSEUM",
                       "order": 1,
                       "sources": ["현대 회화 전시"],
                       "beforeVisitCandidates": ["미술관: 휴무 - 월요일"]
@@ -129,7 +129,7 @@ class SpringAiCourseSummaryGeneratorTest {
                     {
                       "placeId": 21,
                       "name": "미술관",
-                      "category": "EXHIBITION",
+                      "category": "EXHIBITION_MUSEUM",
                       "order": 2,
                       "sources": ["현대 회화 전시"],
                       "beforeVisitCandidates": ["미술관: 휴무 - 월요일"]

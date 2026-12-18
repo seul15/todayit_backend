@@ -288,4 +288,106 @@ class CourseSummaryGenerationServiceTest {
       assertThrows(IllegalStateException.class, () -> service.generate(INPUT));
     }
   }
+
+  @Test
+  @DisplayName("정확한 장소명 안의 문장부호는 문장 수와 종결 부호 검증에서 제외한다")
+  void ignoresPunctuationInsideExactVisitNames() {
+    // given
+    CourseSummaryGenerationInput input =
+        new CourseSummaryGenerationInput(
+            101,
+            "WALKING",
+            List.of(
+                new CourseSummaryVisitInput(
+                    501, 10, "와! 체험관", "EXPERIENCE", "서울", 1, null, List.of(), List.of()),
+                new CourseSummaryVisitInput(
+                    502, 20, "No. 1 카페? 라운지", "CAFE_DESSERT", "서울", 2, null, List.of(), List.of())),
+            INPUT.allowedThemes());
+    CourseSummaryGenerationResult valid =
+        new CourseSummaryGenerationResult(
+            "체험과 휴식",
+            List.of("감성적"),
+            "와! 체험관을 둘러봅니다. No. 1 카페? 라운지에서 커피를 즐깁니다. 대화를 나눕니다.",
+            List.of());
+    CourseSummaryGenerationService service = new CourseSummaryGenerationService(ignored -> valid);
+
+    // when & then
+    assertEquals(valid, service.generate(input));
+    for (String summary :
+        List.of(
+            "와! 체험관을 둘러봅니다. No. 1 카페? 라운지에서 커피를 즐깁니다.",
+            valid.courseSummary().replace("둘러봅니다.", "둘러봅니다!"),
+            valid.courseSummary().replace("대화를 나눕니다.", "대화를 나눕니다?"))) {
+      CourseSummaryGenerationResult invalid =
+          new CourseSummaryGenerationResult(valid.title(), valid.themes(), summary, List.of());
+      CourseSummaryGenerationService invalidService =
+          new CourseSummaryGenerationService(ignored -> invalid);
+      assertThrows(IllegalStateException.class, () -> invalidService.generate(input));
+    }
+  }
+
+  @Test
+  @DisplayName("장소명 끝의 마침표가 소개글의 마지막 마침표인 경우를 허용한다")
+  void acceptsPlaceNameEndingWithFinalPeriod() {
+    // given
+    CourseSummaryGenerationInput input =
+        new CourseSummaryGenerationInput(
+            101,
+            "WALKING",
+            List.of(
+                new CourseSummaryVisitInput(
+                    501, 10, "박물관", "EXHIBITION_MUSEUM", "서울", 1, null, List.of(), List.of()),
+                new CourseSummaryVisitInput(
+                    502, 20, "No. 1 카페.", "CAFE_DESSERT", "서울", 2, null, List.of(), List.of())),
+            INPUT.allowedThemes());
+    CourseSummaryGenerationResult valid =
+        new CourseSummaryGenerationResult(
+            "문화와 휴식", List.of("감성적"), "박물관을 둘러봅니다. 산책하며 대화를 나눕니다. 마지막 방문지는 No. 1 카페.", List.of());
+    CourseSummaryGenerationService service = new CourseSummaryGenerationService(ignored -> valid);
+
+    // when & then
+    assertEquals(valid, service.generate(input));
+  }
+
+  @Test
+  @DisplayName("입장 마감이 없다는 이용시간은 필수 우선 조건으로 요구하지 않는다")
+  void treatsNoEntryDeadlineAsOptionalHours() {
+    // given
+    for (String condition :
+        List.of("박물관: 이용시간 - 10:00~18:00 (입장 마감 없음)", "박물관: 이용시간 - 10:00~18:00 (입장마감은 없습니다.)")) {
+      CourseSummaryGenerationInput input =
+          new CourseSummaryGenerationInput(
+              INPUT.courseId(),
+              INPUT.transport(),
+              INPUT.visits().stream()
+                  .map(
+                      visit ->
+                          new CourseSummaryVisitInput(
+                              visit.coursePlaceId(),
+                              visit.placeId(),
+                              visit.name(),
+                              visit.category(),
+                              visit.address(),
+                              visit.order(),
+                              visit.stayMinutes(),
+                              visit.sources(),
+                              visit.name().equals("박물관") ? List.of(condition) : List.of()))
+                  .toList(),
+              INPUT.allowedThemes());
+      CourseSummaryGenerationResult withoutHours =
+          new CourseSummaryGenerationResult(
+              VALID.title(), VALID.themes(), VALID.courseSummary(), List.of());
+      CourseSummaryGenerationResult withHours =
+          new CourseSummaryGenerationResult(
+              VALID.title(), VALID.themes(), VALID.courseSummary(), List.of(condition));
+      CourseSummaryGenerationService withoutHoursService =
+          new CourseSummaryGenerationService(ignored -> withoutHours);
+      CourseSummaryGenerationService withHoursService =
+          new CourseSummaryGenerationService(ignored -> withHours);
+
+      // when & then
+      assertEquals(withoutHours, withoutHoursService.generate(input));
+      assertEquals(withHours, withHoursService.generate(input));
+    }
+  }
 }

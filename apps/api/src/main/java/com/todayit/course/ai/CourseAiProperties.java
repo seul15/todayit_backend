@@ -7,7 +7,7 @@ import org.springframework.boot.context.properties.bind.DefaultValue;
 /**
  * 코스 확정 AI 소개 생성 연동에 사용하는 환경별 설정입니다.
  *
- * @param provider AI 제공자 식별자 (예: openai, anthropic, gemini)
+ * @param provider AI 제공자 식별자 (openai, 비활성화 시 none)
  * @param model 사용할 AI 모델명
  * @param apiKey AI 제공자 API 키
  * @param timeout 외부 AI 호출 제한 시간
