@@ -242,7 +242,7 @@ public class PlaceQueryService implements PlaceScrapQueryService, PlaceCourseQue
   @Override
   @Transactional(readOnly = true)
   public Map<Integer, List<String>> findCourseSummarySources(
-          List<Integer> placeIds, Instant collectedAfter) {
+      List<Integer> placeIds, Instant collectedAfter) {
     Map<Integer, List<String>> sources = new LinkedHashMap<>();
     if (placeIds.isEmpty()) {
       return sources;
@@ -250,8 +250,8 @@ public class PlaceQueryService implements PlaceScrapQueryService, PlaceCourseQue
     for (Object[] row : placeRepository.findCourseSummarySources(placeIds, collectedAfter)) {
       if (row[1] != null) {
         sources
-                .computeIfAbsent(((Number) row[0]).intValue(), key -> new ArrayList<>())
-                .add((String) row[1]);
+            .computeIfAbsent(((Number) row[0]).intValue(), key -> new ArrayList<>())
+            .add((String) row[1]);
       }
     }
     return sources;

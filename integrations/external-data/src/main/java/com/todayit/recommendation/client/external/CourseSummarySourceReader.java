@@ -7,6 +7,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.regex.Pattern;
+import tools.jackson.core.JacksonException;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
@@ -36,6 +37,8 @@ public final class CourseSummarySourceReader {
           Map.entry("opentime", "이용시간"),
           Map.entry("opentimefood", "이용시간"),
           Map.entry("useseason", "운영기간"),
+          Map.entry("usefee", "입장요금"),
+          Map.entry("usefeeleports", "이용요금"),
           Map.entry("expagerange", "체험 연령"),
           Map.entry("expagerangeleports", "체험 연령"),
           Map.entry("reservation", "예약 안내"),
@@ -56,7 +59,10 @@ public final class CourseSummarySourceReader {
   public static List<String> summaries(List<String> sources) {
     Set<String> summaries = new LinkedHashSet<>();
     for (String source : sources) {
-      JsonNode root = JSON.readTree(source);
+      JsonNode root = read(source);
+      if (root == null) {
+        continue;
+      }
       String provider = root.path("provider").asText("");
       for (JsonNode item : objects(root)) {
         List<String> fields =
@@ -67,7 +73,7 @@ public final class CourseSummarySourceReader {
             };
         for (String field : fields) {
           String value = clean(item.path(field).asText(""));
-          if (!value.isBlank() && value.length() <= 3000) {
+          if (!isMissing(value) && value.length() <= 3000) {
             summaries.add(
                 (provider.isEmpty() ? "TOUR_API" : provider) + " " + field + ": " + value);
           }
@@ -87,12 +93,20 @@ public final class CourseSummarySourceReader {
   public static List<String> conditions(String name, List<String> sources) {
     Map<String, Set<String>> fields = new LinkedHashMap<>();
     Set<String> conditions = new LinkedHashSet<>();
+    Map<String, Set<String>> descriptions = new LinkedHashMap<>();
+    boolean reservationOptional = false;
     for (String source : sources) {
-      JsonNode root = JSON.readTree(source);
+      JsonNode root = read(source);
+      if (root == null) {
+        continue;
+      }
       for (JsonNode item : objects(root)) {
         for (String field : CONDITION_FIELDS.keySet().stream().sorted().toList()) {
           String value = clean(item.path(field).asText(""));
           String label = CONDITION_FIELDS.get(field);
+          if ("예약 안내".equals(label) && NOT_REQUIRED.matcher(value).find()) {
+            reservationOptional = true;
+          }
           if (isMissing(value) || ("예약 안내".equals(label) && !isReservationRequired(value))) {
             continue;
           }
@@ -103,11 +117,19 @@ public final class CourseSummarySourceReader {
           for (String sentence : value.split("(?<=[.!?])\\s+")) {
             String label = conditionLabel(sentence);
             if (label != null) {
-              fields.computeIfAbsent(label, key -> new LinkedHashSet<>()).add(sentence);
+              descriptions.computeIfAbsent(label, key -> new LinkedHashSet<>()).add(sentence);
+              if ("예약 안내".equals(label) && PICKUP.matcher(sentence).find()) {
+                descriptions.computeIfAbsent("작품 수령", key -> new LinkedHashSet<>()).add(sentence);
+              }
             }
           }
         }
       }
+    }
+    // 구조화된 조건을 우선 사용하고, 설명문은 해당 조건이 없을 때만 보완합니다.
+    descriptions.forEach(fields::putIfAbsent);
+    if (reservationOptional) {
+      fields.remove("예약 안내");
     }
     fields.forEach(
         (label, values) -> {
@@ -121,7 +143,9 @@ public final class CourseSummarySourceReader {
                 && !("체험 연령".equals(label) && value.matches(".*(전 연령|전연령|모든 연령|누구나).*"))
                 && !("운영기간".equals(label) && value.matches("연중|상시|사계절"))
                 && condition.length() <= 100) {
-              conditions.add(condition);
+              if (conditions.stream().noneMatch(existing -> existing.endsWith(" - " + value))) {
+                conditions.add(condition);
+              }
             }
           }
         });
@@ -161,6 +185,17 @@ public final class CourseSummarySourceReader {
 
   private static boolean isMissing(String value) {
     return value.isBlank() || value.matches("(?i)^(없음|해당 없음|해당없음|미정|미확인|정보 없음|none|n/a|-)$");
+  }
+
+  private static JsonNode read(String source) {
+    if (source == null || source.isBlank()) {
+      return null;
+    }
+    try {
+      return JSON.readTree(source);
+    } catch (JacksonException exception) {
+      return null;
+    }
   }
 
   private static List<JsonNode> objects(JsonNode root) {
