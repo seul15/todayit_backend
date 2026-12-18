@@ -1,6 +1,5 @@
-package com.todayit.course.ai;
+package com.todayit.recommendation.ai;
 
-import com.todayit.course.entity.CourseTransport;
 import java.util.List;
 
 /**
@@ -13,7 +12,7 @@ import java.util.List;
  */
 public record CourseSummaryGenerationInput(
     int courseId,
-    CourseTransport transport,
+    String transport,
     List<CourseSummaryVisitInput> visits,
     List<String> allowedThemes) {
 

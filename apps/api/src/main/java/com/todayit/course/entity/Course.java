@@ -10,10 +10,12 @@ import jakarta.persistence.GenerationType;
 import jakarta.persistence.Id;
 import jakarta.persistence.OneToMany;
 import jakarta.persistence.Table;
+import java.time.Instant;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
+import java.util.UUID;
 import org.hibernate.annotations.JdbcTypeCode;
 import org.hibernate.type.SqlTypes;
 
@@ -63,6 +65,12 @@ public class Course {
 
   @Column(name = "version", nullable = false)
   private long version = 1L;
+
+  @Column(name = "confirmation_request_id")
+  private UUID confirmationRequestId;
+
+  @Column(name = "confirmation_expires_at")
+  private Instant confirmationExpiresAt;
 
   @Column(name = "total_travel_minutes")
   private Integer totalTravelMinutes;
@@ -355,4 +363,38 @@ public class Course {
       LocalDateTime startAt,
       LocalDateTime endAt,
       int viewCount) {}
+
+  /**
+   * 현재 유효한 확정 요청이 있는지 확인합니다.
+   *
+   * @param now 현재 시각
+   * @return 유효한 코스 확정 요청이 진행 중인지 여부
+   */
+  public boolean isConfirmationInProgress(Instant now) {
+    return confirmationRequestId != null
+        && confirmationExpiresAt != null
+        && confirmationExpiresAt.isAfter(now);
+  }
+
+  /**
+   * 확정 요청의 식별자와 만료 시각을 기록합니다.
+   *
+   * @param requestId 확정 요청 식별자
+   * @param expiresAt 확정 요청 만료 시각
+   */
+  public void beginConfirmation(UUID requestId, Instant expiresAt) {
+    this.confirmationRequestId = requestId;
+    this.confirmationExpiresAt = expiresAt;
+  }
+
+  /**
+   * 요청 식별자와 만료 시각을 확인합니다.
+   *
+   * @param requestId 확정 요청 식별자
+   * @param now 현재 시각
+   * @return 해당 요청이 아직 유효한지 여부
+   */
+  public boolean ownsConfirmation(UUID requestId, Instant now) {
+    return isConfirmationInProgress(now) && confirmationRequestId.equals(requestId);
+  }
 }

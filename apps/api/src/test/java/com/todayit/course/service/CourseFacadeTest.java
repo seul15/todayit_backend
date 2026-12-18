@@ -12,10 +12,6 @@ import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 import com.todayit.common.pagination.PageResult;
-import com.todayit.course.ai.CourseSummaryGenerationInput;
-import com.todayit.course.ai.CourseSummaryGenerationResult;
-import com.todayit.course.ai.CourseSummaryGenerator;
-import com.todayit.course.ai.CourseSummaryVisitInput;
 import com.todayit.course.entity.Course;
 import com.todayit.course.entity.CoursePlace;
 import com.todayit.course.entity.CourseStatus;
@@ -60,6 +56,10 @@ import com.todayit.course.service.model.UpdateCourseConditionsResult;
 import com.todayit.course.service.model.UpdateCoursePlaceOrdersResult;
 import com.todayit.course.service.model.UpdateCourseTransportResult;
 import com.todayit.course.service.model.UpdateCourseVisibilityResult;
+import com.todayit.recommendation.ai.CourseSummaryGenerationInput;
+import com.todayit.recommendation.ai.CourseSummaryGenerationResult;
+import com.todayit.recommendation.ai.CourseSummaryGenerationService;
+import com.todayit.recommendation.ai.CourseSummaryVisitInput;
 import com.todayit.region.service.RegionQueryService;
 import com.todayit.region.service.model.RegionFilter;
 import com.todayit.region.service.model.RegionSummaryResult;
@@ -68,6 +68,7 @@ import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.UUID;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -87,7 +88,7 @@ class CourseFacadeTest {
   @Mock private PlaceCourseQueryService placeCourseQueryService;
   @Mock private CourseReactionQueryService courseReactionQueryService;
   @Mock private MemberCourseAuthorQueryService memberCourseAuthorQueryService;
-  @Mock private CourseSummaryGenerator courseSummaryGenerator;
+  @Mock private CourseSummaryGenerationService courseSummaryGenerationService;
 
   @InjectMocks private CourseFacade facade;
 
@@ -1175,7 +1176,9 @@ class CourseFacadeTest {
             List.of(
                 new CourseConfirmPreparation.VisitSnapshot(501, 10, 1, 60),
                 new CourseConfirmPreparation.VisitSnapshot(502, 20, 2, 90)),
-            List.of("로맨틱", "감성적"));
+            List.of("로맨틱", "감성적"),
+            UUID.randomUUID(),
+            1L);
     CoursePlaceItem firstPlace =
         new CoursePlaceItem(10, "성수 카페", "CAFE", "서울 성동구", BigDecimal.ONE, BigDecimal.TEN, null);
     CoursePlaceItem secondPlace =
@@ -1202,13 +1205,15 @@ class CourseFacadeTest {
     CourseSummaryGenerationInput expectedInput =
         new CourseSummaryGenerationInput(
             101,
-            CourseTransport.WALKING,
+            CourseTransport.WALKING.name(),
             List.of(
-                new CourseSummaryVisitInput(501, 10, "성수 카페", "CAFE", "서울 성동구", 1, 60),
-                new CourseSummaryVisitInput(502, 20, "서울숲", "PARK", "서울 성동구", 2, 90)),
+                new CourseSummaryVisitInput(
+                    501, 10, "성수 카페", "CAFE", "서울 성동구", 1, 60, List.of(), List.of()),
+                new CourseSummaryVisitInput(
+                    502, 20, "서울숲", "PARK", "서울 성동구", 2, 90, List.of(), List.of())),
             List.of("로맨틱", "감성적"));
-    when(courseSummaryGenerator.generate(expectedInput)).thenReturn(generated);
-    when(courses.completeConfirmation("member-1", command, generated, List.of(100)))
+    when(courseSummaryGenerationService.generate(expectedInput)).thenReturn(generated);
+    when(courses.completeConfirmation("member-1", command, preparation, generated, List.of(100)))
         .thenReturn(expected);
 
     // when
@@ -1219,8 +1224,8 @@ class CourseFacadeTest {
     verify(courses).prepareConfirmation("member-1", command);
     verify(placeCourseQueryService).findPlacesByIds(List.of(10, 20));
     verify(placeCourseQueryService).findRegionIdsByPlaceId(10);
-    verify(courseSummaryGenerator).generate(expectedInput);
-    verify(courses).completeConfirmation("member-1", command, generated, List.of(100));
+    verify(courseSummaryGenerationService).generate(expectedInput);
+    verify(courses).completeConfirmation("member-1", command, preparation, generated, List.of(100));
   }
 
   @Test
@@ -1237,7 +1242,9 @@ class CourseFacadeTest {
             List.of(
                 new CourseConfirmPreparation.VisitSnapshot(501, 10, 1, 60),
                 new CourseConfirmPreparation.VisitSnapshot(502, 20, 2, null)),
-            List.of("로맨틱"));
+            List.of("로맨틱"),
+            UUID.randomUUID(),
+            1L);
     CoursePlaceItem firstPlace =
         new CoursePlaceItem(10, "성수 카페", "CAFE", "서울 성동구", BigDecimal.ONE, BigDecimal.TEN, null);
     CoursePlaceItem secondPlace =
@@ -1245,7 +1252,7 @@ class CourseFacadeTest {
     when(courses.prepareConfirmation("member-1", command)).thenReturn(preparation);
     when(placeCourseQueryService.findPlacesByIds(List.of(10, 20)))
         .thenReturn(Map.of(10, firstPlace, 20, secondPlace));
-    when(courseSummaryGenerator.generate(any(CourseSummaryGenerationInput.class)))
+    when(courseSummaryGenerationService.generate(any(CourseSummaryGenerationInput.class)))
         .thenThrow(new IllegalStateException("provider timeout"));
 
     // when
@@ -1254,7 +1261,8 @@ class CourseFacadeTest {
 
     // then
     assertThat(exception.getErrorCode()).isEqualTo(CourseErrorCode.AI_GENERATION_FAILED);
-    verify(courses, never()).completeConfirmation(any(), any(), any(), any());
+    verify(courses, never()).completeConfirmation(any(), any(), any(), any(), any());
+    verify(courses).releaseConfirmation(101, preparation.requestId());
   }
 
   @Test
@@ -1271,7 +1279,9 @@ class CourseFacadeTest {
             List.of(
                 new CourseConfirmPreparation.VisitSnapshot(501, 10, 1, 60),
                 new CourseConfirmPreparation.VisitSnapshot(502, 20, 2, 90)),
-            List.of("로맨틱"));
+            List.of("로맨틱"),
+            UUID.randomUUID(),
+            1L);
     CoursePlaceItem activePlace =
         new CoursePlaceItem(10, "성수 카페", "CAFE", "서울 성동구", BigDecimal.ONE, BigDecimal.TEN, null);
     when(courses.prepareConfirmation("member-1", command)).thenReturn(preparation);
@@ -1284,7 +1294,8 @@ class CourseFacadeTest {
 
     // then
     assertThat(exception.getErrorCode()).isEqualTo(CourseErrorCode.PLACE_NOT_FOUND);
-    verifyNoInteractions(courseSummaryGenerator);
-    verify(courses, never()).completeConfirmation(any(), any(), any(), any());
+    verifyNoInteractions(courseSummaryGenerationService);
+    verify(courses, never()).completeConfirmation(any(), any(), any(), any(), any());
+    verify(courses).releaseConfirmation(101, preparation.requestId());
   }
 }

@@ -1,4 +1,4 @@
-package com.todayit.course.ai;
+package com.todayit.recommendation.ai;
 
 import java.util.List;
 

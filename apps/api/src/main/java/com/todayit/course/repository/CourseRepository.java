@@ -9,6 +9,7 @@ import jakarta.persistence.LockModeType;
 import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Optional;
+import java.util.UUID;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;
@@ -495,6 +496,8 @@ public interface CourseRepository extends JpaRepository<Course, Integer> {
       set c.title = :title,
           c.courseSummary = :courseSummary,
           c.beforeVisit = :beforeVisit,
+          c.confirmationRequestId = null,
+          c.confirmationExpiresAt = null,
           c.status = :status,
           c.visibility = :visibility,
           c.updatedAt = :updatedAt
@@ -508,4 +511,20 @@ public interface CourseRepository extends JpaRepository<Course, Integer> {
       @Param("status") CourseStatus status,
       @Param("visibility") CourseVisibility visibility,
       @Param("updatedAt") LocalDateTime updatedAt);
+
+  /**
+   * 현재 요청과 일치하는 확정 처리 정보만 해제합니다.
+   *
+   * @param courseId 코스 식별자
+   * @param requestId 확정 요청 식별자
+   * @return 변경된 행 수
+   */
+  @Modifying(clearAutomatically = true, flushAutomatically = true)
+  @Query(
+      """
+      update Course c
+      set c.confirmationRequestId = null, c.confirmationExpiresAt = null
+      where c.courseId = :courseId and c.confirmationRequestId = :requestId
+      """)
+  int releaseConfirmation(@Param("courseId") int courseId, @Param("requestId") UUID requestId);
 }

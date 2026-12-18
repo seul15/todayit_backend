@@ -23,6 +23,7 @@ import com.todayit.place.service.model.PlaceSort;
 import com.todayit.region.service.RegionPlaceQueryService;
 import com.todayit.region.service.model.RegionFilter;
 import java.math.BigDecimal;
+import java.time.Instant;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -514,5 +515,45 @@ class PlaceQueryServiceTest {
 
     // then
     assertThat(regionIds).containsExactly(100, 101);
+  }
+
+  @Test
+  @DisplayName("코스 소개 원천을 공급원과 관계없이 장소별로 반환한다")
+  void groupsCourseSummarySourcesByPlace() {
+    // given
+    Instant collectedAfter = Instant.parse("2026-12-10T00:00:00Z");
+    String tourApi =
+        """
+        {"provider":"TOUR_API","payload":{"common":[{"overview":"전시 공간"}]}}
+        """;
+    String culture =
+        """
+        {"provider":"CULTURE","payload":{"detail":{"culCont":"전시 공간"}}}
+        """;
+    String redtable =
+        """
+        {"provider":"REDTABLE","payload":{"basic":{"RSTR_INTRCN_CONT":"음식점"}}}
+        """;
+    when(placeRepository.findCourseSummarySources(List.of(10, 20), collectedAfter))
+        .thenReturn(
+            List.of(
+                new Object[] {10, tourApi},
+                new Object[] {10, culture},
+                new Object[] {20, redtable}));
+    PlaceQueryService service =
+        new PlaceQueryService(
+            placeMemberLikeRepository,
+            placeRepository,
+            placeImageRepository,
+            placeScrapRepository,
+            regionPlaceQueryService);
+
+    // when
+    Map<Integer, List<String>> result =
+        service.findCourseSummarySources(List.of(10, 20), collectedAfter);
+
+    // then
+    assertThat(result)
+        .containsAllEntriesOf(Map.of(10, List.of(tourApi, culture), 20, List.of(redtable)));
   }
 }

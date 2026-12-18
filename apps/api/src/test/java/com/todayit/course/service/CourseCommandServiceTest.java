@@ -11,7 +11,6 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
-import com.todayit.course.ai.CourseSummaryGenerationResult;
 import com.todayit.course.entity.Course;
 import com.todayit.course.entity.CoursePlace;
 import com.todayit.course.entity.CourseStatus;
@@ -41,12 +40,15 @@ import com.todayit.course.service.model.CreateCourseResult;
 import com.todayit.course.service.model.SaveCourseDraftResult;
 import com.todayit.course.service.model.UpdateCourseTransportResult;
 import com.todayit.course.service.model.UpdateCourseVisibilityResult;
+import com.todayit.recommendation.ai.CourseSummaryGenerationResult;
 import com.todayit.region.exception.RegionErrorCode;
 import com.todayit.region.exception.RegionException;
 import com.todayit.region.service.RegionQueryService;
+import java.time.Instant;
 import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Optional;
+import java.util.UUID;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -2067,6 +2069,11 @@ class CourseCommandServiceTest {
     assertThat(preparation.visits().get(0).stayMinutes()).isEqualTo(60);
     assertThat(preparation.visits().get(1).coursePlaceId()).isEqualTo(502);
     assertThat(preparation.visits().get(1).stayMinutes()).isNull();
+    assertThat(draft.ownsConfirmation(preparation.requestId(), Instant.now())).isTrue();
+    CourseException duplicate =
+        assertThrows(
+            CourseException.class, () -> service.prepareConfirmation("owner-member", command));
+    assertThat(duplicate.getErrorCode()).isEqualTo(CourseErrorCode.CONFIRMATION_IN_PROGRESS);
   }
 
   @Test
@@ -2183,6 +2190,7 @@ class CourseCommandServiceTest {
     when(courses.findByIdAndMemberIdForUpdate(101, "owner-member")).thenReturn(Optional.of(draft));
     when(courses.findThemesByNames(List.of("로맨틱"))).thenReturn(List.of(romantic));
     when(courses.saveAndFlush(draft)).thenReturn(draft);
+    when(courses.confirmCourse(anyInt(), any(), any(), any(), any(), any(), any())).thenReturn(1);
 
     ConfirmCourseCommand command =
         new ConfirmCourseCommand(
@@ -2191,9 +2199,15 @@ class CourseCommandServiceTest {
         new CourseSummaryGenerationResult(
             "  성수 카페 외 1곳 코스  ", List.of("로맨틱"), "  성수 카페 -> 서울숲 코스입니다.  ", List.of("  예약 확인  "));
 
+    UUID requestId = UUID.randomUUID();
+    draft.beginConfirmation(requestId, Instant.now().plusSeconds(60));
+    CourseConfirmPreparation preparation =
+        new CourseConfirmPreparation(
+            101, CourseTransport.WALKING, List.of(), List.of(), requestId, draft.getVersion());
+
     // when
     ConfirmCourseResult result =
-        service.completeConfirmation("owner-member", command, generated, List.of(10));
+        service.completeConfirmation("owner-member", command, preparation, generated, List.of(10));
 
     // then
     assertThat(result.courseId()).isEqualTo(101);
@@ -2231,7 +2245,9 @@ class CourseCommandServiceTest {
     CourseException exception =
         assertThrows(
             CourseException.class,
-            () -> service.completeConfirmation("owner-member", command, tooLongTitle, List.of(10)));
+            () ->
+                service.completeConfirmation(
+                    "owner-member", command, null, tooLongTitle, List.of(10)));
 
     // then
     assertThat(exception.getErrorCode()).isEqualTo(CourseErrorCode.AI_GENERATION_FAILED);
@@ -2254,11 +2270,19 @@ class CourseCommandServiceTest {
     CourseSummaryGenerationResult generated =
         new CourseSummaryGenerationResult("제목", List.of("없는테마"), "소개글", List.of());
 
+    UUID requestId = UUID.randomUUID();
+    draft.beginConfirmation(requestId, Instant.now().plusSeconds(60));
+    CourseConfirmPreparation preparation =
+        new CourseConfirmPreparation(
+            101, CourseTransport.WALKING, List.of(), List.of(), requestId, draft.getVersion());
+
     // when
     CourseException exception =
         assertThrows(
             CourseException.class,
-            () -> service.completeConfirmation("owner-member", command, generated, List.of(10)));
+            () ->
+                service.completeConfirmation(
+                    "owner-member", command, preparation, generated, List.of(10)));
 
     // then
     assertThat(exception.getErrorCode()).isEqualTo(CourseErrorCode.AI_GENERATION_FAILED);

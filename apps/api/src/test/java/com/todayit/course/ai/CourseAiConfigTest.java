@@ -1,7 +1,11 @@
 package com.todayit.course.ai;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import com.todayit.recommendation.ai.CourseSummaryGenerationInput;
+import com.todayit.recommendation.ai.CourseSummaryGenerationResult;
+import com.todayit.recommendation.ai.CourseSummaryGenerator;
 import java.util.List;
 import java.util.concurrent.atomic.AtomicReference;
 import org.junit.jupiter.api.DisplayName;
@@ -17,8 +21,8 @@ class CourseAiConfigTest {
           .withUserConfiguration(CourseAiConfig.class, GeneratorConsumerConfig.class);
 
   @Test
-  @DisplayName("외부 생성기 빈이 없으면 @Fallback 기본 생성기가 단일 주입된다")
-  void injectsFallbackGeneratorWhenNoProviderBeanExists() {
+  @DisplayName("외부 생성기 빈이 없으면 생성 요청이 실패한다")
+  void failsGenerationWhenNoProviderBeanExists() {
     // given
     AtomicReference<CourseSummaryGenerator> injected = new AtomicReference<>();
 
@@ -27,7 +31,8 @@ class CourseAiConfigTest {
         context -> injected.set(context.getBean(GeneratorConsumer.class).generator()));
 
     // then
-    assertThat(injected.get()).isInstanceOf(FallbackCourseSummaryGenerator.class);
+    assertThatThrownBy(() -> injected.get().generate(null))
+        .isInstanceOf(IllegalStateException.class);
   }
 
   @Test

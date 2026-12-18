@@ -1,6 +1,7 @@
 package com.todayit.course.service;
 
 import com.todayit.course.service.model.CoursePlaceItem;
+import java.time.Instant;
 import java.util.List;
 import java.util.Map;
 
@@ -14,6 +15,16 @@ public interface PlaceCourseQueryService {
    * @return 장소 식별자별 코스용 장소 정보 맵
    */
   Map<Integer, CoursePlaceItem> findPlacesByIds(List<Integer> placeIds);
+
+  /**
+   * 최근 성공 수집된 방문 장소의 원천 정보를 조회합니다.
+   *
+   * @param placeIds 장소 식별자 목록
+   * @param collectedAfter 수집 시각 하한
+   * @return 장소별 원천 JSON 목록
+   */
+  Map<Integer, List<String>> findCourseSummarySources(
+      List<Integer> placeIds, Instant collectedAfter);
 
   /**
    * 장소가 활성 상태이고 삭제되지 않았는지 확인합니다.

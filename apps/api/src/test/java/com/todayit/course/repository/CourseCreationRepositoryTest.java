@@ -12,9 +12,11 @@ import com.todayit.course.entity.CourseVisibility;
 import com.todayit.course.entity.RegionCourse;
 import com.todayit.course.entity.Theme;
 import jakarta.persistence.EntityManager;
+import java.time.Instant;
 import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Map;
+import java.util.UUID;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -713,5 +715,29 @@ class CourseCreationRepositoryTest {
     assertThat(reloaded.getTimeCalculatedAt()).isNull();
     assertThat(reloaded.getTimeExpiresAt()).isNull();
     assertThat(reloaded.getUpdatedAt()).isEqualTo(updatedAt);
+  }
+
+  @Test
+  @DisplayName("이전 확정 요청의 해제는 새 요청을 해제하지 않는다")
+  void releasesOnlyMatchingConfirmationRequest() {
+    // given
+    Course course =
+        Course.createDraftForSave("member-1", CourseTransport.WALKING, LocalDateTime.now());
+    UUID previousRequestId = UUID.randomUUID();
+    UUID currentRequestId = UUID.randomUUID();
+    course.beginConfirmation(currentRequestId, Instant.now().plusSeconds(60));
+    int courseId = courses.saveAndFlush(course).getCourseId();
+    entities.clear();
+
+    // when
+    int oldReleaseCount = courses.releaseConfirmation(courseId, previousRequestId);
+    Course reloaded = courses.findById(courseId).orElseThrow();
+
+    // then
+    assertThat(oldReleaseCount).isZero();
+    assertThat(reloaded.ownsConfirmation(currentRequestId, Instant.now())).isTrue();
+    assertThat(courses.releaseConfirmation(courseId, currentRequestId)).isEqualTo(1);
+    assertThat(courses.findById(courseId).orElseThrow().isConfirmationInProgress(Instant.now()))
+        .isFalse();
   }
 }

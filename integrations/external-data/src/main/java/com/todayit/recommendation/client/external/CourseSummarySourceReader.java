@@ -1,0 +1,204 @@
+package com.todayit.recommendation.client.external;
+
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.regex.Pattern;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.json.JsonMapper;
+
+/** 수집된 외부 장소 원천에서 소개와 방문 조건을 추출합니다. */
+public final class CourseSummarySourceReader {
+
+  private static final JsonMapper JSON = JsonMapper.builder().build();
+  private static final Pattern NOT_REQUIRED =
+      Pattern.compile("불필요|필수(?:는|가)?\\s*(아님|아니|아닙)|필요\\s*(없|하지 않)|제한\\s*없|예약 없이|예매 없이");
+  private static final Pattern REQUIRED_RESERVATION = Pattern.compile("(예약|예매|신청).*(필수|해야|의무|필요)");
+  private static final Pattern PICKUP =
+      Pattern.compile(
+          "(수령|픽업).*(필수|해야|가능|이후|부터|까지)|" + "(\\d+\\s*(일|주|개월|달)\\s*(후|뒤|이후)).*(수령|픽업)");
+  private static final Pattern ENTRY_LIMIT = Pattern.compile("(입장|관람|이용).*(마감|제한|불가|금지)");
+  private static final Pattern AGE_LIMIT = Pattern.compile("(연령|나이|\\d+\\s*세).*(이상|이하|미만|제한|불가)");
+  private static final Pattern REQUIRED_ITEMS = Pattern.compile("(준비물|지참).*(필수|해야|의무)");
+  private static final Map<String, String> CONDITION_FIELDS =
+      Map.ofEntries(
+          Map.entry("restdate", "휴무"),
+          Map.entry("restdateculture", "휴무"),
+          Map.entry("restdateleports", "휴무"),
+          Map.entry("restdateshopping", "휴무"),
+          Map.entry("restdatefood", "휴무"),
+          Map.entry("usetime", "이용시간"),
+          Map.entry("usetimeculture", "이용시간"),
+          Map.entry("usetimeleports", "이용시간"),
+          Map.entry("opentime", "이용시간"),
+          Map.entry("opentimefood", "이용시간"),
+          Map.entry("useseason", "운영기간"),
+          Map.entry("expagerange", "체험 연령"),
+          Map.entry("expagerangeleports", "체험 연령"),
+          Map.entry("reservation", "예약 안내"),
+          Map.entry("reservationfood", "예약 안내"),
+          Map.entry("RESTDY_INFO_CN", "휴무"),
+          Map.entry("BSNS_TM_CN", "이용시간"),
+          Map.entry("RSRV_MTHD_NM", "예약 안내"),
+          Map.entry("ONLINE_RSRV_INFO_CN", "예약 안내"));
+
+  private CourseSummarySourceReader() {}
+
+  /**
+   * 공급원별로 수집된 장소 소개와 체험·메뉴 정보를 추출합니다.
+   *
+   * @param sources 공급원 코드와 원천 payload가 포함된 JSON 목록
+   * @return 원천에 명시된 장소 소개
+   */
+  public static List<String> summaries(List<String> sources) {
+    Set<String> summaries = new LinkedHashSet<>();
+    for (String source : sources) {
+      JsonNode root = JSON.readTree(source);
+      String provider = root.path("provider").asText("");
+      for (JsonNode item : objects(root)) {
+        List<String> fields =
+            switch (provider) {
+              case "CULTURE" -> List.of("culCont");
+              case "REDTABLE" -> List.of("RSTR_INTRCN_CONT");
+              default -> List.of("overview", "expguide", "firstmenu", "treatmenu");
+            };
+        for (String field : fields) {
+          String value = clean(item.path(field).asText(""));
+          if (!value.isBlank() && value.length() <= 3000) {
+            summaries.add(
+                (provider.isEmpty() ? "TOUR_API" : provider) + " " + field + ": " + value);
+          }
+        }
+      }
+    }
+    return List.copyOf(summaries);
+  }
+
+  /**
+   * 방문 계획에 영향을 주는 원천 조건을 추출합니다.
+   *
+   * @param name 정확한 장소명
+   * @param sources 공급원 코드와 원천 payload가 포함된 JSON 목록
+   * @return 장소명이 포함된 방문 안내 후보
+   */
+  public static List<String> conditions(String name, List<String> sources) {
+    Map<String, Set<String>> fields = new LinkedHashMap<>();
+    Set<String> conditions = new LinkedHashSet<>();
+    for (String source : sources) {
+      JsonNode root = JSON.readTree(source);
+      for (JsonNode item : objects(root)) {
+        for (String field : CONDITION_FIELDS.keySet().stream().sorted().toList()) {
+          String value = clean(item.path(field).asText(""));
+          String label = CONDITION_FIELDS.get(field);
+          if (isMissing(value) || ("예약 안내".equals(label) && !isReservationRequired(value))) {
+            continue;
+          }
+          fields.computeIfAbsent(label, key -> new LinkedHashSet<>()).add(value);
+        }
+        for (String field : List.of("overview", "expguide", "culCont", "RSTR_INTRCN_CONT")) {
+          String value = clean(item.path(field).asText(""));
+          for (String sentence : value.split("(?<=[.!?])\\s+")) {
+            String label = conditionLabel(sentence);
+            if (label != null) {
+              fields.computeIfAbsent(label, key -> new LinkedHashSet<>()).add(sentence);
+            }
+          }
+        }
+      }
+    }
+    fields.forEach(
+        (label, values) -> {
+          // 같은 종류의 원천 조건이 서로 다르면 임의로 하나를 선택하지 않습니다.
+          if (values.size() == 1) {
+            String value = values.iterator().next();
+            String condition = name + ": " + label + " - " + value;
+            if (!value.matches(".*(연중무휴|휴무\\s*없음|제한\\s*없음).*")
+                && !NOT_REQUIRED.matcher(value).find()
+                && !value.matches(".*(별도 문의|문의 필요|확인 필요|확인 바랍니다|미정).*")
+                && !("체험 연령".equals(label) && value.matches(".*(전 연령|전연령|모든 연령|누구나).*"))
+                && !("운영기간".equals(label) && value.matches("연중|상시|사계절"))
+                && condition.length() <= 100) {
+              conditions.add(condition);
+            }
+          }
+        });
+    return List.copyOf(conditions);
+  }
+
+  private static String conditionLabel(String sentence) {
+    if (NOT_REQUIRED.matcher(sentence).find()) {
+      return null;
+    }
+    if (isReservationRequired(sentence)) {
+      return "예약 안내";
+    }
+    if (PICKUP.matcher(sentence).find()) {
+      return "작품 수령";
+    }
+    if (ENTRY_LIMIT.matcher(sentence).find()) {
+      return "입장 제한";
+    }
+    if (AGE_LIMIT.matcher(sentence).find()) {
+      return "체험 연령";
+    }
+    if (REQUIRED_ITEMS.matcher(sentence).find()) {
+      return "필수 준비물";
+    }
+    if ((sentence.contains("휴관") || sentence.contains("휴무"))
+        && !sentence.contains("확인")
+        && !sentence.contains("문의")) {
+      return "휴무";
+    }
+    return null;
+  }
+
+  private static boolean isReservationRequired(String value) {
+    return REQUIRED_RESERVATION.matcher(value).find() && !NOT_REQUIRED.matcher(value).find();
+  }
+
+  private static boolean isMissing(String value) {
+    return value.isBlank() || value.matches("(?i)^(없음|해당 없음|해당없음|미정|미확인|정보 없음|none|n/a|-)$");
+  }
+
+  private static List<JsonNode> objects(JsonNode root) {
+    List<JsonNode> items = new ArrayList<>();
+    String provider = root.path("provider").asText("");
+    JsonNode payload = root.path("payload");
+    switch (provider) {
+      case "TOUR_API" -> {
+        addObjects(items, payload.path("common"));
+        addObjects(items, payload.path("intro"));
+      }
+      case "CULTURE" -> addObjects(items, payload.path("detail"));
+      case "REDTABLE" -> {
+        addObjects(items, payload.path("basic"));
+        addObjects(items, payload.path("operations"));
+      }
+      // 기존 TourAPI 테스트용 원천 레코드 형식도 지원합니다.
+      case "" -> addObjects(items, root);
+      default -> {
+        // 확인되지 않은 공급원은 사용하지 않습니다.
+      }
+    }
+    return items;
+  }
+
+  private static void addObjects(List<JsonNode> items, JsonNode node) {
+    if (node.isArray()) {
+      for (JsonNode item : node) {
+        if (item.isObject()) {
+          items.add(item);
+        }
+      }
+    } else if (node.isObject()) {
+      items.add(node);
+    }
+  }
+
+  private static String clean(String text) {
+    return text.replaceAll("<[^>]*>", " ").replaceAll("\\s+", " ").strip();
+  }
+}

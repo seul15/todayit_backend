@@ -582,7 +582,20 @@ public interface CourseApiDocs {
                         value =
                             """
                     {"success":false,"code":"INTERNAL_SERVER_ERROR","message":"서버 내부 오류가 발생했습니다."}
-                    """)))
+                    """))),
+    @ApiResponse(
+        responseCode = "409",
+        description = "코스 확정 처리 중",
+        content =
+            @Content(
+                mediaType = MediaType.APPLICATION_JSON_VALUE,
+                schema = @Schema(implementation = ErrorResponse.class),
+                examples =
+                    @ExampleObject(
+                        value =
+                            """
+                            {"success":false,"code":"COURSE_CONFIRMATION_IN_PROGRESS","message":"코스 확정 요청을 다시 시도해 주세요."}
+                            """)))
   })
   ResponseEntity<CommonResponse<AddCoursePlaceResponse>> addPlaceToCourse(
       @Parameter(description = "코스 식별자입니다.", example = "1", required = true) int courseId,
@@ -703,7 +716,20 @@ public interface CourseApiDocs {
                         value =
                             """
                     {"success":false,"code":"INTERNAL_SERVER_ERROR","message":"서버 내부 오류가 발생했습니다."}
-                    """)))
+                    """))),
+    @ApiResponse(
+        responseCode = "409",
+        description = "코스 확정 처리 중",
+        content =
+            @Content(
+                mediaType = MediaType.APPLICATION_JSON_VALUE,
+                schema = @Schema(implementation = ErrorResponse.class),
+                examples =
+                    @ExampleObject(
+                        value =
+                            """
+                            {"success":false,"code":"COURSE_CONFIRMATION_IN_PROGRESS","message":"코스 확정 요청을 다시 시도해 주세요."}
+                            """)))
   })
   ResponseEntity<CommonResponse<UpdateCoursePlaceOrdersResponse>> updateCoursePlaceOrders(
       @Parameter(description = "코스 식별자입니다.", example = "1", required = true) int courseId,
@@ -808,7 +834,20 @@ public interface CourseApiDocs {
                         value =
                             """
                     {"success":false,"code":"INTERNAL_SERVER_ERROR","message":"서버 내부 오류가 발생했습니다."}
-                    """)))
+                    """))),
+    @ApiResponse(
+        responseCode = "409",
+        description = "코스 확정 처리 중",
+        content =
+            @Content(
+                mediaType = MediaType.APPLICATION_JSON_VALUE,
+                schema = @Schema(implementation = ErrorResponse.class),
+                examples =
+                    @ExampleObject(
+                        value =
+                            """
+                            {"success":false,"code":"COURSE_CONFIRMATION_IN_PROGRESS","message":"코스 확정 요청을 다시 시도해 주세요."}
+                            """)))
   })
   ResponseEntity<CommonResponse<RemoveCoursePlaceResponse>> deleteCoursePlace(
       @Parameter(description = "코스 식별자입니다.", example = "1", required = true) int courseId,
@@ -873,7 +912,20 @@ public interface CourseApiDocs {
                         value =
                             """
                     {"success":false,"code":"INTERNAL_SERVER_ERROR","message":"서버 내부 오류가 발생했습니다."}
-                    """)))
+                    """))),
+    @ApiResponse(
+        responseCode = "409",
+        description = "코스 확정 처리 중",
+        content =
+            @Content(
+                mediaType = MediaType.APPLICATION_JSON_VALUE,
+                schema = @Schema(implementation = ErrorResponse.class),
+                examples =
+                    @ExampleObject(
+                        value =
+                            """
+                            {"success":false,"code":"COURSE_CONFIRMATION_IN_PROGRESS","message":"코스 확정 요청을 다시 시도해 주세요."}
+                            """)))
   })
   ResponseEntity<Void> deleteCourse(
       @Parameter(description = "코스 식별자입니다.", example = "1", required = true) int courseId,
@@ -1480,7 +1532,20 @@ public interface CourseApiDocs {
                 examples =
                     @ExampleObject(
                         value =
-                            "{\"success\":false,\"code\":\"INTERNAL_SERVER_ERROR\",\"message\":\"서버 내부 오류가 발생했습니다.\"}")))
+                            "{\"success\":false,\"code\":\"INTERNAL_SERVER_ERROR\",\"message\":\"서버 내부 오류가 발생했습니다.\"}"))),
+    @ApiResponse(
+        responseCode = "409",
+        description = "코스 확정 처리 중",
+        content =
+            @Content(
+                mediaType = MediaType.APPLICATION_JSON_VALUE,
+                schema = @Schema(implementation = ErrorResponse.class),
+                examples =
+                    @ExampleObject(
+                        value =
+                            """
+                            {"success":false,"code":"COURSE_CONFIRMATION_IN_PROGRESS","message":"코스 확정 요청을 다시 시도해 주세요."}
+                            """)))
   })
   ResponseEntity<CommonResponse<UpdateCourseConditionsResponse>> updateCourseConditions(
       @Parameter(description = "코스 식별자입니다.", example = "1", required = true) int courseId,
@@ -1584,7 +1649,20 @@ public interface CourseApiDocs {
                 examples =
                     @ExampleObject(
                         value =
-                            "{\"success\":false,\"code\":\"INTERNAL_SERVER_ERROR\",\"message\":\"서버 내부 오류가 발생했습니다.\"}")))
+                            "{\"success\":false,\"code\":\"INTERNAL_SERVER_ERROR\",\"message\":\"서버 내부 오류가 발생했습니다.\"}"))),
+    @ApiResponse(
+        responseCode = "409",
+        description = "코스 확정 처리 중",
+        content =
+            @Content(
+                mediaType = MediaType.APPLICATION_JSON_VALUE,
+                schema = @Schema(implementation = ErrorResponse.class),
+                examples =
+                    @ExampleObject(
+                        value =
+                            """
+                            {"success":false,"code":"COURSE_CONFIRMATION_IN_PROGRESS","message":"코스 확정 요청을 다시 시도해 주세요."}
+                            """)))
   })
   ResponseEntity<CommonResponse<UpdateCourseTransportResponse>> updateCourseTransport(
       @Parameter(description = "코스 식별자입니다.", example = "1", required = true) int courseId,
@@ -2014,6 +2092,19 @@ public interface CourseApiDocs {
                         value =
                             """
                             {"success":false,"code":"INTERNAL_SERVER_ERROR","message":"서버 내부 오류가 발생했습니다."}
+                            """))),
+    @ApiResponse(
+        responseCode = "409",
+        description = "코스 확정 처리 중",
+        content =
+            @Content(
+                mediaType = MediaType.APPLICATION_JSON_VALUE,
+                schema = @Schema(implementation = ErrorResponse.class),
+                examples =
+                    @ExampleObject(
+                        value =
+                            """
+                            {"success":false,"code":"COURSE_CONFIRMATION_IN_PROGRESS","message":"코스 확정 요청을 다시 시도해 주세요."}
                             """)))
   })
   ResponseEntity<CommonResponse<SaveCourseDraftResponse>> saveDraft(
@@ -2128,10 +2219,10 @@ public interface CourseApiDocs {
           - `coursePlaceIds`는 최소 2개 이상이어야 하며, 저장된 `DRAFT`의 방문 순서 및 `coursePlaceId` 목록과 정확히 일치해야 합니다.
           - `transport`는 저장된 `DRAFT`의 이동수단(`CAR`, `WALKING`, `PUBLIC_TRANSPORT`)과 일치해야 합니다.
           - `visibility`는 확정 후 적용할 공개 범위(`PUBLIC`, `PRIVATE`)입니다.
-          - `title`, `themes`, `courseSummary`, `beforeVisit`은 요청으로 받지 않으며 서버(AI 생성기 연동 인터페이스)에서 생성·검증·저장합니다.
+          - `title`, `themes`, `courseSummary`, `beforeVisit`은 요청으로 받지 않으며 서버(Spring AI)에서 생성·검증·저장합니다.
           - 코스 지역은 첫 번째 방문 장소의 지역 정보로 자동 등록됩니다.
           - 방문 날짜나 체류시간 미입력은 확정 차단 조건이 아닙니다.
-          - 생성·검증·저장 중 오류가 발생하면 트랜잭션을 롤백하여 기존 `DRAFT` 상태를 유지합니다.
+          - 생성·검증·저장 중 오류가 발생하면 기존 `DRAFT` 상태를 유지합니다. 확정 처리 중 편집·중복 확정 요청은 409로 응답합니다.
           """,
       security = @SecurityRequirement(name = OpenApiConfig.BEARER_AUTH))
   @ApiResponses({
@@ -2152,7 +2243,7 @@ public interface CourseApiDocs {
                                 "courseId": 101,
                                 "title": "성수 카페 외 1곳 코스",
                                 "themes": [],
-                                "courseSummary": "성수 카페 -> 서울숲 순서로 둘러보는 데이트 코스입니다.",
+                                "courseSummary": "성수 카페에서 데이트를 시작해 보세요. 이어 서울숲을 둘러보세요. 서로의 취향을 이야기하며 여유롭게 마무리해 보세요.",
                                 "status": "ACTIVE",
                                 "visibility": "PUBLIC",
                                 "confirmedAt": "2026-11-15T10:30:00",
@@ -2241,17 +2332,25 @@ public interface CourseApiDocs {
                 })),
     @ApiResponse(
         responseCode = "409",
-        description = "이미 확정된 코스",
+        description = "이미 확정된 코스 또는 확정 처리 중인 코스",
         content =
             @Content(
                 mediaType = MediaType.APPLICATION_JSON_VALUE,
                 schema = @Schema(implementation = ErrorResponse.class),
-                examples =
-                    @ExampleObject(
-                        value =
-                            """
-                            {"success":false,"code":"COURSE_ALREADY_CONFIRMED","message":"이미 확정된 코스입니다."}
-                            """))),
+                examples = {
+                  @ExampleObject(
+                      name = "이미 확정된 코스",
+                      value =
+                          """
+                          {"success":false,"code":"COURSE_ALREADY_CONFIRMED","message":"이미 확정된 코스입니다."}
+                          """),
+                  @ExampleObject(
+                      name = "확정 처리 중",
+                      value =
+                          """
+                          {"success":false,"code":"COURSE_CONFIRMATION_IN_PROGRESS","message":"코스 확정 요청을 다시 시도해 주세요."}
+                          """)
+                })),
     @ApiResponse(
         responseCode = "500",
         description = "소개 생성 실패 또는 서버 내부 오류",

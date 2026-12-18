@@ -93,6 +93,10 @@ public enum CourseErrorCode implements ErrorCode {
   /** 확정 요청의 이동수단이 저장된 DRAFT와 일치하지 않는 경우입니다. */
   INVALID_CONFIRM_TRANSPORT("INVALID_CONFIRM_TRANSPORT", "확정할 이동수단이 저장된 임시저장 정보와 일치하지 않습니다."),
 
+  /** 코스 확정 요청이 진행 중이거나 만료된 경우입니다. */
+  CONFIRMATION_IN_PROGRESS(
+      "COURSE_CONFIRMATION_IN_PROGRESS", "코스 확정 요청을 다시 시도해 주세요.", ErrorStatus.CONFLICT),
+
   /** 코스 확정 중 AI 소개 생성 또는 결과 검증에 실패한 경우입니다. */
   AI_GENERATION_FAILED(
       "COURSE_AI_GENERATION_FAILED", "코스 소개 생성에 실패했습니다.", ErrorStatus.INTERNAL_SERVER_ERROR);

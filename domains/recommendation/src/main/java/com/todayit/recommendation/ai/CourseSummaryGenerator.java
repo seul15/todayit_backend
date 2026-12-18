@@ -1,9 +1,9 @@
-package com.todayit.course.ai;
+package com.todayit.recommendation.ai;
 
 /**
  * 코스 최종 확정 시 제목, 콘셉트, 소개글 및 방문 전 유의사항을 생성하는 확장 인터페이스입니다.
  *
- * <p>외부 AI 제공자 연동 구현체를 Spring 빈으로 등록하면 기본 폴백 구현체 대신 자동으로 사용됩니다.
+ * <p>구현체는 외부 AI 제공자와 통신합니다.
  */
 public interface CourseSummaryGenerator {
 

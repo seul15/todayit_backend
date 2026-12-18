@@ -2,6 +2,7 @@ package com.todayit.course.ai;
 
 import java.time.Duration;
 import org.springframework.boot.context.properties.ConfigurationProperties;
+import org.springframework.boot.context.properties.bind.DefaultValue;
 
 /**
  * 코스 확정 AI 소개 생성 연동에 사용하는 환경별 설정입니다.
@@ -12,7 +13,8 @@ import org.springframework.boot.context.properties.ConfigurationProperties;
  * @param timeout 외부 AI 호출 제한 시간
  */
 @ConfigurationProperties("todayit.ai.course-summary")
-public record CourseAiProperties(String provider, String model, String apiKey, Duration timeout) {
+public record CourseAiProperties(
+    String provider, String model, String apiKey, @DefaultValue("30s") Duration timeout) {
 
   /**
    * API 키가 로그에 노출되지 않도록 마스킹된 문자열을 반환합니다.

@@ -1,4 +1,52 @@
 spring:
+  ai:
+    model:
+      chat: ${todayit.ai.course-summary.provider}
+      embedding: none
+      image: none
+      audio:
+        speech: none
+        transcription: none
+      moderation: none
+    openai:
+      api-key: ${todayit.ai.course-summary.api-key}
+      timeout: ${todayit.ai.course-summary.timeout}
+      max-retries: 0
+      chat:
+        model: ${todayit.ai.course-summary.model}
+        temperature: 0.3
+        response-format:
+          type: JSON_SCHEMA
+          strict: true
+          json-schema: >-
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["title", "themes", "courseSummary", "beforeVisit"],
+              "properties": {
+                "title": {
+                  "type": "string"
+                },
+                "themes": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                "courseSummary": {
+                  "type": "string"
+                },
+                "beforeVisit": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                }
+              }
+            }
+    retry:
+      max-attempts: 1
+
   servlet:
     multipart:
       max-file-size: 10MB
@@ -59,8 +107,8 @@ todayit:
 
   ai:
     course-summary:
-      provider: ${AI_PROVIDER:}
-      model: ${AI_MODEL:}
+      provider: ${AI_PROVIDER:none}
+      model: ${AI_MODEL:gpt-4.1}
       api-key: ${AI_API_KEY:}
       timeout: ${AI_TIMEOUT:30s}
 

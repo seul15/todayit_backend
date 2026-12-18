@@ -2,6 +2,7 @@ package com.todayit.place.repository;
 
 import com.todayit.place.entity.Category;
 import com.todayit.place.entity.Place;
+import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
 import org.springframework.data.domain.Page;
@@ -12,6 +13,31 @@ import org.springframework.data.repository.query.Param;
 
 /** 장소 정보를 조회하고 저장하는 JPA Repository입니다. */
 public interface PlaceRepository extends JpaRepository<Place, Integer> {
+  /**
+   * 최근 성공 수집된 코스 방문 장소의 원천 자료를 조회합니다.
+   *
+   * @param placeIds 장소 식별자 목록
+   * @param collectedAfter 원천 자료의 수집 하한 시각
+   * @return 장소 ID와 공급원 코드가 포함된 원천 JSON
+   */
+  @Query(
+      value =
+          """
+          select ps.place_id,
+                 cast(jsonb_build_object('provider', raw.provider,
+                                         'payload', raw.payload - 'images') as text)
+          from place_source ps
+          join external_place_raw raw
+            on ps.provider = raw.provider and ps.source_id = raw.source_id
+          where ps.place_id in (:placeIds) and raw.status = 'SUCCESS'
+            and raw.collected_at >= :collectedAfter
+            and raw.provider in ('TOUR_API', 'CULTURE', 'REDTABLE')
+          order by ps.place_id, raw.provider, raw.source_id
+          """,
+      nativeQuery = true)
+  List<Object[]> findCourseSummarySources(
+      @Param("placeIds") List<Integer> placeIds, @Param("collectedAfter") Instant collectedAfter);
+
   /**
    * 코스의 장소별 행정구역을 일괄 조회합니다.
    *
@@ -105,34 +131,34 @@ public interface PlaceRepository extends JpaRepository<Place, Integer> {
   @Query(
       value =
           """
-          with search as (
-            select regexp_replace(lower(:keyword), '[[:space:]]+', '', 'g') as keyword
-          ), characters as (
-            select ch, count(*) as occurrences
-            from search, lateral regexp_split_to_table(keyword, '') ch
-            where ch <> '' group by ch
-          )
-          select p.* from place p
-          cross join search s
-          cross join lateral (\n            select regexp_replace(lower(p.name), '[[:space:]]+', '', 'g') as name
-          ) normalized
-          cross join lateral (\n            select coalesce(sum(least(c.occurrences,
-              char_length(normalized.name) - char_length(replace(normalized.name, c.ch, '')))), 0) as score
-            from characters c
-          ) matched
-          where p.is_active = true and p.is_deleted = false and matched.score > 0
-          order by (normalized.name = s.keyword) desc, matched.score desc,
-            p.created_at desc, p.place_id desc
-          """,
+                  with search as (
+                    select regexp_replace(lower(:keyword), '[[:space:]]+', '', 'g') as keyword
+                  ), characters as (
+                    select ch, count(*) as occurrences
+                    from search, lateral regexp_split_to_table(keyword, '') ch
+                    where ch <> '' group by ch
+                  )
+                  select p.* from place p
+                  cross join search s
+                  cross join lateral (\n            select regexp_replace(lower(p.name), '[[:space:]]+', '', 'g') as name
+                  ) normalized
+                  cross join lateral (\n            select coalesce(sum(least(c.occurrences,
+                      char_length(normalized.name) - char_length(replace(normalized.name, c.ch, '')))), 0) as score
+                    from characters c
+                  ) matched
+                  where p.is_active = true and p.is_deleted = false and matched.score > 0
+                  order by (normalized.name = s.keyword) desc, matched.score desc,
+                    p.created_at desc, p.place_id desc
+                  """,
       countQuery =
           """
-          select count(*) from place p where p.is_active = true and p.is_deleted = false
-          and exists (
-            select 1 from regexp_split_to_table(
-              regexp_replace(lower(:keyword), '[[:space:]]+', '', 'g'), '') ch
-            where ch <> '' and position(ch in lower(p.name)) > 0
-          )
-          """,
+                  select count(*) from place p where p.is_active = true and p.is_deleted = false
+                  and exists (
+                    select 1 from regexp_split_to_table(
+                      regexp_replace(lower(:keyword), '[[:space:]]+', '', 'g'), '') ch
+                    where ch <> '' and position(ch in lower(p.name)) > 0
+                  )
+                  """,
       nativeQuery = true)
   Page<Place> searchByName(@Param("keyword") String keyword, Pageable pageable);
 }

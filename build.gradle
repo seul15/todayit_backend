@@ -36,6 +36,7 @@ configure(moduleProjects) {
     dependencyManagement {
         imports {
             mavenBom 'org.springframework.boot:spring-boot-dependencies:4.1.1'
+            mavenBom 'org.springframework.ai:spring-ai-bom:2.0.2'
         }
     }
 

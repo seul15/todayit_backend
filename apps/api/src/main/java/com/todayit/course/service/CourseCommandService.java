@@ -1,6 +1,5 @@
 package com.todayit.course.service;
 
-import com.todayit.course.ai.CourseSummaryGenerationResult;
 import com.todayit.course.entity.Course;
 import com.todayit.course.entity.CoursePlace;
 import com.todayit.course.entity.CourseStatus;
@@ -32,8 +31,10 @@ import com.todayit.course.service.model.SaveCourseDraftPlaceResult;
 import com.todayit.course.service.model.SaveCourseDraftResult;
 import com.todayit.course.service.model.UpdateCourseTransportResult;
 import com.todayit.course.service.model.UpdateCourseVisibilityResult;
+import com.todayit.recommendation.ai.CourseSummaryGenerationResult;
 import com.todayit.region.exception.RegionException;
 import com.todayit.region.service.RegionQueryService;
+import java.time.Instant;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.Comparator;
@@ -43,6 +44,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
+import java.util.UUID;
 import java.util.function.Function;
 import java.util.stream.Collectors;
 import org.slf4j.Logger;
@@ -67,6 +69,7 @@ public class CourseCommandService {
   public static final long TIME_ESTIMATE_TTL_HOURS = 24L;
 
   private static final int MIN_CONFIRM_PLACE_COUNT = 2;
+  private static final long CONFIRMATION_LEASE_SECONDS = 300L;
   private static final int MAX_CONFIRM_TITLE_LENGTH = 40;
   private static final int MAX_CONFIRM_THEMES_COUNT = 2;
   private static final int MAX_CONFIRM_SUMMARY_LENGTH = 350;
@@ -143,6 +146,7 @@ public class CourseCommandService {
         courseRepository
             .findByIdAndMemberIdForUpdate(command.courseId(), memberId)
             .orElseThrow(() -> new CourseException(CourseErrorCode.NOT_FOUND));
+    rejectConfirmationInProgress(course);
     if (!course.getMemberId().equals(memberId)
         || course.getDeletedAt() != null
         || course.getStatus() == CourseStatus.DELETED) {
@@ -196,6 +200,7 @@ public class CourseCommandService {
         courseRepository
             .findByIdAndMemberIdForUpdate(command.courseId(), memberId)
             .orElseThrow(() -> new CourseException(CourseErrorCode.NOT_FOUND));
+    rejectConfirmationInProgress(course);
     if (!course.getMemberId().equals(memberId)
         || course.getDeletedAt() != null
         || course.getStatus() == CourseStatus.DELETED) {
@@ -226,6 +231,7 @@ public class CourseCommandService {
         courseRepository
             .findByIdAndMemberIdForUpdate(courseId, memberId)
             .orElseThrow(() -> new CourseException(CourseErrorCode.NOT_FOUND));
+    rejectConfirmationInProgress(course);
     if (!course.getMemberId().equals(memberId)
         || course.getDeletedAt() != null
         || course.getStatus() == CourseStatus.DELETED) {
@@ -267,6 +273,7 @@ public class CourseCommandService {
         courseRepository
             .findByIdAndMemberIdForUpdate(courseId, memberId)
             .orElseThrow(() -> new CourseException(CourseErrorCode.NOT_FOUND));
+    rejectConfirmationInProgress(course);
     if (!course.getMemberId().equals(memberId)
         || course.getDeletedAt() != null
         || course.getStatus() == CourseStatus.DELETED) {
@@ -618,6 +625,7 @@ public class CourseCommandService {
             .findByIdAndMemberIdForUpdate(command.courseId(), memberId)
             .filter(c -> c.getDeletedAt() == null && c.getStatus() != CourseStatus.DELETED)
             .orElseThrow(() -> new CourseException(CourseErrorCode.NOT_FOUND));
+    rejectConfirmationInProgress(course);
 
     if (course.getStatus() != CourseStatus.DRAFT) {
       throw new CourseException(CourseErrorCode.CANNOT_EDIT_ACTIVE_COURSE);
@@ -710,6 +718,7 @@ public class CourseCommandService {
             .findByIdAndMemberIdForUpdate(command.courseId(), memberId)
             .filter(c -> c.getDeletedAt() == null && c.getStatus() != CourseStatus.DELETED)
             .orElseThrow(() -> new CourseException(CourseErrorCode.NOT_FOUND));
+    rejectConfirmationInProgress(course);
 
     if (course.getStatus() != CourseStatus.DRAFT) {
       throw new CourseException(CourseErrorCode.CANNOT_EDIT_ACTIVE_COURSE);
@@ -817,6 +826,7 @@ public class CourseCommandService {
             .findByIdAndMemberIdForUpdate(command.courseId(), memberId)
             .filter(c -> c.getDeletedAt() == null && c.getStatus() != CourseStatus.DELETED)
             .orElseThrow(() -> new CourseException(CourseErrorCode.NOT_FOUND));
+    rejectConfirmationInProgress(course);
 
     if (course.getStatus() != CourseStatus.DRAFT) {
       throw new CourseException(CourseErrorCode.CANNOT_EDIT_ACTIVE_COURSE);
@@ -992,6 +1002,7 @@ public class CourseCommandService {
             .findByIdAndMemberIdForUpdate(courseId, memberId)
             .filter(c -> c.getDeletedAt() == null && c.getStatus() != CourseStatus.DELETED)
             .orElseThrow(() -> new CourseException(CourseErrorCode.NOT_FOUND));
+    rejectConfirmationInProgress(course);
 
     if (course.getStatus() != CourseStatus.DRAFT) {
       throw new CourseException(CourseErrorCode.CANNOT_EDIT_ACTIVE_COURSE);
@@ -1016,6 +1027,7 @@ public class CourseCommandService {
   public CourseConfirmPreparation prepareConfirmation(
       String memberId, ConfirmCourseCommand command) {
     Course course = loadDraftForConfirm(command.courseId(), memberId);
+    rejectConfirmationInProgress(course);
 
     if (course.getTransport() == null || course.getTransport() != command.transport()) {
       throw new CourseException(CourseErrorCode.INVALID_CONFIRM_TRANSPORT);
@@ -1059,8 +1071,15 @@ public class CourseCommandService {
         course.getCourseId(),
         visits.size(),
         course.getTransport());
+    UUID requestId = UUID.randomUUID();
+    course.beginConfirmation(requestId, Instant.now().plusSeconds(CONFIRMATION_LEASE_SECONDS));
     return new CourseConfirmPreparation(
-        course.getCourseId(), course.getTransport(), visits, allowedThemes);
+        course.getCourseId(),
+        course.getTransport(),
+        visits,
+        allowedThemes,
+        requestId,
+        course.getVersion());
   }
 
   /**
@@ -1068,6 +1087,7 @@ public class CourseCommandService {
    *
    * @param memberId 인증된 작성자 식별자
    * @param command 코스 최종 확정 명령
+   * @param preparation 확정 준비 정보
    * @param generated 생성된 코스 소개 결과
    * @param regionIds 첫 번째 방문 장소에서 조회한 지역 식별자 목록
    * @return 최종 확정 결과
@@ -1077,6 +1097,7 @@ public class CourseCommandService {
   public ConfirmCourseResult completeConfirmation(
       String memberId,
       ConfirmCourseCommand command,
+      CourseConfirmPreparation preparation,
       CourseSummaryGenerationResult generated,
       List<Integer> regionIds) {
     if (generated == null) {
@@ -1089,6 +1110,24 @@ public class CourseCommandService {
     List<String> normalizedBeforeVisit = normalizeGeneratedBeforeVisit(generated.beforeVisit());
 
     Course course = loadDraftForConfirm(command.courseId(), memberId);
+    List<CourseConfirmPreparation.VisitSnapshot> visits =
+        course.getCoursePlaces().stream()
+            .sorted(Comparator.comparingInt(CoursePlace::getOrder))
+            .map(
+                place ->
+                    new CourseConfirmPreparation.VisitSnapshot(
+                        place.getCoursePlaceId(),
+                        place.getPlaceId(),
+                        place.getOrder(),
+                        place.getStayMinute()))
+            .toList();
+    if (preparation.courseId() != course.getCourseId()
+        || !course.ownsConfirmation(preparation.requestId(), Instant.now())
+        || course.getVersion() != preparation.version()
+        || course.getTransport() != preparation.transport()
+        || !visits.equals(preparation.visits())) {
+      throw new CourseException(CourseErrorCode.CONFIRMATION_IN_PROGRESS);
+    }
     List<Theme> resolvedThemes = resolveGeneratedThemes(normalizedThemeNames);
 
     course.getThemes().clear();
@@ -1101,14 +1140,18 @@ public class CourseCommandService {
     courseRepository.saveAndFlush(course);
 
     LocalDateTime confirmedAt = LocalDateTime.now();
-    courseRepository.confirmCourse(
-        course.getCourseId(),
-        normalizedTitle,
-        normalizedSummary,
-        normalizedBeforeVisit,
-        CourseStatus.ACTIVE,
-        command.visibility(),
-        confirmedAt);
+    int updated =
+        courseRepository.confirmCourse(
+            course.getCourseId(),
+            normalizedTitle,
+            normalizedSummary,
+            normalizedBeforeVisit,
+            CourseStatus.ACTIVE,
+            command.visibility(),
+            confirmedAt);
+    if (updated != 1) {
+      throw new CourseException(CourseErrorCode.CONFIRMATION_IN_PROGRESS);
+    }
 
     LOG.info(
         "코스 최종 확정 저장 완료: courseId={}, visibility={}, themeCount={}, beforeVisitCount={}",
@@ -1125,6 +1168,23 @@ public class CourseCommandService {
         command.visibility(),
         confirmedAt,
         normalizedBeforeVisit);
+  }
+
+  /**
+   * 실패한 확정 요청의 처리 정보를 해제합니다.
+   *
+   * @param courseId 코스 식별자
+   * @param requestId 확정 요청 식별자
+   */
+  @Transactional
+  public void releaseConfirmation(int courseId, UUID requestId) {
+    courseRepository.releaseConfirmation(courseId, requestId);
+  }
+
+  private void rejectConfirmationInProgress(Course course) {
+    if (course.isConfirmationInProgress(Instant.now())) {
+      throw new CourseException(CourseErrorCode.CONFIRMATION_IN_PROGRESS);
+    }
   }
 
   private Course loadDraftForConfirm(int courseId, String memberId) {

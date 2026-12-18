@@ -1,10 +1,6 @@
 package com.todayit.course.service;
 
 import com.todayit.common.pagination.PageResult;
-import com.todayit.course.ai.CourseSummaryGenerationInput;
-import com.todayit.course.ai.CourseSummaryGenerationResult;
-import com.todayit.course.ai.CourseSummaryGenerator;
-import com.todayit.course.ai.CourseSummaryVisitInput;
 import com.todayit.course.entity.Course;
 import com.todayit.course.entity.CoursePlace;
 import com.todayit.course.entity.CourseStatus;
@@ -49,10 +45,16 @@ import com.todayit.course.service.model.UpdateCourseConditionsResult;
 import com.todayit.course.service.model.UpdateCoursePlaceOrdersResult;
 import com.todayit.course.service.model.UpdateCourseTransportResult;
 import com.todayit.course.service.model.UpdateCourseVisibilityResult;
+import com.todayit.recommendation.ai.CourseSummaryGenerationInput;
+import com.todayit.recommendation.ai.CourseSummaryGenerationResult;
+import com.todayit.recommendation.ai.CourseSummaryGenerationService;
+import com.todayit.recommendation.ai.CourseSummaryVisitInput;
+import com.todayit.recommendation.client.external.CourseSummarySourceReader;
 import com.todayit.region.service.RegionQueryService;
 import com.todayit.region.service.model.RegionSummaryResult;
 import java.math.BigDecimal;
 import java.time.Duration;
+import java.time.Instant;
 import java.time.LocalDateTime;
 import java.util.Comparator;
 import java.util.HashMap;
@@ -81,7 +83,7 @@ public class CourseFacade implements MemberCourseQueryService {
   private final PlaceCourseQueryService placeCourseQueryService;
   private final CourseReactionQueryService courseReactionQueryService;
   private final MemberCourseAuthorQueryService memberCourseAuthorQueryService;
-  private final CourseSummaryGenerator courseSummaryGenerator;
+  private final CourseSummaryGenerationService courseSummaryGenerationService;
 
   /**
    * 지역 조회, 코스 저장·조회, 장소 조회, 반응 조회, 작성자 조회 및 코스 소개 생성 서비스를 받습니다.
@@ -92,7 +94,7 @@ public class CourseFacade implements MemberCourseQueryService {
    * @param placeCourseQueryService 장소 조회 서비스
    * @param courseReactionQueryService 코스 반응 조회 서비스
    * @param memberCourseAuthorQueryService 코스 작성자 프로필 조회 서비스
-   * @param courseSummaryGenerator 코스 소개 생성기
+   * @param courseSummaryGenerationService 코스 소개 생성기
    */
   public CourseFacade(
       RegionQueryService regionQueryService,
@@ -101,14 +103,14 @@ public class CourseFacade implements MemberCourseQueryService {
       PlaceCourseQueryService placeCourseQueryService,
       CourseReactionQueryService courseReactionQueryService,
       MemberCourseAuthorQueryService memberCourseAuthorQueryService,
-      CourseSummaryGenerator courseSummaryGenerator) {
+      CourseSummaryGenerationService courseSummaryGenerationService) {
     this.regionQueryService = regionQueryService;
     this.courseCommandService = courseCommandService;
     this.courseQueryService = courseQueryService;
     this.placeCourseQueryService = placeCourseQueryService;
     this.courseReactionQueryService = courseReactionQueryService;
     this.memberCourseAuthorQueryService = memberCourseAuthorQueryService;
-    this.courseSummaryGenerator = courseSummaryGenerator;
+    this.courseSummaryGenerationService = courseSummaryGenerationService;
   }
 
   /**
@@ -926,75 +928,95 @@ public class CourseFacade implements MemberCourseQueryService {
   /**
    * 임시저장(DRAFT) 코스의 방문 순서·이동수단을 검증하고 코스 소개 생성 후 ACTIVE 상태로 최종 확정합니다.
    *
-   * <p>생성 또는 검증 중 오류가 발생하면 트랜잭션을 롤백하여 기존 DRAFT 상태를 유지합니다.
+   * <p>AI 호출은 확정 준비 및 확정 저장 트랜잭션 밖에서 실행합니다. 실패하면 DRAFT 상태를 유지합니다.
    *
    * @param memberId 인증된 작성자 식별자
    * @param command 코스 최종 확정 명령
    * @return 최종 확정 결과
    * @throws CourseException 코스가 없거나 이미 확정되었거나 저장된 DRAFT 정보와 불일치하거나 소개 생성에 실패한 경우
    */
-  @Transactional
   public ConfirmCourseResult confirmCourse(String memberId, ConfirmCourseCommand command) {
     CourseConfirmPreparation preparation =
         courseCommandService.prepareConfirmation(memberId, command);
-    List<Integer> placeIds =
-        preparation.visits().stream()
-            .map(CourseConfirmPreparation.VisitSnapshot::placeId)
-            .distinct()
-            .toList();
-    Map<Integer, CoursePlaceItem> placeMap =
-        placeIds.isEmpty() ? Map.of() : placeCourseQueryService.findPlacesByIds(placeIds);
-    if (placeMap.size() != placeIds.size()) {
-      throw new CourseException(CourseErrorCode.PLACE_NOT_FOUND);
-    }
-    int firstPlaceId = preparation.visits().get(0).placeId();
-    List<Integer> firstPlaceRegionIds =
-        placeCourseQueryService.findRegionIdsByPlaceId(firstPlaceId);
-
-    List<CourseSummaryVisitInput> visitInputs =
-        preparation.visits().stream()
-            .map(
-                visit -> {
-                  CoursePlaceItem item = placeMap.get(visit.placeId());
-                  String name = item.name();
-                  String category = item.category();
-                  String address = item.address();
-                  return new CourseSummaryVisitInput(
-                      visit.coursePlaceId(),
-                      visit.placeId(),
-                      name,
-                      category,
-                      address,
-                      visit.order(),
-                      visit.stayMinutes());
-                })
-            .toList();
-
-    CourseSummaryGenerationInput generationInput =
-        new CourseSummaryGenerationInput(
-            preparation.courseId(),
-            preparation.transport(),
-            visitInputs,
-            preparation.allowedThemes());
-
-    CourseSummaryGenerationResult generated;
+    boolean completed = false;
     try {
-      generated = courseSummaryGenerator.generate(generationInput);
-    } catch (CourseException e) {
-      throw e;
-    } catch (RuntimeException e) {
-      LOG.error("코스 소개 생성 중 오류가 발생했습니다: courseId={}", command.courseId(), e);
-      throw new CourseException(CourseErrorCode.AI_GENERATION_FAILED);
-    }
+      List<Integer> placeIds =
+          preparation.visits().stream()
+              .map(CourseConfirmPreparation.VisitSnapshot::placeId)
+              .distinct()
+              .toList();
+      Map<Integer, CoursePlaceItem> placeMap =
+          placeIds.isEmpty() ? Map.of() : placeCourseQueryService.findPlacesByIds(placeIds);
+      if (placeMap.size() != placeIds.size()) {
+        throw new CourseException(CourseErrorCode.PLACE_NOT_FOUND);
+      }
+      Map<Integer, List<String>> sources =
+          placeCourseQueryService.findCourseSummarySources(
+              placeIds, Instant.now().minus(Duration.ofDays(7)));
+      int firstPlaceId = preparation.visits().get(0).placeId();
+      List<Integer> firstPlaceRegionIds =
+          placeCourseQueryService.findRegionIdsByPlaceId(firstPlaceId);
 
-    ConfirmCourseResult result =
-        courseCommandService.completeConfirmation(
-            memberId, command, generated, firstPlaceRegionIds);
-    LOG.info(
-        "코스 최종 확정 조정 완료: courseId={}, status={}, visibility={}",
-        result.courseId(),
-        result.status(),
-        result.visibility());
-    return result;
+      List<CourseSummaryVisitInput> visitInputs =
+          preparation.visits().stream()
+              .map(
+                  visit -> {
+                    CoursePlaceItem item = placeMap.get(visit.placeId());
+                    String name = item.name();
+                    String category = item.category();
+                    String address = item.address();
+                    List<String> rawSources = sources.getOrDefault(visit.placeId(), List.of());
+                    return new CourseSummaryVisitInput(
+                        visit.coursePlaceId(),
+                        visit.placeId(),
+                        name,
+                        category,
+                        address,
+                        visit.order(),
+                        visit.stayMinutes(),
+                        CourseSummarySourceReader.summaries(rawSources),
+                        CourseSummarySourceReader.conditions(name, rawSources));
+                  })
+              .toList();
+
+      CourseSummaryGenerationInput generationInput =
+          new CourseSummaryGenerationInput(
+              preparation.courseId(),
+              preparation.transport().name(),
+              visitInputs,
+              preparation.allowedThemes());
+
+      CourseSummaryGenerationResult generated;
+      try {
+        generated = courseSummaryGenerationService.generate(generationInput);
+      } catch (CourseException e) {
+        throw e;
+      } catch (RuntimeException e) {
+        LOG.warn(
+            "코스 소개 생성 실패: courseId={}, errorType={}",
+            command.courseId(),
+            e.getClass().getSimpleName());
+        throw new CourseException(CourseErrorCode.AI_GENERATION_FAILED);
+      }
+
+      ConfirmCourseResult result =
+          courseCommandService.completeConfirmation(
+              memberId, command, preparation, generated, firstPlaceRegionIds);
+      completed = true;
+      LOG.info(
+          "코스 최종 확정 조정 완료: courseId={}, status={}, visibility={}",
+          result.courseId(),
+          result.status(),
+          result.visibility());
+      return result;
+    } finally {
+      if (!completed) {
+        try {
+          courseCommandService.releaseConfirmation(preparation.courseId(), preparation.requestId());
+        } catch (RuntimeException e) {
+          LOG.warn("코스 확정 처리 정보 해제 실패: courseId={}", preparation.courseId());
+        }
+      }
+    }
   }
 }

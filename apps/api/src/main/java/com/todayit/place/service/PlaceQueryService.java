@@ -18,6 +18,8 @@ import com.todayit.place.service.model.PlaceScrapSort;
 import com.todayit.place.service.model.PlaceSort;
 import com.todayit.region.service.RegionPlaceQueryService;
 import com.todayit.region.service.model.RegionFilter;
+import java.time.Instant;
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -228,6 +230,31 @@ public class PlaceQueryService implements PlaceScrapQueryService, PlaceCourseQue
 
     LOG.info("장소 위치 조회: placeId={}", placeId);
     return PlaceLocationResult.from(place.getSnapshot());
+  }
+
+  /**
+   * 코스 방문 장소의 최근 성공 수집 원천 자료를 장소별로 조회합니다.
+   *
+   * @param placeIds 장소 식별자 목록
+   * @param collectedAfter 원천 자료의 수집 하한 시각
+   * @return 장소 식별자별 원천 JSON 목록
+   */
+  @Override
+  @Transactional(readOnly = true)
+  public Map<Integer, List<String>> findCourseSummarySources(
+          List<Integer> placeIds, Instant collectedAfter) {
+    Map<Integer, List<String>> sources = new LinkedHashMap<>();
+    if (placeIds.isEmpty()) {
+      return sources;
+    }
+    for (Object[] row : placeRepository.findCourseSummarySources(placeIds, collectedAfter)) {
+      if (row[1] != null) {
+        sources
+                .computeIfAbsent(((Number) row[0]).intValue(), key -> new ArrayList<>())
+                .add((String) row[1]);
+      }
+    }
+    return sources;
   }
 
   /**

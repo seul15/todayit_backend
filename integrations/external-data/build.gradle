@@ -5,6 +5,7 @@ plugins {
 description = 'External API data integration'
 
 dependencies {
+    implementation 'org.springframework.ai:spring-ai-model'
     implementation project(':domains:recommendation')
     implementation 'org.springframework.boot:spring-boot-starter-webflux'
     implementation 'org.springframework.security:spring-security-oauth2-jose'

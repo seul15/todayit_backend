@@ -5,6 +5,7 @@ plugins {
 description = 'Today-it HTTP API application'
 
 dependencies {
+    implementation 'org.springframework.ai:spring-ai-starter-model-openai'
     implementation project(':domains:recommendation')
     implementation project(':integrations:external-data')
 

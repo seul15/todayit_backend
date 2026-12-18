@@ -1,0 +1,71 @@
+package com.todayit.recommendation.client.external;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.when;
+
+import com.todayit.recommendation.ai.CourseSummaryGenerationInput;
+import com.todayit.recommendation.ai.CourseSummaryGenerationResult;
+import java.util.List;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
+import org.springframework.ai.chat.messages.AssistantMessage;
+import org.springframework.ai.chat.model.ChatModel;
+import org.springframework.ai.chat.model.ChatResponse;
+import org.springframework.ai.chat.model.Generation;
+import org.springframework.ai.chat.prompt.Prompt;
+import tools.jackson.databind.json.JsonMapper;
+
+class SpringAiCourseSummaryGeneratorTest {
+
+  private final ChatModel model = mock(ChatModel.class);
+  private final SpringAiCourseSummaryGenerator generator =
+      new SpringAiCourseSummaryGenerator(model, JsonMapper.builder().build());
+  private final CourseSummaryGenerationInput input =
+      new CourseSummaryGenerationInput(101, "WALKING", List.of(), List.of());
+
+  @Test
+  @DisplayName("정상 JSON 응답에서 네 AI 생성 필드를 읽는다")
+  void parsesValidResponse() {
+    // given
+    respond(
+        """
+        {"title":"코스","themes":[],"courseSummary":"소개글","beforeVisit":[]}
+        """);
+
+    // when
+    CourseSummaryGenerationResult result = generator.generate(input);
+
+    // then
+    assertThat(result.title()).isEqualTo("코스");
+    assertThat(result.courseSummary()).isEqualTo("소개글");
+    assertThat(result.themes()).isEmpty();
+    assertThat(result.beforeVisit()).isEmpty();
+  }
+
+  @Test
+  @DisplayName("알 수 없는 필드나 잘못된 JSON 형식은 유효하지 않은 결과로 처리한다")
+  void rejectsInvalidResponse() {
+    // given
+    respond(
+        """
+        {"title":"코스","themes":[],"courseSummary":"소개글","beforeVisit":[],"extra":1}
+        """);
+
+    // when & then
+    assertThat(generator.generate(input)).isNull();
+    respond("JSON이 아닙니다.");
+    assertThat(generator.generate(input)).isNull();
+    respond(
+        """
+        {"title":"코스","themes":[1],"courseSummary":"소개글","beforeVisit":[]}
+        """);
+    assertThat(generator.generate(input)).isNull();
+  }
+
+  private void respond(String response) {
+    when(model.call(any(Prompt.class)))
+        .thenReturn(new ChatResponse(List.of(new Generation(new AssistantMessage(response)))));
+  }
+}
