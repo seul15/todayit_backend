@@ -12,6 +12,8 @@ public class CourseSummaryGenerationService {
 
   private static final Pattern SENTENCE_END = Pattern.compile("[.!?](?=\\s|$)");
 
+  private static final Pattern LINE_BREAK = Pattern.compile("\\R");
+
   private final CourseSummaryGenerator generator;
 
   /**
@@ -112,6 +114,7 @@ public class CourseSummaryGenerationService {
     return text != null
         && !text.isBlank()
         && text.equals(text.strip())
+        && !LINE_BREAK.matcher(text).find()
         && text.length() <= maxLength;
   }
 }

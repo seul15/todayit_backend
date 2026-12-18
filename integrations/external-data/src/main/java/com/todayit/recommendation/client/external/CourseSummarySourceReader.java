@@ -104,7 +104,7 @@ public final class CourseSummarySourceReader {
         for (String field : CONDITION_FIELDS.keySet().stream().sorted().toList()) {
           String value = clean(item.path(field).asText(""));
           String label = CONDITION_FIELDS.get(field);
-          if ("예약 안내".equals(label) && NOT_REQUIRED.matcher(value).find()) {
+          if ("예약 안내".equals(label) && isReservationOptional(value)) {
             reservationOptional = true;
           }
           if (isMissing(value) || ("예약 안내".equals(label) && !isReservationRequired(value))) {
@@ -115,19 +115,32 @@ public final class CourseSummarySourceReader {
         for (String field : List.of("overview", "expguide", "culCont", "RSTR_INTRCN_CONT")) {
           String value = clean(item.path(field).asText(""));
           for (String sentence : value.split("(?<=[.!?])\\s+")) {
-            String label = conditionLabel(sentence);
-            if (label != null) {
-              descriptions.computeIfAbsent(label, key -> new LinkedHashSet<>()).add(sentence);
-              if ("예약 안내".equals(label) && PICKUP.matcher(sentence).find()) {
-                descriptions.computeIfAbsent("작품 수령", key -> new LinkedHashSet<>()).add(sentence);
+            if (isReservationOptional(sentence)) {
+              reservationOptional = true;
+            }
+            for (String clause : sentence.split("(?:이며|이고|하고|하며|지만|;)\\s+")) {
+              for (String label : conditionLabels(clause)) {
+                descriptions.computeIfAbsent(label, key -> new LinkedHashSet<>()).add(clause);
               }
             }
           }
         }
       }
     }
-    // 구조화된 조건을 우선 사용하고, 설명문은 해당 조건이 없을 때만 보완합니다.
-    descriptions.forEach(fields::putIfAbsent);
+    // 동일한 근거는 합치고, 일치 여부를 확인할 수 없는 조건은 제외합니다.
+    descriptions.forEach(
+        (label, values) -> {
+          Set<String> structured = fields.get(label);
+          if (structured == null) {
+            fields.put(label, values);
+          } else if (structured.size() == 1) {
+            String value = structured.iterator().next();
+            if (values.stream()
+                .anyMatch(description -> !sameCondition(label, value, description))) {
+              structured.addAll(values);
+            }
+          }
+        });
     if (reservationOptional) {
       fields.remove("예약 안내");
     }
@@ -152,31 +165,47 @@ public final class CourseSummarySourceReader {
     return List.copyOf(conditions);
   }
 
-  private static String conditionLabel(String sentence) {
+  private static List<String> conditionLabels(String sentence) {
+    List<String> labels = new ArrayList<>();
     if (NOT_REQUIRED.matcher(sentence).find()) {
-      return null;
+      return labels;
     }
     if (isReservationRequired(sentence)) {
-      return "예약 안내";
+      labels.add("예약 안내");
     }
     if (PICKUP.matcher(sentence).find()) {
-      return "작품 수령";
+      labels.add("작품 수령");
     }
     if (ENTRY_LIMIT.matcher(sentence).find()) {
-      return "입장 제한";
+      labels.add("입장 제한");
     }
     if (AGE_LIMIT.matcher(sentence).find()) {
-      return "체험 연령";
+      labels.add("체험 연령");
     }
     if (REQUIRED_ITEMS.matcher(sentence).find()) {
-      return "필수 준비물";
+      labels.add("필수 준비물");
     }
     if ((sentence.contains("휴관") || sentence.contains("휴무"))
         && !sentence.contains("확인")
         && !sentence.contains("문의")) {
-      return "휴무";
+      labels.add("휴무");
     }
-    return null;
+    return labels;
+  }
+
+  private static boolean sameCondition(String label, String value, String description) {
+    if (value.equals(description)) {
+      return true;
+    }
+    // 예약 필수의 단순 표현만 동등하게 취급합니다. 추가 조건은 임의로 합치지 않습니다.
+    return "예약 안내".equals(label)
+        && value.matches("(?:사전 )?(?:예약|예매)(?:이|가)? 필수(?:입니다)?[.]?")
+        && description.matches("(?:체험을 위해 |공연 관람을 위해 )?(?:사전 )?(?:예약|예매)(?:이|가)? 필수(?:입니다)?[.]?");
+  }
+
+  private static boolean isReservationOptional(String value) {
+    return (value.contains("예약") || value.contains("예매") || value.contains("신청"))
+        && NOT_REQUIRED.matcher(value).find();
   }
 
   private static boolean isReservationRequired(String value) {

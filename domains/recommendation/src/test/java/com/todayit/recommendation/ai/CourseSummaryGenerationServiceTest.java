@@ -212,4 +212,20 @@ class CourseSummaryGenerationServiceTest {
     assertThrows(IllegalStateException.class, () -> invalidService.generate(input));
     assertEquals(complete, validService.generate(input));
   }
+
+  @Test
+  @DisplayName("소개글에 줄바꿈이 포함되면 생성 결과를 거부한다")
+  void rejectsLineBreak() {
+    // given
+    CourseSummaryGenerationResult invalid =
+        new CourseSummaryGenerationResult(
+            VALID.title(),
+            VALID.themes(),
+            VALID.courseSummary().replace(". ", ".\n"),
+            VALID.beforeVisit());
+    CourseSummaryGenerationService service = new CourseSummaryGenerationService(input -> invalid);
+
+    // when & then
+    assertThrows(IllegalStateException.class, () -> service.generate(INPUT));
+  }
 }

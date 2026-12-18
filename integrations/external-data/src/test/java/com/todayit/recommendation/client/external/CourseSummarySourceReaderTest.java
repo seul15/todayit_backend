@@ -123,4 +123,63 @@ class CourseSummarySourceReaderTest {
     // then
     assertThat(result).isEmpty();
   }
+
+  @Test
+  @DisplayName("구조화된 휴무와 설명문이 충돌하면 휴무 후보를 제외한다")
+  void excludesConflictingDescription() {
+    // given
+    List<String> sources =
+        List.of("[{\"restdateculture\":\"매주 월요일\",\"overview\":\"매주 화요일은 휴관합니다.\"}]");
+
+    // when
+    List<String> result = CourseSummarySourceReader.conditions("박물관", sources);
+
+    // then
+    assertThat(result).isEmpty();
+  }
+
+  @Test
+  @DisplayName("설명문에 예약 불필요가 명시되면 충돌하는 필수 예약을 제외한다")
+  void excludesConflictingReservation() {
+    // given
+    List<String> sources = List.of("[{\"reservation\":\"사전 예약 필수\",\"overview\":\"예약은 불필요합니다.\"}]");
+
+    // when
+    List<String> result = CourseSummarySourceReader.conditions("공방", sources);
+
+    // then
+    assertThat(result).isEmpty();
+  }
+
+  @Test
+  @DisplayName("같은 예약 조건은 한 번만 반환하고 복합 조건은 함께 추출한다")
+  void extractsMultipleConditions() {
+    // given
+    List<String> sources =
+        List.of(
+            """
+            [{"reservation":"사전 예약 필수",
+              "overview":"사전 예약이 필수이며 만 12세 이상만 체험할 수 있습니다."}]
+            """);
+
+    // when
+    List<String> result = CourseSummarySourceReader.conditions("공방", sources);
+
+    // then
+    assertThat(result)
+        .containsExactlyInAnyOrder("공방: 예약 안내 - 사전 예약 필수", "공방: 체험 연령 - 만 12세 이상만 체험할 수 있습니다.");
+  }
+
+  @Test
+  @DisplayName("잘못된 JSON을 제외하고 정상 원천의 요금을 보존한다")
+  void skipsInvalidSourceAndPreservesFee() {
+    // given
+    List<String> sources = List.of("{", "[{\"usefee\":\"성인 5000원\"}]");
+
+    // when
+    List<String> result = CourseSummarySourceReader.conditions("박물관", sources);
+
+    // then
+    assertThat(result).containsExactly("박물관: 입장요금 - 성인 5000원");
+  }
 }
