@@ -115,19 +115,31 @@ public enum CourseErrorCode implements ErrorCode {
     this.status = status;
   }
 
-  /** {@inheritDoc} */
+  /**
+   * 클라이언트에 전달할 오류 코드를 반환합니다.
+   *
+   * @return 오류 코드
+   */
   @Override
   public String code() {
     return code;
   }
 
-  /** {@inheritDoc} */
+  /**
+   * 클라이언트에 전달할 오류 메시지를 반환합니다.
+   *
+   * @return 오류 메시지
+   */
   @Override
   public String message() {
     return message;
   }
 
-  /** {@inheritDoc} */
+  /**
+   * 오류에 해당하는 HTTP 상태를 반환합니다.
+   *
+   * @return 오류 상태
+   */
   @Override
   public ErrorStatus status() {
     return status;

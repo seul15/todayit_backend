@@ -3,6 +3,7 @@ package com.todayit.recommendation.client.external;
 import com.todayit.recommendation.ai.CourseSummaryGenerationInput;
 import com.todayit.recommendation.ai.CourseSummaryGenerationResult;
 import com.todayit.recommendation.ai.CourseSummaryGenerator;
+import com.todayit.recommendation.ai.CourseSummaryVisitInput;
 import java.io.IOException;
 import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
@@ -15,6 +16,8 @@ import org.springframework.ai.chat.model.ChatResponse;
 import org.springframework.ai.chat.prompt.Prompt;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
+import tools.jackson.databind.node.ArrayNode;
+import tools.jackson.databind.node.ObjectNode;
 
 /** Spring AI를 통해 코스 소개를 생성합니다. */
 public class SpringAiCourseSummaryGenerator implements CourseSummaryGenerator {
@@ -43,15 +46,18 @@ public class SpringAiCourseSummaryGenerator implements CourseSummaryGenerator {
     }
   }
 
-  /** {@inheritDoc} */
+  /**
+   * 방문 정보와 허용 콘셉트를 Spring AI에 전달하고 응답 JSON에서 코스 소개 정보를 읽습니다.
+   *
+   * @param input 코스 방문 정보 및 허용 콘셉트 입력
+   * @return 생성된 제목, 콘셉트, 소개글 및 방문 전 유의사항, 응답 형식이 유효하지 않으면 null
+   */
   @Override
   public CourseSummaryGenerationResult generate(CourseSummaryGenerationInput input) {
     ChatResponse chatResponse =
         model.call(
             new Prompt(
-                List.of(
-                    new SystemMessage(systemPrompt),
-                    new UserMessage(json.writeValueAsString(input)))));
+                List.of(new SystemMessage(systemPrompt), new UserMessage(writeInput(input)))));
     if (chatResponse == null || chatResponse.getResult() == null) {
       return null;
     }
@@ -77,6 +83,22 @@ public class SpringAiCourseSummaryGenerator implements CourseSummaryGenerator {
     } catch (tools.jackson.core.JacksonException e) {
       return null;
     }
+  }
+
+  private String writeInput(CourseSummaryGenerationInput input) {
+    ObjectNode request = json.createObjectNode();
+    request.set("allowedThemes", json.valueToTree(input.allowedThemes()));
+    ArrayNode visits = request.putArray("visits");
+    for (CourseSummaryVisitInput visit : input.visits()) {
+      ObjectNode item = visits.addObject();
+      item.put("placeId", visit.placeId());
+      item.put("name", visit.name());
+      item.put("category", visit.category());
+      item.put("order", visit.order());
+      item.set("sources", json.valueToTree(visit.sources()));
+      item.set("beforeVisitCandidates", json.valueToTree(visit.beforeVisitCandidates()));
+    }
+    return json.writeValueAsString(request);
   }
 
   private List<String> readStrings(JsonNode node) {

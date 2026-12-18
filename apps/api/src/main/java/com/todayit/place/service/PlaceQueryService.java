@@ -294,14 +294,24 @@ public class PlaceQueryService implements PlaceScrapQueryService, PlaceCourseQue
                 LinkedHashMap::new));
   }
 
-  /** {@inheritDoc} */
+  /**
+   * 장소가 활성 상태이고 삭제되지 않았는지 확인합니다.
+   *
+   * @param placeId 장소 식별자
+   * @return 활성 장소 존재 여부
+   */
   @Override
   @Transactional(readOnly = true)
   public boolean existsActivePlace(int placeId) {
     return placeRepository.existsByPlaceIdAndIsActiveTrueAndIsDeletedFalse(placeId);
   }
 
-  /** {@inheritDoc} */
+  /**
+   * 특정 장소에 연결된 지역 식별자 목록을 조회합니다.
+   *
+   * @param placeId 장소 식별자
+   * @return 장소에 연결된 지역 식별자 목록
+   */
   @Override
   @Transactional(readOnly = true)
   public List<Integer> findRegionIdsByPlaceId(int placeId) {
