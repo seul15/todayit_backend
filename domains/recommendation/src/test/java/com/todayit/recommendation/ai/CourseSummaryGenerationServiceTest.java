@@ -228,4 +228,64 @@ class CourseSummaryGenerationServiceTest {
     // when & then
     assertThrows(IllegalStateException.class, () -> service.generate(INPUT));
   }
+
+  @Test
+  @DisplayName("입장마감에 공백이 없어도 우선 방문 조건으로 검증한다")
+  void requiresEntryDeadlineWithoutSpace() {
+    // given
+    String condition = "박물관: 이용시간 - 10:00~18:00 (입장마감 17:00)";
+    CourseSummaryGenerationInput input =
+        new CourseSummaryGenerationInput(
+            INPUT.courseId(),
+            INPUT.transport(),
+            INPUT.visits().stream()
+                .map(
+                    visit ->
+                        new CourseSummaryVisitInput(
+                            visit.coursePlaceId(),
+                            visit.placeId(),
+                            visit.name(),
+                            visit.category(),
+                            visit.address(),
+                            visit.order(),
+                            visit.stayMinutes(),
+                            visit.sources(),
+                            visit.name().equals("박물관") ? List.of(condition) : List.of()))
+                .toList(),
+            INPUT.allowedThemes());
+    CourseSummaryGenerationResult incomplete =
+        new CourseSummaryGenerationResult(
+            VALID.title(), VALID.themes(), VALID.courseSummary(), List.of());
+    CourseSummaryGenerationResult complete =
+        new CourseSummaryGenerationResult(
+            VALID.title(), VALID.themes(), VALID.courseSummary(), List.of(condition));
+    CourseSummaryGenerationService invalidService =
+        new CourseSummaryGenerationService(ignored -> incomplete);
+    CourseSummaryGenerationService validService =
+        new CourseSummaryGenerationService(ignored -> complete);
+
+    // when & then
+    assertThrows(IllegalStateException.class, () -> invalidService.generate(input));
+    assertEquals(complete, validService.generate(input));
+  }
+
+  @Test
+  @DisplayName("마침표가 아닌 문장 종결 부호를 사용하면 생성 결과를 거부한다")
+  void rejectsNonPeriodSentenceEndings() {
+    // given
+    List<String> summaries =
+        List.of(
+            VALID.courseSummary().replaceFirst("\\.", "?"),
+            VALID.courseSummary().replaceFirst("\\.", "!"),
+            VALID.courseSummary().substring(0, VALID.courseSummary().length() - 1) + "!");
+
+    // when & then
+    for (String summary : summaries) {
+      CourseSummaryGenerationResult invalid =
+          new CourseSummaryGenerationResult(
+              VALID.title(), VALID.themes(), summary, VALID.beforeVisit());
+      CourseSummaryGenerationService service = new CourseSummaryGenerationService(input -> invalid);
+      assertThrows(IllegalStateException.class, () -> service.generate(INPUT));
+    }
+  }
 }

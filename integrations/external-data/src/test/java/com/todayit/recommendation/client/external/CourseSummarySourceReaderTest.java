@@ -182,4 +182,103 @@ class CourseSummarySourceReaderTest {
     // then
     assertThat(result).containsExactly("박물관: 입장요금 - 성인 5000원");
   }
+
+  @Test
+  @DisplayName("연령 제한이 없다는 안내가 필수 예약 조건을 제거하지 않는다")
+  void preservesRequiredReservationWithUnrelatedOptionalCondition() {
+    // given
+    List<String> sources =
+        List.of(
+            """
+            [{"reservation":"사전 예약 필수",
+              "overview":"사전 예약이 필수이며 연령 제한 없음."}]
+            """);
+
+    // when
+    List<String> result = CourseSummarySourceReader.conditions("공방", sources);
+
+    // then
+    assertThat(result).containsExactly("공방: 예약 안내 - 사전 예약 필수");
+  }
+
+  @Test
+  @DisplayName("예약 가능과 다른 필수 조건을 예약 필수로 오인하지 않는다")
+  void doesNotTreatOtherRequiredConditionAsReservation() {
+    // given
+    List<String> sources = List.of("[{\"reservation\":\"예약 가능, 신분증 지참 필수\"}]");
+
+    // when
+    List<String> result = CourseSummarySourceReader.conditions("공방", sources);
+
+    // then
+    assertThat(result).isEmpty();
+  }
+
+  @Test
+  @DisplayName("조건부 예약과 예약 필요 여부 안내는 필수 예약으로 분류하지 않는다")
+  void excludesConditionalAndUnclearReservation() {
+    // given
+    List<String> sources =
+        List.of("[{\"reservation\":\"예약 필요 시 전화 문의\"}]", "[{\"reservationfood\":\"예약 필수 여부 확인\"}]");
+
+    // when & then
+    for (String source : sources) {
+      assertThat(CourseSummarySourceReader.conditions("공방", List.of(source))).isEmpty();
+    }
+  }
+
+  @Test
+  @DisplayName("예약의 필요 또는 의무를 부정하는 표현은 필수 조건으로 취급하지 않는다")
+  void excludesNegatedReservationWithQualifier() {
+    // given
+    List<String> sources =
+        List.of(
+            "[{\"reservation\":\"예약이 꼭 필요하지 않습니다.\"}]", "[{\"reservation\":\"예약이 의무는 아닙니다.\"}]");
+
+    // when & then
+    for (String source : sources) {
+      assertThat(CourseSummarySourceReader.conditions("공방", List.of(source))).isEmpty();
+    }
+  }
+
+  @Test
+  @DisplayName("동일한 휴무일의 설명문 표현은 구조화된 휴무 정보와 충돌하지 않는다")
+  void preservesEquivalentClosedDay() {
+    // given
+    List<String> sources =
+        List.of(
+            """
+            [{"restdateculture":"매주 월요일",
+              "overview":"매주 월요일은 휴관합니다."}]
+            """,
+            "[{\"RESTDY_INFO_CN\":\"매주 월요일 휴무\"}]");
+
+    // when
+    List<String> singleSourceResult =
+        CourseSummarySourceReader.conditions("박물관", List.of(sources.getFirst()));
+    List<String> multipleSourceResult = CourseSummarySourceReader.conditions("박물관", sources);
+
+    // then
+    assertThat(singleSourceResult).containsExactly("박물관: 휴무 - 매주 월요일");
+    assertThat(multipleSourceResult).containsExactly("박물관: 휴무 - 매주 월요일");
+  }
+
+  @Test
+  @DisplayName("휴무일의 표현 차이가 있어도 실제로 다른 요일이면 후보를 제외한다")
+  void excludesConflictingClosedDayWithEquivalentDescription() {
+    // given
+    List<String> sources =
+        List.of(
+            """
+            [{"restdateculture":"매주 월요일",
+              "overview":"매주 월요일은 휴관합니다."}]
+            """,
+            "[{\"RESTDY_INFO_CN\":\"매주 화요일 휴무\"}]");
+
+    // when
+    List<String> result = CourseSummarySourceReader.conditions("박물관", sources);
+
+    // then
+    assertThat(result).isEmpty();
+  }
 }

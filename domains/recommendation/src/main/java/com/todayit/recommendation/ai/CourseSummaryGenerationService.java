@@ -12,6 +12,8 @@ public class CourseSummaryGenerationService {
 
   private static final Pattern SENTENCE_END = Pattern.compile("[.!?](?=\\s|$)");
 
+  private static final Pattern ENTRY_DEADLINE = Pattern.compile("입장\\s*마감");
+
   private static final Pattern LINE_BREAK = Pattern.compile("\\R");
 
   private final CourseSummaryGenerator generator;
@@ -56,7 +58,10 @@ public class CourseSummaryGenerationService {
     }
     String summary = result.courseSummary();
     long sentences = SENTENCE_END.matcher(summary).results().count();
-    if (sentences < 3 || sentences > 5 || !summary.matches("(?s).*[.!?]$")) {
+    if (sentences < 3
+        || sentences > 5
+        || !summary.endsWith(".")
+        || SENTENCE_END.matcher(summary).results().anyMatch(end -> !".".equals(end.group()))) {
       return false;
     }
     int offset = 0;
@@ -107,7 +112,7 @@ public class CourseSummaryGenerationService {
     return List.of("휴무 - ", "예약 안내 - ", "체험 연령 - ", "작품 수령 - ", "입장 제한 - ", "필수 준비물 - ", "운영기간 - ")
             .stream()
             .anyMatch(condition::startsWith)
-        || (condition.startsWith("이용시간 - ") && condition.contains("입장 마감"));
+        || (condition.startsWith("이용시간 - ") && ENTRY_DEADLINE.matcher(condition).find());
   }
 
   private boolean validText(String text, int maxLength) {

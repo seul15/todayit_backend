@@ -61,9 +61,9 @@ public record ConfirmCourseResponse(
                 """
                 AI가 생성하여 저장한 코스 소개글입니다.
 
-                - 최대 350자 이내 문자열입니다.
+                - 최대 350자 이내이며, 마침표로 끝나는 3~5개의 문장으로 구성됩니다.
                 """,
-            example = "성수 카페 -> 서울숲 순서로 둘러보는 데이트 코스입니다.",
+            example = "성수 카페에서 데이트를 시작해 보세요. 이어 서울숲을 둘러보세요. 서로의 취향을 이야기하며 마무리해 보세요.",
             requiredMode = Schema.RequiredMode.REQUIRED)
         String courseSummary,
     @Schema(
@@ -103,12 +103,12 @@ public record ConfirmCourseResponse(
     @Schema(
             description =
                 """
-                AI가 생성한 방문 전 유의사항 목록입니다.
+                원천 정보에서 확인한 방문 전 유의사항 목록입니다.
 
                 - 최대 5개(각 100자 이내)까지 포함됩니다.
                 - 생성된 유의사항이 없으면 빈 배열(`[]`)을 반환합니다.
                 """,
-            example = "[\"주말 오후에는 웨이팅이 길 수 있으니 사전 예약을 권장합니다.\"]",
+            example = "[\"성수 카페: 휴무 - 매주 월요일\"]",
             requiredMode = Schema.RequiredMode.REQUIRED)
         List<String> beforeVisit) {
 

@@ -6,6 +6,7 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import tools.jackson.core.JacksonException;
 import tools.jackson.databind.JsonNode;
@@ -17,7 +18,24 @@ public final class CourseSummarySourceReader {
   private static final JsonMapper JSON = JsonMapper.builder().build();
   private static final Pattern NOT_REQUIRED =
       Pattern.compile("불필요|필수(?:는|가)?\\s*(아님|아니|아닙)|필요\\s*(없|하지 않)|제한\\s*없|예약 없이|예매 없이");
-  private static final Pattern REQUIRED_RESERVATION = Pattern.compile("(예약|예매|신청).*(필수|해야|의무|필요)");
+  private static final String RESERVATION_SUBJECT = "(?:예약|예매|신청)(?:을|를|이|가|은|는)?";
+  private static final String RESERVATION_QUALIFIERS =
+      "\\s*(?:(?:미리|사전에|전화로|온라인으로|홈페이지에서|방문 전|" + "\\d+\\s*일\\s*전(?:까지)?|반드시|꼭)\\s*)*";
+  private static final Pattern OPTIONAL_RESERVATION =
+      Pattern.compile(
+          RESERVATION_SUBJECT
+              + RESERVATION_QUALIFIERS
+              + "(?:불필요|(?:필수|의무)(?:는|가|이)?\\s*(?:아님|아니|아닙)|"
+              + "필요\\s*(?:없|하지 않)|없이|하지 않아도|안 해도)");
+  private static final Pattern REQUIRED_RESERVATION =
+      Pattern.compile(
+          RESERVATION_SUBJECT
+              + RESERVATION_QUALIFIERS
+              + "(?:필수(?!\\s*여부)|해야|하여야|하셔야|의무(?!\\s*여부)|"
+              + "필요(?!\\s*(?:여부|시|하면|한 경우)))");
+  private static final Pattern SIMPLE_CLOSED_DAY =
+      Pattern.compile(
+          "^((?:매주\\s*)?[월화수목금토일]요일)" + "(?:(?:은|는|에)?\\s*(?:휴무|휴관)(?:일)?(?:입니다|합니다)?)?[.]?$");
   private static final Pattern PICKUP =
       Pattern.compile(
           "(수령|픽업).*(필수|해야|가능|이후|부터|까지)|" + "(\\d+\\s*(일|주|개월|달)\\s*(후|뒤|이후)).*(수령|픽업)");
@@ -115,10 +133,10 @@ public final class CourseSummarySourceReader {
         for (String field : List.of("overview", "expguide", "culCont", "RSTR_INTRCN_CONT")) {
           String value = clean(item.path(field).asText(""));
           for (String sentence : value.split("(?<=[.!?])\\s+")) {
-            if (isReservationOptional(sentence)) {
-              reservationOptional = true;
-            }
             for (String clause : sentence.split("(?:이며|이고|하고|하며|지만|;)\\s+")) {
+              if (isReservationOptional(clause)) {
+                reservationOptional = true;
+              }
               for (String label : conditionLabels(clause)) {
                 descriptions.computeIfAbsent(label, key -> new LinkedHashSet<>()).add(clause);
               }
@@ -127,7 +145,6 @@ public final class CourseSummarySourceReader {
         }
       }
     }
-    // 동일한 근거는 합치고, 일치 여부를 확인할 수 없는 조건은 제외합니다.
     descriptions.forEach(
         (label, values) -> {
           Set<String> structured = fields.get(label);
@@ -139,6 +156,8 @@ public final class CourseSummarySourceReader {
                 .anyMatch(description -> !sameCondition(label, value, description))) {
               structured.addAll(values);
             }
+          } else if ("휴무".equals(label)) {
+            structured.addAll(values);
           }
         });
     if (reservationOptional) {
@@ -146,12 +165,18 @@ public final class CourseSummarySourceReader {
     }
     fields.forEach(
         (label, values) -> {
-          // 같은 종류의 원천 조건이 서로 다르면 임의로 하나를 선택하지 않습니다.
-          if (values.size() == 1) {
-            String value = values.iterator().next();
+          // 같은 휴무일의 표현 차이는 합치되, 서로 다른 조건은 임의로 선택하지 않습니다.
+          String value = values.iterator().next();
+          if (values.size() == 1
+              || ("휴무".equals(label)
+                  && values.stream().allMatch(other -> sameCondition(label, value, other)))) {
             String condition = name + ": " + label + " - " + value;
-            if (!value.matches(".*(연중무휴|휴무\\s*없음|제한\\s*없음).*")
-                && !NOT_REQUIRED.matcher(value).find()
+            boolean validCondition =
+                "예약 안내".equals(label)
+                    ? isReservationRequired(value)
+                    : !value.matches(".*(연중무휴|휴무\\s*없음|제한\\s*없음).*")
+                        && !NOT_REQUIRED.matcher(value).find();
+            if (validCondition
                 && !value.matches(".*(별도 문의|문의 필요|확인 필요|확인 바랍니다|미정).*")
                 && !("체험 연령".equals(label) && value.matches(".*(전 연령|전연령|모든 연령|누구나).*"))
                 && !("운영기간".equals(label) && value.matches("연중|상시|사계절"))
@@ -167,11 +192,11 @@ public final class CourseSummarySourceReader {
 
   private static List<String> conditionLabels(String sentence) {
     List<String> labels = new ArrayList<>();
-    if (NOT_REQUIRED.matcher(sentence).find()) {
-      return labels;
-    }
     if (isReservationRequired(sentence)) {
       labels.add("예약 안내");
+    }
+    if (NOT_REQUIRED.matcher(sentence).find()) {
+      return labels;
     }
     if (PICKUP.matcher(sentence).find()) {
       labels.add("작품 수령");
@@ -197,19 +222,29 @@ public final class CourseSummarySourceReader {
     if (value.equals(description)) {
       return true;
     }
+    if ("휴무".equals(label)) {
+      return sameSimpleClosedDay(value, description);
+    }
     // 예약 필수의 단순 표현만 동등하게 취급합니다. 추가 조건은 임의로 합치지 않습니다.
     return "예약 안내".equals(label)
         && value.matches("(?:사전 )?(?:예약|예매)(?:이|가)? 필수(?:입니다)?[.]?")
         && description.matches("(?:체험을 위해 |공연 관람을 위해 )?(?:사전 )?(?:예약|예매)(?:이|가)? 필수(?:입니다)?[.]?");
   }
 
+  private static boolean sameSimpleClosedDay(String value, String description) {
+    Matcher first = SIMPLE_CLOSED_DAY.matcher(value);
+    Matcher second = SIMPLE_CLOSED_DAY.matcher(description);
+    return first.matches()
+        && second.matches()
+        && first.group(1).replaceAll("\\s+", "").equals(second.group(1).replaceAll("\\s+", ""));
+  }
+
   private static boolean isReservationOptional(String value) {
-    return (value.contains("예약") || value.contains("예매") || value.contains("신청"))
-        && NOT_REQUIRED.matcher(value).find();
+    return OPTIONAL_RESERVATION.matcher(value).find();
   }
 
   private static boolean isReservationRequired(String value) {
-    return REQUIRED_RESERVATION.matcher(value).find() && !NOT_REQUIRED.matcher(value).find();
+    return REQUIRED_RESERVATION.matcher(value).find() && !isReservationOptional(value);
   }
 
   private static boolean isMissing(String value) {
